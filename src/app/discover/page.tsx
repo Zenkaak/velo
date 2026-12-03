@@ -137,7 +137,7 @@ export default function DiscoverPage() {
         <nav aria-label="Main navigation">
           <Link href="/dashboard">Overview</Link>
           <Link href="/profile">My profile</Link>
-          <Link className="active" href="/discover">Discover</Link>
+          <Link className="active" href="/discover">Discover</Link><Link href="/matches">Matches</Link>
         </nav>
         <button className="dashboard-signout" onClick={async () => { await createClient().auth.signOut(); router.replace('/'); }}>Sign out ↗</button>
       </header>
