@@ -17,6 +17,7 @@ export default function MatchesPage() {
   const [matches, setMatches] = useState<MatchCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -126,7 +127,7 @@ export default function MatchesPage() {
     if (!user) { router.replace('/auth'); return; }
     const { error: reportError } = await supabase.from('user_reports').insert({ reporter_id: user.id, reported_id: person.id, reason: normalized, details: details.slice(0, 2000) || null });
     if (reportError) setError(reportError.message);
-    else setError('Your report has been submitted for review.');
+    else setNotice('Your report has been submitted for review.');
   }
 
   async function signOut() {
@@ -154,6 +155,7 @@ export default function MatchesPage() {
         </div>
 
         {error && <p className="discover-error" role="alert">{error}</p>}
+        {notice && <p className="discover-notice" role="status">{notice}</p>}
         {loading ? <p className="dashboard-status">Gathering your connections…</p> :
           matches.length ? (
             <div className="matches-grid">
