@@ -146,6 +146,9 @@ export default function ProfilePage() {
     }
   }
 
+  const profileProgress = [name.trim(), birthDate, gender, interestedIn, city.trim(), bio.trim(), preview].filter(Boolean).length;
+  const progressPercent = Math.round((profileProgress / 7) * 100);
+
   return (
     <main className="auth-shell">
       <Link className="brand auth-brand" href="/">VELO<span>.</span></Link>
@@ -153,6 +156,13 @@ export default function ProfilePage() {
         <div className="eyebrow">MAKE AN INTRODUCTION</div>
         <h1>Your profile.</h1>
         <p className="auth-sub">A few thoughtful details help people get to know you. You must be 18 or older to use VELO.</p>
+        {profile && (
+          <div className="profile-progress" aria-label={`Profile ${progressPercent}% complete`}>
+            <div className="profile-progress-top"><span>YOUR INTRODUCTION</span><strong>{progressPercent}%</strong></div>
+            <div className="profile-progress-track"><span style={{ width: `${progressPercent}%` }} /></div>
+            <p>{progressPercent === 100 ? 'Everything is in place. You’re ready to meet.' : 'Complete each detail to make your profile discoverable.'}</p>
+          </div>
+        )}
         {profile ? (
           <form onSubmit={save}>
             <div className="profile-photo-field">
