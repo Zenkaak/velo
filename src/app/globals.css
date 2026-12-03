@@ -181,3 +181,7 @@
 .notification-copy span,.notification-copy time{font-size:10px;color:var(--muted)}
 .notification-unread-dot{width:8px;height:8px;flex:0 0 8px;margin-left:auto;border-radius:50%;background:var(--pink);box-shadow:0 0 12px #ed83b577}
 @media(max-width:700px){.dashboard-nav nav{gap:8px}.notification-bell{padding:6px 7px}.notification-bell>span:nth-child(2){display:none}.notifications-main{width:calc(100% - 36px);padding-top:42px}.notification-item{padding:14px;gap:11px}}
+
+
+/* VELO member safety actions */
+.member-safety{border:0;background:transparent;color:#c99ab9;padding:8px 4px;font-size:10px;cursor:pointer}.member-safety:hover{color:#fff;text-decoration:underline}
