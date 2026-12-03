@@ -1,0 +1,9 @@
+{
+  "name": "VELO",
+  "short_name": "VELO",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#100d10",
+  "theme_color": "#100d10",
+  "description": "Meet with intention."
+}
