@@ -19,8 +19,8 @@ export default function MatchesPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setError('');
     try {
       const supabase = createClient();
@@ -81,7 +81,7 @@ export default function MatchesPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load your matches.');
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, [router]);
 
@@ -95,7 +95,7 @@ export default function MatchesPage() {
       if (!user || cancelled) return;
       channel = supabase.channel('matches-inbox-updates')
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => {
-          void load();
+          void load(false);
         })
         .subscribe();
     });
