@@ -85,6 +85,24 @@ export default function MatchesPage() {
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    const supabase = createClient();
+    let channel: ReturnType<typeof supabase.channel> | undefined;
+    let cancelled = false;
+    void supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user || cancelled) return;
+      channel = supabase.channel('matches-inbox-updates')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => {
+          void load();
+        })
+        .subscribe();
+    });
+    return () => {
+      cancelled = true;
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [load]);
+
   async function signOut() {
     await createClient().auth.signOut();
     router.replace('/');
