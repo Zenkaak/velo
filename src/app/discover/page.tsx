@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import NotificationBell from '@/components/NotificationBell';
 
 type Member = {
   id: string;
@@ -138,7 +139,7 @@ export default function DiscoverPage() {
           <Link href="/dashboard">Overview</Link>
           <Link href="/profile">My profile</Link>
           <Link className="active" href="/discover">Discover</Link><Link href="/matches">Matches</Link>
-        </nav>
+        <NotificationBell /></nav>
         <button className="dashboard-signout" onClick={async () => { await createClient().auth.signOut(); router.replace('/'); }}>Sign out ↗</button>
       </header>
       <section className="discover-main">
