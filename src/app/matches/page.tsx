@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import NotificationBell from '@/components/NotificationBell';
 
 type MatchRow = { id: string; user_one: string; user_two: string; created_at: string };
 type Person = { id: string; display_name: string; age: number; city: string; avatar_url: string | null; bio: string | null };
@@ -117,7 +118,7 @@ export default function MatchesPage() {
           <Link href="/profile">My profile</Link>
           <Link href="/discover">Discover</Link>
           <Link className="active" href="/matches">Matches</Link>
-        </nav>
+        <NotificationBell /></nav>
         <button className="dashboard-signout" onClick={signOut}>Sign out ↗</button>
       </header>
       <section className="matches-main">
