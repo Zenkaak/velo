@@ -10,7 +10,7 @@ type Profile = {
   display_name: string | null;
   birth_date: string | null;
   gender: string | null;
-  interested_in: string | null;
+  interested_in: string[] | null;
   city: string | null;
   bio: string | null;
   avatar_url: string | null;
@@ -67,7 +67,7 @@ export default function ProfilePage() {
         setName(current.display_name ?? '');
         setBirthDate(current.birth_date ?? '');
         setGender(current.gender ?? '');
-        setInterestedIn(current.interested_in ?? '');
+        setInterestedIn(current.interested_in?.[0] ?? '');
         setCity(current.city ?? '');
         setBio(current.bio ?? '');
         setPreview(current.avatar_url ?? '');
@@ -128,7 +128,7 @@ export default function ProfilePage() {
         display_name: name.trim(),
         birth_date: birthDate,
         gender,
-        interested_in: interestedIn,
+        interested_in: [interestedIn],
         city: city.trim(),
         bio: bio.trim(),
         avatar_url: avatarUrl || null,
@@ -136,7 +136,7 @@ export default function ProfilePage() {
         updated_at: new Date().toISOString(),
       });
       if (error) throw error;
-      setProfile({ ...profile, display_name: name.trim(), birth_date: birthDate, gender, interested_in: interestedIn, city: city.trim(), bio: bio.trim(), avatar_url: avatarUrl || null, is_complete: complete });
+      setProfile({ ...profile, display_name: name.trim(), birth_date: birthDate, gender, interested_in: [interestedIn], city: city.trim(), bio: bio.trim(), avatar_url: avatarUrl || null, is_complete: complete });
       setPhoto(null);
       setMessage(complete ? 'Your profile is complete. You’re ready for the next step.' : 'Your profile has been saved. Add the remaining details and a photo to complete it.');
     } catch (error) {
