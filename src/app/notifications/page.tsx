@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import NotificationBell from '@/components/NotificationBell';
 
 type NotificationRow = {
   id: string;
