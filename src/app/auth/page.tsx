@@ -2,9 +2,11 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
 export default function AuthPage() {
+  const router = useRouter();
   const [mode, setMode] = useState<'signin' | 'signup'>('signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -19,7 +21,11 @@ export default function AuthPage() {
         ? await supabase.auth.signUp({ email, password })
         : await supabase.auth.signInWithPassword({ email, password });
       if (result.error) throw result.error;
-      setMessage(mode === 'signup' ? 'Check your email for a confirmation link.' : 'You are signed in. You can now continue to your profile.');
+      if (!result.data.session) {
+        setMessage('Account created, but Supabase is still requiring email confirmation. Turn off Confirm email in Supabase Authentication settings to enable instant access.');
+        return;
+      }
+      router.replace('/profile');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Something went wrong.'); }
     finally { setBusy(false); }
   }
