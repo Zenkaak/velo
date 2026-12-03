@@ -118,3 +118,36 @@
 .match-copy>span{font-size:10px;color:#e8a5ca}
 @media(max-width:850px){.matches-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.matches-main{width:calc(100% - 36px);padding-top:42px}.matches-heading{padding-bottom:25px}.matches-heading h1{font-size:52px}.matches-grid{grid-template-columns:1fr}.match-photo{height:360px}.dashboard-nav nav{gap:8px}.dashboard-nav nav a{font-size:9px}}
+
+
+/* VELO private conversations */
+.chat-main{width:min(900px,calc(100% - 48px));margin:auto;padding:40px 0 70px}
+.chat-back{display:inline-block;color:var(--muted);font-size:12px;margin-bottom:22px}
+.chat-back:hover{color:white}
+.chat-panel{border:1px solid var(--line);border-radius:20px;overflow:hidden;background:linear-gradient(145deg,#21162e,#171020);box-shadow:0 24px 70px #0003}
+.chat-person{height:88px;display:flex;align-items:center;gap:14px;padding:16px 22px;border-bottom:1px solid var(--line)}
+.chat-avatar{width:48px;height:48px;flex:0 0 48px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#805078,#2a1b38);color:#f5c2e3;font:italic 24px 'Playfair Display',serif}
+.chat-avatar img{width:100%;height:100%;object-fit:cover}
+.chat-person h1{font:500 19px 'DM Sans',sans-serif;letter-spacing:0;margin:0 0 5px}
+.chat-person p{font-size:10px;color:var(--muted);margin:0}
+.chat-live-dot{width:8px;height:8px;border-radius:50%;background:#82d6a5;margin-left:auto;box-shadow:0 0 12px #82d6a588}
+.chat-messages{height:min(58vh,570px);min-height:330px;overflow-y:auto;padding:25px 22px;display:flex;flex-direction:column;gap:13px}
+.chat-row{display:flex;justify-content:flex-start}
+.chat-row.own{justify-content:flex-end}
+.chat-bubble{max-width:min(75%,540px);padding:12px 15px;border:1px solid var(--line);border-radius:16px 16px 16px 4px;background:#ffffff09}
+.chat-row.own .chat-bubble{border-color:#ed83b555;border-radius:16px 16px 4px 16px;background:#ed83b51b}
+.chat-bubble p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.65;color:var(--text)}
+.chat-bubble time{display:block;margin-top:6px;text-align:right;color:var(--muted);font-size:9px}
+.chat-first{margin:auto;text-align:center;max-width:300px}
+.chat-first>span{font:italic 58px 'Playfair Display',serif;color:var(--pink)}
+.chat-first h2{font-size:29px;margin:8px 0}
+.chat-first p{font-size:12px;line-height:1.8;color:var(--muted)}
+.chat-compose{display:flex;align-items:flex-end;gap:12px;padding:17px 18px;border-top:1px solid var(--line);background:#100b1b88}
+.chat-compose textarea{flex:1;min-width:0;max-height:130px;resize:vertical;border:1px solid var(--line);border-radius:13px;background:#100b1b;color:var(--text);padding:13px 15px;font:13px 'DM Sans',sans-serif;outline:none}
+.chat-compose textarea:focus{border-color:var(--pink)}
+.chat-compose button{flex:0 0 auto;padding:13px 19px;font-size:11px}
+.chat-compose button:disabled{opacity:.5;cursor:not-allowed}
+.chat-note{text-align:center;padding:0 16px 16px;margin:0;color:var(--muted);font-size:9px}
+.chat-error{margin:12px 18px 0}
+.match-message-link{display:flex;width:100%;margin-top:16px;padding:12px 18px;font-size:11px}
+@media(max-width:620px){.chat-main{width:calc(100% - 28px);padding-top:25px}.chat-person{height:76px;padding:13px 15px}.chat-messages{height:58vh;min-height:300px;padding:20px 14px}.chat-compose{padding:12px;gap:8px}.chat-compose button{padding:12px 14px}.chat-bubble{max-width:88%}}
