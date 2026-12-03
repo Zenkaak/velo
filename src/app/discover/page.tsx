@@ -46,6 +46,7 @@ export default function DiscoverPage() {
   const [blockedIds, setBlockedIds] = useState<string[]>([]);
   const [passedIds, setPassedIds] = useState<string[]>([]);
   const [cityFilter, setCityFilter] = useState('');
+  const [sortOrder, setSortOrder] = useState('recommended');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
   const [notice, setNotice] = useState('');
@@ -91,12 +92,18 @@ export default function DiscoverPage() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const visibleMembers = useMemo(() => members.filter(person =>
-    !likedIds.includes(person.id) &&
-    !blockedIds.includes(person.id) &&
-    !passedIds.includes(person.id) &&
-    (!cityFilter.trim() || person.city.toLowerCase().includes(cityFilter.trim().toLowerCase()))
-  ), [members, likedIds, blockedIds, passedIds, cityFilter]);
+  const visibleMembers = useMemo(() => {
+    const filtered = members.filter(person =>
+      !likedIds.includes(person.id) &&
+      !blockedIds.includes(person.id) &&
+      !passedIds.includes(person.id) &&
+      (!cityFilter.trim() || person.city.toLowerCase().includes(cityFilter.trim().toLowerCase()))
+    );
+    if (sortOrder === 'age-youngest') filtered.sort((a, b) => a.age - b.age);
+    if (sortOrder === 'age-oldest') filtered.sort((a, b) => b.age - a.age);
+    if (sortOrder === 'name') filtered.sort((a, b) => a.display_name.localeCompare(b.display_name));
+    return filtered;
+  }, [members, likedIds, blockedIds, passedIds, cityFilter, sortOrder]);
 
   async function like(person: Member) {
     if (!myProfile) return;
@@ -184,6 +191,14 @@ export default function DiscoverPage() {
           <div className="discover-search">
             <label htmlFor="city-filter">Explore by city</label>
             <input id="city-filter" value={cityFilter} onChange={event => setCityFilter(event.target.value)} placeholder="Filter by city…" />
+            <label htmlFor="discover-sort">Arrange introductions</label>
+            <select id="discover-sort" value={sortOrder} onChange={event => setSortOrder(event.target.value)}>
+              <option value="recommended">Recommended</option>
+              <option value="age-youngest">Age: youngest first</option>
+              <option value="age-oldest">Age: oldest first</option>
+              <option value="name">Name: A to Z</option>
+            </select>
+            <span className="discover-result-count">{visibleMembers.length} {visibleMembers.length === 1 ? 'introduction' : 'introductions'} to explore</span>
           </div>
         </div>
 
@@ -197,7 +212,7 @@ export default function DiscoverPage() {
                   <div className="member-photo">
                     {person.avatar_url ? <img src={person.avatar_url} alt={person.display_name} /> : <span>{person.display_name.slice(0, 1).toUpperCase()}</span>}
                     <div className="member-photo-shade" />
-                    <div className="member-name"><h2>{person.display_name}, {person.age}</h2><p>{person.city}</p></div>
+                    <div className="member-name"><h2>{person.display_name}, {person.age}</h2><p>{person.city}</p><span className="member-fit-label">MUTUAL PREFERENCES</span></div>
                   </div>
                   <div className="member-details">
                     <p>{person.bio || 'Still writing their introduction.'}</p>
@@ -216,7 +231,7 @@ export default function DiscoverPage() {
               <div className="empty-mark">V.</div>
               <h2>{cityFilter ? 'No one in that city just yet.' : 'Your next introduction is on its way.'}</h2>
               <p>{cityFilter ? 'Try another city or clear the filter to see more people.' : 'There are no new compatible profiles to show right now. Check back soon as more people join VELO.'}</p>
-              {cityFilter && <button className="member-pass" onClick={() => setCityFilter('')}>Clear city filter</button>}
+              {(cityFilter || sortOrder !== 'recommended') && <button className="member-pass" onClick={() => { setCityFilter(''); setSortOrder('recommended'); }}>Reset discovery filters</button>}{!cityFilter && members.length === 0 && <Link className="button button-primary" href="/profile">Review my profile ↗</Link>}
             </div>
           )}
         <footer className="dashboard-footer"><span>VELO<span className="footer-dot">.</span></span><span>Meet with intention.</span><span>© {new Date().getFullYear()} VELO</span></footer>
