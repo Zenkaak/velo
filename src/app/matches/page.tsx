@@ -104,6 +104,31 @@ export default function MatchesPage() {
     };
   }, [load]);
 
+  async function blockPerson(person: Person) {
+    if (!window.confirm(`Block ${person.display_name}? This will hide the match and stop further messages.`)) return;
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { router.replace('/auth'); return; }
+    const { error: blockError } = await supabase.from('user_blocks').insert({ blocker_id: user.id, blocked_id: person.id });
+    if (blockError && blockError.code !== '23505') { setError(blockError.message); return; }
+    setMatches(current => current.filter(match => match.person.id !== person.id));
+  }
+
+  async function reportPerson(person: Person) {
+    const reason = window.prompt('Report reason: fake_profile, harassment, inappropriate_content, spam, underage, or other');
+    if (!reason) return;
+    const allowed = ['fake_profile', 'harassment', 'inappropriate_content', 'spam', 'underage', 'other'];
+    const normalized = reason.trim().toLowerCase();
+    if (!allowed.includes(normalized)) { setError('Please enter one of the listed report reasons.'); return; }
+    const details = window.prompt('Additional details (optional, max 2000 characters).') ?? '';
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { router.replace('/auth'); return; }
+    const { error: reportError } = await supabase.from('user_reports').insert({ reporter_id: user.id, reported_id: person.id, reason: normalized, details: details.slice(0, 2000) || null });
+    if (reportError) setError(reportError.message);
+    else setError('Your report has been submitted for review.');
+  }
+
   async function signOut() {
     await createClient().auth.signOut();
     router.replace('/');
@@ -151,6 +176,10 @@ export default function MatchesPage() {
                     <div className="match-preview">
                       <p>{match.latestMessage ? (match.latestMessage.sender_id === match.person.id ? '' : 'You: ') + match.latestMessage.body : 'No messages yet — say hello.'}</p>
                       {match.latestMessage && <time>{new Date(match.latestMessage.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time>}
+                    </div>
+                    <div className="match-safety-actions">
+                      <button className="member-safety" onClick={() => void reportPerson(match.person)}>Report</button>
+                      <button className="member-safety" onClick={() => void blockPerson(match.person)}>Block</button>
                     </div>
                     <Link className="button button-primary match-message-link" href={`/messages/${match.id}`}>
                       Message {match.person.display_name.split(' ')[0]} ↗
