@@ -373,3 +373,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
  .profile-photo-field{gap:12px}
  .profile-photo-preview{width:66px;height:66px;flex-basis:66px}
 }
+
+.profile-progress{margin:26px 0 25px;padding:17px 18px;border:1px solid #ffffff16;border-radius:15px;background:linear-gradient(110deg,#e9a0bf0d,#ffffff04)}
+.profile-progress-top{display:flex;align-items:center;justify-content:space-between;font-size:9px;letter-spacing:.15em;color:#b9aeb8}
+.profile-progress-top strong{font-family:'Playfair Display',serif;font-size:22px;letter-spacing:0;color:#f0b5ce}
+.profile-progress-track{height:5px;border-radius:10px;background:#ffffff15;overflow:hidden;margin:12px 0 9px}
+.profile-progress-track span{display:block;height:100%;border-radius:10px;background:linear-gradient(90deg,#e9a0bf,#b77bd0);transition:width .3s}
+.profile-progress>p{margin:0;color:#a99eaa;font-size:10px;line-height:1.6}
