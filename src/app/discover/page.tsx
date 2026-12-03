@@ -93,6 +93,7 @@ export default function DiscoverPage() {
 
   const visibleMembers = useMemo(() => members.filter(person =>
     !likedIds.includes(person.id) &&
+    !blockedIds.includes(person.id) &&
     !passedIds.includes(person.id) &&
     (!cityFilter.trim() || person.city.toLowerCase().includes(cityFilter.trim().toLowerCase()))
   ), [members, likedIds, blockedIds, passedIds, cityFilter]);
