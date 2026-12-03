@@ -64,3 +64,39 @@
 .profile-photo-copy small{display:block;margin-top:7px;color:var(--muted);font-size:10px}
 .profile-card .auth-submit{width:100%;margin-top:5px}
 @media(max-width:520px){.profile-photo-field{align-items:flex-start}.profile-photo-preview{width:68px;height:68px;flex-basis:68px}.profile-card h1{font-size:39px}}
+
+
+/* VELO discovery */
+.discover-main{width:min(1120px,calc(100% - 48px));margin:auto;padding:68px 0 24px}
+.discover-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:28px;padding:10px 0 42px}
+.discover-heading h1{font-size:clamp(52px,6vw,76px);margin:20px 0 13px}
+.discover-heading p{font-size:13px;line-height:1.8;color:var(--muted);max-width:440px}
+.discover-search{width:min(260px,100%);display:grid;gap:9px}
+.discover-search label{font-size:10px;color:var(--pink);letter-spacing:.12em;text-transform:uppercase}
+.discover-search input{width:100%;padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#100b1b;color:var(--text);font-size:12px;outline:none}
+.discover-search input:focus{border-color:var(--pink)}
+.discover-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.member-card{overflow:hidden;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,#21162e,#171020)}
+.member-photo{height:330px;position:relative;display:grid;place-items:center;overflow:hidden;background:radial-gradient(circle at 40% 30%,#805078,#2a1b38)}
+.member-photo img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.member-photo>span{font:italic 140px 'Playfair Display',serif;color:#f5c2e3aa}
+.member-photo-shade{position:absolute;inset:35% 0 0;background:linear-gradient(transparent,#100b1bee)}
+.member-name{position:absolute;left:20px;right:20px;bottom:17px}
+.member-name h2{font-size:27px;margin:0 0 5px}
+.member-name p{font-size:11px;color:#eadbea;margin:0}
+.member-details{padding:18px 19px 20px}
+.member-details>p{font-size:12px;line-height:1.8;color:var(--muted);min-height:62px;margin:0 0 18px}
+.member-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.member-pass{border:1px solid var(--line);border-radius:24px;background:transparent;color:var(--muted);padding:12px 17px;font-size:11px;cursor:pointer}
+.member-pass:hover{border-color:#ed83b5;color:white}
+.member-like{padding:12px 20px;font-size:11px}
+.member-like:disabled,.member-pass:disabled{opacity:.6;cursor:wait}
+.discover-notice,.discover-error{padding:13px 16px;border-radius:12px;font-size:12px;line-height:1.6;margin:0 0 20px}
+.discover-notice{border:1px solid #ed83b555;background:#ed83b510;color:#f5c2e3}
+.discover-error{border:1px solid #ff9bab55;background:#ff9bab10;color:#ffb1c4}
+.discover-empty{border:1px solid var(--line);border-radius:18px;padding:55px 28px;text-align:center;background:radial-gradient(ellipse at 50% 0%,#56345666,transparent 65%),#1b1328}
+.empty-mark{font:italic 78px 'Playfair Display',serif;color:#f5c2e3;margin-bottom:12px}
+.discover-empty h2{font-size:32px;margin:0 0 12px}
+.discover-empty p{max-width:470px;margin:0 auto 18px;color:var(--muted);font-size:12px;line-height:1.8}
+@media(max-width:850px){.discover-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.member-photo{height:300px}}
+@media(max-width:620px){.discover-main{width:calc(100% - 36px);padding-top:42px}.discover-heading{display:block;padding-bottom:25px}.discover-heading h1{font-size:52px}.discover-search{width:100%;margin-top:22px}.discover-grid{grid-template-columns:1fr}.member-photo{height:360px}.discover-empty{padding:40px 20px}.dashboard-nav nav{gap:12px}}
