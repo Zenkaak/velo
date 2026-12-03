@@ -1,39 +1,19 @@
 'use client';
-
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-
+type Profile = { display_name: string | null; city: string | null; bio: string | null; birth_date: string | null; gender: string | null; interested_in: string | null; avatar_url: string | null; is_complete: boolean | null };
 export default function DashboardPage() {
-  const router = useRouter();
-  const [email, setEmail] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const supabase = createClient();
-      const { data: { user }, error } = await supabase.auth.getUser();
-      if (!active) return;
-      if (error || !user) {
-        router.replace('/auth');
-        return;
-      }
-      setEmail(user.email ?? '');
-    })();
-    return () => { active = false; };
-  }, [router]);
-
-  return (
-    <main className="auth-shell">
-      <Link className="brand auth-brand" href="/">VELO<span>.</span></Link>
-      <section className="auth-card">
-        <div className="eyebrow">WELCOME TO VELO</div>
-        <h1>Your next chapter starts here.</h1>
-        <p className="auth-sub">You’re signed in{email ? ` as ${email}` : ''}. Let’s make your profile feel like you.</p>
-        <Link className="button button-primary auth-submit" href="/profile">Set up your profile ↗</Link>
-        <p className="auth-foot">Thoughtful connections begin with a thoughtful introduction.</p>
-      </section>
-    </main>
-  );
+ const router=useRouter(); const [email,setEmail]=useState(''); const [profile,setProfile]=useState<Profile|null>(null); const [loading,setLoading]=useState(true); const [error,setError]=useState('');
+ useEffect(()=>{let active=true;(async()=>{try{const supabase=createClient();const {data:{user},error:authError}=await supabase.auth.getUser();if(authError||!user){router.replace('/auth');return;}const {data,error:profileError}=await supabase.from('profiles').select('display_name, city, bio, birth_date, gender, interested_in, avatar_url, is_complete').eq('id',user.id).maybeSingle();if(profileError)throw profileError;if(active){setEmail(user.email??'');setProfile(data as Profile|null);}}catch(e){if(active)setError(e instanceof Error?e.message:'Could not load your dashboard.');}finally{if(active)setLoading(false);}})();return()=>{active=false;};},[router]);
+ async function signOut(){const supabase=createClient();await supabase.auth.signOut();router.replace('/');}
+ const fields=profile?[profile.display_name,profile.birth_date,profile.gender,profile.interested_in,profile.city,profile.bio,profile.avatar_url]:[];const completed=fields.filter(Boolean).length;const progress=Math.round(completed/7*100);const ready=Boolean(profile?.is_complete)||progress===100;
+ return <main className="dashboard-shell"><header className="dashboard-nav"><Link className="brand" href="/">VELO<span>.</span></Link><nav aria-label="Main navigation"><Link className="active" href="/dashboard">Overview</Link><Link href="/profile">My profile</Link><a href="#discover" onClick={e=>e.preventDefault()} aria-disabled="true">Discover <small>SOON</small></a></nav><button className="dashboard-signout" onClick={signOut}>Sign out ↗</button></header>
+ <section className="dashboard-main"><div className="dashboard-welcome"><div><div className="eyebrow"><i/> YOUR VELO SPACE</div><h1>Good to have<br/><em>you here.</em></h1><p>{email?'Signed in as '+email:'Your space for meaningful connections.'}</p></div><div className="dashboard-orbit" aria-hidden="true"><span>V</span></div></div>
+ {loading?<p className="dashboard-status">Preparing your space…</p>:error?<p className="dashboard-status dashboard-error">{error}</p>:<div className="dashboard-grid">
+ <article className="dashboard-panel profile-progress"><div className="panel-top"><span className="eyebrow">YOUR INTRODUCTION</span><span className="progress-number">{progress}%</span></div><h2>{ready?'You’re ready to be seen.':'Let’s make it personal.'}</h2><p>{ready?'Your profile is looking complete. Discovery is the next step.':'A thoughtful profile helps the right people get to know the real you.'}</p><div className="progress-track"><span style={{width:progress+'%'}}/></div><div className="progress-caption"><span>Profile completion</span><span>{completed} of 7 details</span></div><Link className="button button-primary dashboard-action" href="/profile">{profile?'Edit my profile ↗':'Create my profile ↗'}</Link></article>
+ <article className="dashboard-panel next-step"><span className="eyebrow">A GOOD PLACE TO START</span><div className="next-icon">✳</div><h2>Start with your story.</h2><p>Add a photo, a little about yourself and what you’re hoping to find.</p><Link className="dashboard-text-link" href="/profile">Complete your introduction <span>→</span></Link></article>
+ <article className="dashboard-panel dashboard-feature" id="discover"><div><span className="eyebrow">COMING INTO FOCUS</span><h2>Meaningful connections.<br/><em>Not endless swiping.</em></h2><p>We’re preparing a more thoughtful way to discover people. Your profile is the first step.</p></div><div className="feature-mark" aria-hidden="true">V<span>.</span></div></article></div>}
+ <footer className="dashboard-footer"><span>VELO<span className="footer-dot">.</span></span><span>Meet with intention.</span><span>© {new Date().getFullYear()} VELO</span></footer></section></main>;
 }
