@@ -110,6 +110,10 @@ export default function ConversationPage() {
       const sent = data as Message;
       setMessages(current => current.some(message => message.id === sent.id) ? current : [...current, sent]);
       setDraft('');
+      const { data: { session } } = await createClient().auth.getSession();
+      if (session?.access_token) {
+        void fetch('/api/push/send', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ match_id: matchId, message_id: sent.id, preview: sent.body }) }).catch(() => undefined);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Your message could not be sent.');
     } finally {
