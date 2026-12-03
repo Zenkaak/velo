@@ -7,7 +7,9 @@ import { createClient } from '@/lib/supabase/client';
 
 type MatchRow = { id: string; user_one: string; user_two: string; created_at: string };
 type Person = { id: string; display_name: string; age: number; city: string; avatar_url: string | null; bio: string | null };
-type MatchCard = MatchRow & { person: Person };
+type MessageSummary = { match_id: string; sender_id: string; body: string; created_at: string };
+type ReadCursor = { match_id: string; last_read_at: string };
+type MatchCard = MatchRow & { person: Person; latestMessage: MessageSummary | null; unreadCount: number };
 
 export default function MatchesPage() {
   const router = useRouter();
@@ -40,12 +42,40 @@ export default function MatchesPage() {
         .in('id', otherIds);
       if (peopleError) throw peopleError;
 
+      const matchIds = matchRows.map(row => row.id);
+      const [{ data: messageRows, error: messageError }, { data: readRows, error: readError }] = await Promise.all([
+        supabase.from('messages').select('match_id, sender_id, body, created_at').in('match_id', matchIds).order('created_at', { ascending: false }),
+        supabase.from('conversation_reads').select('match_id, last_read_at').eq('user_id', user.id).in('match_id', matchIds)
+      ]);
+      if (messageError) throw messageError;
+      if (readError) throw readError;
+
       const byId = new Map(((people ?? []) as Person[]).map(person => [person.id, person]));
-      setMatches(matchRows.flatMap(row => {
+      const latestByMatch = new Map<string, MessageSummary>();
+      const unreadByMatch = new Map<string, number>();
+      const readByMatch = new Map(((readRows ?? []) as ReadCursor[]).map(row => [row.match_id, row.last_read_at]));
+      for (const message of (messageRows ?? []) as MessageSummary[]) {
+        if (!latestByMatch.has(message.match_id)) latestByMatch.set(message.match_id, message);
+        const lastRead = readByMatch.get(message.match_id);
+        if (message.sender_id !== user.id && (!lastRead || new Date(message.created_at) > new Date(lastRead))) {
+          unreadByMatch.set(message.match_id, (unreadByMatch.get(message.match_id) ?? 0) + 1);
+        }
+      }
+      const cards = matchRows.flatMap(row => {
         const otherId = row.user_one === user.id ? row.user_two : row.user_one;
         const person = byId.get(otherId);
-        return person ? [{ ...row, person }] : [];
-      }));
+        return person ? [{
+          ...row,
+          person,
+          latestMessage: latestByMatch.get(row.id) ?? null,
+          unreadCount: unreadByMatch.get(row.id) ?? 0
+        }] : [];
+      });
+      cards.sort((a, b) =>
+        new Date(b.latestMessage?.created_at ?? b.created_at).getTime() -
+        new Date(a.latestMessage?.created_at ?? a.created_at).getTime()
+      );
+      setMatches(cards);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load your matches.');
     } finally {
@@ -99,7 +129,14 @@ export default function MatchesPage() {
                   <div className="match-copy">
                     <p>{match.person.bio || 'A new connection to get to know.'}</p>
                     <span>Matched {new Date(match.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-                    <Link className="button button-primary match-message-link" href={`/messages/${match.id}`}>Message {match.person.display_name.split(' ')[0]} ↗</Link>
+                    <div className="match-preview">
+                      <p>{match.latestMessage ? (match.latestMessage.sender_id === match.person.id ? '' : 'You: ') + match.latestMessage.body : 'No messages yet — say hello.'}</p>
+                      {match.latestMessage && <time>{new Date(match.latestMessage.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time>}
+                    </div>
+                    <Link className="button button-primary match-message-link" href={`/messages/${match.id}`}>
+                      Message {match.person.display_name.split(' ')[0]} ↗
+                      {match.unreadCount > 0 && <span className="unread-pill">{match.unreadCount > 99 ? '99+' : match.unreadCount} new</span>}
+                    </Link>
                   </div>
                 </article>
               ))}
