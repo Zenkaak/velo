@@ -14,16 +14,22 @@ export default function AdminReportsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState('');
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({ open: 0, reviewing: 0, resolved: 0, dismissed: 0 });
   const load = useCallback(async () => {
     const supabase = createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) { router.replace('/auth'); return; }
     if (user.app_metadata?.role !== 'admin') { setError('You do not have permission to access moderation.'); setLoading(false); return; }
-    let query = supabase.from('user_reports').select('id, reporter_id, reported_id, reason, details, status, created_at').order('created_at', { ascending: false }).limit(100);
-    if (filter !== 'all') query = query.eq('status', filter);
-    const { data, error: queryError } = await query;
-    if (queryError) { setError(queryError.message); setLoading(false); return; }
-    const rows = (data ?? []) as Report[];
+    const countStatuses = ['open', 'reviewing', 'resolved', 'dismissed'];
+    const [reportResult, ...countResults] = await Promise.all([
+      (filter === 'all'
+        ? supabase.from('user_reports').select('id, reporter_id, reported_id, reason, details, status, created_at').order('created_at', { ascending: false }).limit(100)
+        : supabase.from('user_reports').select('id, reporter_id, reported_id, reason, details, status, created_at').eq('status', filter).order('created_at', { ascending: false }).limit(100)),
+      ...countStatuses.map(status => supabase.from('user_reports').select('id', { count: 'exact', head: true }).eq('status', status))
+    ]);
+    if (reportResult.error) { setError(reportResult.error.message); setLoading(false); return; }
+    setStatusCounts(Object.fromEntries(countStatuses.map((status, index) => [status, countResults[index].count ?? 0])));
+    const rows = (reportResult.data ?? []) as Report[];
     setReports(rows);
     const ids = [...new Set(rows.flatMap(row => [row.reporter_id, row.reported_id]))];
     if (ids.length) {
@@ -44,6 +50,11 @@ export default function AdminReportsPage() {
   async function signOut() { const supabase = createClient(); await supabase.auth.signOut(); router.replace('/'); }
   return <main className="dashboard-shell"><header className="dashboard-nav"><Link className="brand" href="/">VELO<span>.</span></Link><nav aria-label="Admin navigation"><Link href="/dashboard">Member area</Link><Link className="active" href="/admin/reports">Moderation</Link></nav><button className="dashboard-signout" onClick={signOut}>Sign out ↗</button></header>
     <section className="admin-main"><div className="eyebrow"><i/> TRUST & SAFETY</div><h1>Report <em>review.</em></h1><p className="admin-intro">Review member reports and record moderation outcomes. Access is limited to designated VELO administrators.</p>
+      <div className="admin-overview" aria-label="Report status summary">
+        {(['open','reviewing','resolved','dismissed'] as const).map(status => <button type="button" key={status} className={filter===status?'admin-stat selected':'admin-stat'} onClick={()=>{setLoading(true);setFilter(status);}}>
+          <span>{status.replace(/^./, letter => letter.toUpperCase())}</span><strong>{statusCounts[status] ?? 0}</strong>
+        </button>)}
+      </div>
       <div className="admin-toolbar"><div className="admin-filters">{['open','reviewing','resolved','dismissed','all'].map(value => <button key={value} className={filter===value?'selected':''} onClick={()=>{setLoading(true);setFilter(value);}}>{value[0].toUpperCase()+value.slice(1)}</button>)}</div><button className="member-safety" onClick={()=>{setLoading(true);void load();}}>Refresh ↻</button></div>
       {error && <p className="discover-error" role="alert">{error}</p>}
       {loading ? <p className="dashboard-status">Loading reports…</p> : reports.length===0 ? <div className="admin-empty"><span>✳</span><h2>No reports in this view.</h2><p>New member reports will appear here.</p></div> :
