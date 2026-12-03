@@ -185,3 +185,5 @@
 
 /* VELO member safety actions */
 .member-safety{border:0;background:transparent;color:#c99ab9;padding:8px 4px;font-size:10px;cursor:pointer}.member-safety:hover{color:#fff;text-decoration:underline}
+
+.match-safety-actions{display:flex;justify-content:flex-end;gap:16px;margin-top:12px}
