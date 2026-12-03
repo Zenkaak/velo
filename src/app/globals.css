@@ -187,3 +187,30 @@
 .member-safety{border:0;background:transparent;color:#c99ab9;padding:8px 4px;font-size:10px;cursor:pointer}.member-safety:hover{color:#fff;text-decoration:underline}
 
 .match-safety-actions{display:flex;justify-content:flex-end;gap:16px;margin-top:12px}
+
+
+/* VELO trust and safety moderation */
+.admin-main{width:min(100% - 48px,1040px);margin:72px auto 100px}
+.admin-main>h1{font-family:Georgia,serif;font-size:clamp(42px,7vw,68px);font-weight:400;letter-spacing:-2px;margin:14px 0}
+.admin-main>h1 em{color:#c69aad;font-weight:400}
+.admin-intro{max-width:580px;color:#a99ba3;line-height:1.7}
+.admin-toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:36px 0 20px;flex-wrap:wrap}
+.admin-filters{display:flex;gap:8px;flex-wrap:wrap}
+.admin-filters button,.admin-report-actions select{background:#20191e;border:1px solid #44353e;color:#d8cbd1;border-radius:24px;padding:10px 16px;font:inherit;font-size:12px;cursor:pointer}
+.admin-filters button.selected{background:#ead6df;color:#281c23;border-color:#ead6df}
+.admin-report-list{display:grid;gap:14px}
+.admin-report{background:#171216;border:1px solid #392b33;border-radius:18px;padding:22px}
+.admin-report-top,.admin-report-people,.admin-report-actions{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.admin-status{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#d7b7c7}
+.admin-report-people{justify-content:flex-start;margin:22px 0}
+.admin-report-people>div{display:grid;gap:5px;min-width:180px}
+.admin-report-people small,.admin-report-actions label{font-size:9px;letter-spacing:1.2px;color:#8d7d86;text-transform:uppercase}
+.admin-report-people strong{font-size:14px;color:#f1e8ed}
+.admin-report-people span,.admin-report-details{font-size:12px;color:#ad9fa7}
+.admin-report-details{padding:14px;background:#211920;border-radius:10px;line-height:1.6}
+.admin-report-actions{justify-content:flex-end;border-top:1px solid #342831;padding-top:16px}
+.admin-report-actions select{padding:8px 14px}
+.admin-empty{padding:64px 20px;text-align:center;border:1px solid #392b33;border-radius:18px}
+.admin-empty>span{font-size:30px;color:#c69aad}.admin-empty h2{font-family:Georgia,serif;font-weight:400}
+.admin-empty p{font-size:13px;color:#a99ba3}
+@media(max-width:600px){.admin-main{width:calc(100% - 32px);margin-top:42px}.admin-report{padding:16px}.admin-report-people{flex-direction:column;align-items:flex-start}.admin-report-actions{flex-wrap:wrap;justify-content:flex-start}.admin-toolbar{align-items:flex-start}}
