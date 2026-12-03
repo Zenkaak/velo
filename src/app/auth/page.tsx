@@ -25,7 +25,7 @@ export default function AuthPage() {
         setMessage('Account created, but Supabase is still requiring email confirmation. Turn off Confirm email in Supabase Authentication settings to enable instant access.');
         return;
       }
-      router.replace('/profile');
+      router.replace('/dashboard');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Something went wrong.'); }
     finally { setBusy(false); }
   }
