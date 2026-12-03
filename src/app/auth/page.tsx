@@ -1,0 +1,28 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { createClient } from '@/lib/supabase/client';
+
+export default function AuthPage() {
+  const [mode, setMode] = useState<'signin' | 'signup'>('signup');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setBusy(true); setMessage('');
+    try {
+      const supabase = createClient();
+      const result = mode === 'signup'
+        ? await supabase.auth.signUp({ email, password })
+        : await supabase.auth.signInWithPassword({ email, password });
+      if (result.error) throw result.error;
+      setMessage(mode === 'signup' ? 'Check your email for a confirmation link.' : 'You are signed in. You can now continue to your profile.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Something went wrong.'); }
+    finally { setBusy(false); }
+  }
+
+  return <main className="auth-shell"><Link className="brand auth-brand" href="/">VELO<span>.</span></Link><section className="auth-card"><div className="eyebrow">YOUR STORY STARTS HERE</div><h1>{mode === 'signup' ? 'Meet with intention.' : 'Welcome back.'}</h1><p className="auth-sub">{mode === 'signup' ? 'Create your account and make space for something real.' : 'Sign in to pick up where your story left off.'}</p><div className="auth-switch"><button className={mode === 'signup' ? 'selected' : ''} onClick={() => setMode('signup')}>Create account</button><button className={mode === 'signin' ? 'selected' : ''} onClick={() => setMode('signin')}>Sign in</button></div><form onSubmit={submit}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label><label>Password<input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /></label><button className="button button-primary auth-submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'signup' ? 'Create my account ↗' : 'Sign in ↗'}</button></form>{message && <p className="form-message" role="status">{message}</p>}<p className="auth-foot">By continuing, you agree to treat every connection with respect.</p></section></main>;
+}
