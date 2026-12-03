@@ -100,3 +100,21 @@
 .discover-empty p{max-width:470px;margin:0 auto 18px;color:var(--muted);font-size:12px;line-height:1.8}
 @media(max-width:850px){.discover-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.member-photo{height:300px}}
 @media(max-width:620px){.discover-main{width:calc(100% - 36px);padding-top:42px}.discover-heading{display:block;padding-bottom:25px}.discover-heading h1{font-size:52px}.discover-search{width:100%;margin-top:22px}.discover-grid{grid-template-columns:1fr}.member-photo{height:360px}.discover-empty{padding:40px 20px}.dashboard-nav nav{gap:12px}}
+
+
+/* VELO matches */
+.matches-main{width:min(1120px,calc(100% - 48px));margin:auto;padding:68px 0 24px}
+.matches-heading{padding:10px 0 42px}
+.matches-heading h1{font-size:clamp(52px,6vw,76px);margin:20px 0 13px}
+.matches-heading>p{font-size:13px;color:var(--muted);line-height:1.8}
+.matches-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.match-card{overflow:hidden;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,#21162e,#171020)}
+.match-photo{height:330px;position:relative;display:grid;place-items:center;overflow:hidden;background:radial-gradient(circle at 40% 30%,#805078,#2a1b38)}
+.match-photo img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.match-photo>span:not(.match-heart){font:italic 140px 'Playfair Display',serif;color:#f5c2e3aa}
+.match-heart{position:absolute;right:18px;top:18px;width:38px;height:38px;display:grid;place-items:center;border:1px solid #ffffff55;border-radius:50%;background:#100b1b88;color:#f5c2e3;font-size:25px}
+.match-copy{padding:18px 19px 20px}
+.match-copy p{font-size:12px;line-height:1.8;color:var(--muted);min-height:42px;margin:0 0 13px}
+.match-copy>span{font-size:10px;color:#e8a5ca}
+@media(max-width:850px){.matches-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.matches-main{width:calc(100% - 36px);padding-top:42px}.matches-heading{padding-bottom:25px}.matches-heading h1{font-size:52px}.matches-grid{grid-template-columns:1fr}.match-photo{height:360px}.dashboard-nav nav{gap:8px}.dashboard-nav nav a{font-size:9px}}
