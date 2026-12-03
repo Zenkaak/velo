@@ -99,6 +99,7 @@ export default function MatchesPage() {
                   <div className="match-copy">
                     <p>{match.person.bio || 'A new connection to get to know.'}</p>
                     <span>Matched {new Date(match.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                    <Link className="button button-primary match-message-link" href={`/messages/${match.id}`}>Message {match.person.display_name.split(' ')[0]} ↗</Link>
                   </div>
                 </article>
               ))}
