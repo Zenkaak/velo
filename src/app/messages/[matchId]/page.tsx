@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import NotificationBell from '@/components/NotificationBell';
 
 type Message = { id: string; match_id: string; sender_id: string; body: string; created_at: string };
 type Person = { display_name: string; avatar_url: string | null; city: string };
@@ -130,7 +131,7 @@ export default function ConversationPage() {
           <Link href="/profile">My profile</Link>
           <Link href="/discover">Discover</Link>
           <Link className="active" href="/matches">Matches</Link>
-        </nav>
+        <NotificationBell /></nav>
         <button className="dashboard-signout" onClick={signOut}>Sign out ↗</button>
       </header>
       <section className="chat-main">
