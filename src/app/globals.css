@@ -380,3 +380,25 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .profile-progress-track{height:5px;border-radius:10px;background:#ffffff15;overflow:hidden;margin:12px 0 9px}
 .profile-progress-track span{display:block;height:100%;border-radius:10px;background:linear-gradient(90deg,#e9a0bf,#b77bd0);transition:width .3s}
 .profile-progress>p{margin:0;color:#a99eaa;font-size:10px;line-height:1.6}
+
+/* Discovery controls and member browsing polish */
+.discover-search{display:grid;grid-template-columns:1fr;gap:9px;min-width:min(100%,270px)}
+.discover-search label{margin-top:3px;color:#e7dce6;font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+.discover-search input,.discover-search select{width:100%;min-height:46px;border:1px solid #ffffff1c;border-radius:12px;padding:12px 14px;background:#100d13;color:#fff;font:inherit;font-size:12px}
+.discover-search select{appearance:auto}
+.discover-result-count{padding-top:5px;color:#e9a0bf;font-size:10px;letter-spacing:.08em}
+.member-fit-label{display:inline-flex;margin-top:10px;padding:6px 9px;border:1px solid #e9a0bf55;border-radius:30px;color:#f0bad0;font-size:8px;letter-spacing:.14em}
+.discover-grid{align-items:stretch}
+.member-card{display:flex;flex-direction:column}
+.member-details{display:flex;flex:1;flex-direction:column}
+.member-actions{margin-top:auto;padding-top:12px}
+.dashboard-welcome{position:relative;overflow:hidden;border:1px solid #ffffff14;background:radial-gradient(ellipse at 80% 30%,#e9a0bf1b,transparent 36%),linear-gradient(120deg,#241a29,#17121b);border-radius:24px;padding:clamp(28px,5vw,54px)}
+.dashboard-welcome:after{content:' ';position:absolute;right:7%;top:50%;width:210px;height:210px;border:1px solid #e9a0bf30;border-radius:50%;transform:translateY(-50%);box-shadow:0 0 0 25px #e9a0bf08,0 0 0 50px #e9a0bf05;pointer-events:none}
+.dashboard-welcome h1{position:relative;z-index:1}
+.dashboard-panel{border:1px solid #ffffff16;border-radius:20px;background:linear-gradient(145deg,#211a25,#18131c);transition:transform .25s,border-color .25s}
+.dashboard-panel:hover{transform:translateY(-3px);border-color:#e9a0bf44}
+.dashboard-feature{background:radial-gradient(ellipse at 85% 45%,#9d668522,transparent 42%),linear-gradient(120deg,#291d2c,#1b151f)}
+.progress-track{height:6px;border-radius:20px;background:#ffffff16;overflow:hidden}
+.progress-track span{height:100%;border-radius:20px;background:linear-gradient(90deg,#e9a0bf,#b77bd0)}
+.dashboard-action{min-height:48px}
+@media(max-width:620px){.discover-search{width:100%;min-width:0}.dashboard-welcome:after{width:120px;height:120px;right:-8%;opacity:.6}.dashboard-welcome{padding:25px 21px}}
