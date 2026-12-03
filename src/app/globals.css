@@ -214,3 +214,9 @@
 .admin-empty>span{font-size:30px;color:#c69aad}.admin-empty h2{font-family:Georgia,serif;font-weight:400}
 .admin-empty p{font-size:13px;color:#a99ba3}
 @media(max-width:600px){.admin-main{width:calc(100% - 32px);margin-top:42px}.admin-report{padding:16px}.admin-report-people{flex-direction:column;align-items:flex-start}.admin-report-actions{flex-wrap:wrap;justify-content:flex-start}.admin-toolbar{align-items:flex-start}}
+
+.dashboard-push{border-top:1px solid #3a2c34;margin-top:22px;padding-top:18px}
+.dashboard-push p,.push-note{font-size:12px;line-height:1.6;color:#a99ba3}
+.push-settings{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.push-settings .button{font-size:11px;padding:10px 15px}
+.push-note{margin:0}
