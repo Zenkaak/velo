@@ -402,3 +402,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .progress-track span{height:100%;border-radius:20px;background:linear-gradient(90deg,#e9a0bf,#b77bd0)}
 .dashboard-action{min-height:48px}
 @media(max-width:620px){.discover-search{width:100%;min-width:0}.dashboard-welcome:after{width:120px;height:120px;right:-8%;opacity:.6}.dashboard-welcome{padding:25px 21px}}
+
+.admin-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:28px 0 22px}
+.admin-stat{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:17px 18px;border:1px solid #ffffff17;border-radius:16px;background:linear-gradient(145deg,#211a25,#18131c);color:#b9aeb8;text-align:left;cursor:pointer;transition:border-color .2s,transform .2s}
+.admin-stat:hover,.admin-stat.selected{border-color:#e9a0bf88;transform:translateY(-2px)}
+.admin-stat span{font-size:9px;letter-spacing:.12em;text-transform:uppercase}
+.admin-stat strong{font:30px 'Playfair Display',serif;color:#f6edf5}
+@media(max-width:600px){.admin-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.admin-stat{padding:14px}.admin-stat strong{font-size:25px}}
