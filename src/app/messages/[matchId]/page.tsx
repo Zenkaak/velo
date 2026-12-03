@@ -51,6 +51,12 @@ export default function ConversationPage() {
       if (!profile) throw new Error('This member profile is unavailable.');
       setPerson(profile as Person);
       setMessages((rows ?? []) as Message[]);
+      const { error: readError } = await supabase.from('conversation_reads').upsert({
+        match_id: matchId,
+        user_id: user.id,
+        last_read_at: new Date().toISOString()
+      }, { onConflict: 'match_id,user_id' });
+      if (readError) throw readError;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not open this conversation.');
     } finally {
@@ -73,6 +79,13 @@ export default function ConversationPage() {
       }, payload => {
         const incoming = payload.new as Message;
         setMessages(current => current.some(message => message.id === incoming.id) ? current : [...current, incoming]);
+        if (incoming.sender_id !== userId) {
+          void supabase.from('conversation_reads').upsert({
+            match_id: matchId,
+            user_id: userId,
+            last_read_at: new Date().toISOString()
+          }, { onConflict: 'match_id,user_id' });
+        }
       })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
