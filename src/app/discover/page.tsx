@@ -1,0 +1,191 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { createClient } from '@/lib/supabase/client';
+
+type Member = {
+  id: string;
+  display_name: string;
+  age: number;
+  gender: string | null;
+  interested_in: string[];
+  city: string;
+  bio: string;
+  avatar_url: string | null;
+};
+
+type MyProfile = {
+  gender: string | null;
+  interested_in: string[];
+  is_complete: boolean;
+};
+
+function preferenceForGender(gender: string | null) {
+  if (gender === 'man') return 'men';
+  if (gender === 'woman') return 'women';
+  if (gender === 'non-binary') return 'non-binary';
+  return '';
+}
+
+function isCompatible(me: MyProfile, person: Member) {
+  const myPreferences = me.interested_in ?? [];
+  const theirPreferences = person.interested_in ?? [];
+  const iLikeThem = myPreferences.includes('everyone') || myPreferences.includes(preferenceForGender(person.gender));
+  const theyLikeMe = theirPreferences.includes('everyone') || theirPreferences.includes(preferenceForGender(me.gender));
+  return Boolean(iLikeThem && theyLikeMe);
+}
+
+export default function DiscoverPage() {
+  const router = useRouter();
+  const [members, setMembers] = useState<Member[]>([]);
+  const [myProfile, setMyProfile] = useState<MyProfile | null>(null);
+  const [likedIds, setLikedIds] = useState<string[]>([]);
+  const [passedIds, setPassedIds] = useState<string[]>([]);
+  const [cityFilter, setCityFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const supabase = createClient();
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (authError || !user) {
+        router.replace('/auth');
+        return;
+      }
+
+      const [mine, people, likes] = await Promise.all([
+        supabase.from('profiles').select('gender, interested_in, is_complete').eq('id', user.id).maybeSingle(),
+        supabase.from('discover_profiles').select('id, display_name, age, gender, interested_in, city, bio, avatar_url').neq('id', user.id).limit(100),
+        supabase.from('likes').select('to_user').eq('from_user', user.id),
+      ]);
+      if (mine.error) throw mine.error;
+      if (people.error) throw people.error;
+      if (likes.error) throw likes.error;
+
+      const me = mine.data as MyProfile | null;
+      if (!me?.is_complete) {
+        router.replace('/profile');
+        return;
+      }
+      setMyProfile(me);
+      setLikedIds((likes.data ?? []).map(row => row.to_user));
+      setMembers(((people.data ?? []) as Member[]).filter(person => isCompatible(me, person)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load people right now.');
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const visibleMembers = useMemo(() => members.filter(person =>
+    !likedIds.includes(person.id) &&
+    !passedIds.includes(person.id) &&
+    (!cityFilter.trim() || person.city.toLowerCase().includes(cityFilter.trim().toLowerCase()))
+  ), [members, likedIds, passedIds, cityFilter]);
+
+  async function like(person: Member) {
+    if (!myProfile) return;
+    setBusyId(person.id);
+    setNotice('');
+    try {
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) { router.replace('/auth'); return; }
+      const { error: likeError } = await supabase.from('likes').insert({ from_user: user.id, to_user: person.id });
+      if (likeError && likeError.code !== '23505') throw likeError;
+
+      const { data: reciprocal, error: reciprocalError } = await supabase
+        .from('likes').select('id').eq('from_user', person.id).eq('to_user', user.id).maybeSingle();
+      if (reciprocalError) throw reciprocalError;
+
+      if (reciprocal) {
+        const [first, second] = [user.id, person.id].sort();
+        const { error: matchError } = await supabase.from('matches').upsert(
+          { user_one: first, user_two: second },
+          { onConflict: 'user_one,user_two', ignoreDuplicates: true }
+        );
+        if (matchError) throw matchError;
+        setNotice(`It’s a match with ${person.display_name}! You both liked each other.`);
+      } else {
+        setNotice(`You liked ${person.display_name}. If they like you too, you’ll match.`);
+      }
+      setLikedIds(current => [...current, person.id]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not send your like. Please try again.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  function pass(id: string) {
+    setPassedIds(current => [...current, id]);
+  }
+
+  return (
+    <main className="dashboard-shell">
+      <header className="dashboard-nav">
+        <Link className="brand" href="/">VELO<span>.</span></Link>
+        <nav aria-label="Main navigation">
+          <Link href="/dashboard">Overview</Link>
+          <Link href="/profile">My profile</Link>
+          <Link className="active" href="/discover">Discover</Link>
+        </nav>
+        <button className="dashboard-signout" onClick={async () => { await createClient().auth.signOut(); router.replace('/'); }}>Sign out ↗</button>
+      </header>
+      <section className="discover-main">
+        <div className="discover-heading">
+          <div>
+            <div className="eyebrow"><i /> A MORE THOUGHTFUL WAY TO MEET</div>
+            <h1>People worth<br /><em>getting to know.</em></h1>
+            <p>Discover complete profiles that fit what you’re both looking for.</p>
+          </div>
+          <div className="discover-search">
+            <label htmlFor="city-filter">Explore by city</label>
+            <input id="city-filter" value={cityFilter} onChange={event => setCityFilter(event.target.value)} placeholder="Filter by city…" />
+          </div>
+        </div>
+
+        {notice && <p className="discover-notice" role="status">{notice}</p>}
+        {error && <p className="discover-error" role="alert">{error}</p>}
+        {loading ? <p className="dashboard-status">Finding people who may be right for you…</p> :
+          visibleMembers.length ? (
+            <div className="discover-grid">
+              {visibleMembers.map(person => (
+                <article className="member-card" key={person.id}>
+                  <div className="member-photo">
+                    {person.avatar_url ? <img src={person.avatar_url} alt={person.display_name} /> : <span>{person.display_name.slice(0, 1).toUpperCase()}</span>}
+                    <div className="member-photo-shade" />
+                    <div className="member-name"><h2>{person.display_name}, {person.age}</h2><p>{person.city}</p></div>
+                  </div>
+                  <div className="member-details">
+                    <p>{person.bio || 'Still writing their introduction.'}</p>
+                    <div className="member-actions">
+                      <button className="member-pass" onClick={() => pass(person.id)} disabled={busyId === person.id}>Not now</button>
+                      <button className="button button-primary member-like" onClick={() => like(person)} disabled={busyId === person.id}>{busyId === person.id ? 'Sending…' : 'Like ♡'}</button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="discover-empty">
+              <div className="empty-mark">V.</div>
+              <h2>{cityFilter ? 'No one in that city just yet.' : 'Your next introduction is on its way.'}</h2>
+              <p>{cityFilter ? 'Try another city or clear the filter to see more people.' : 'There are no new compatible profiles to show right now. Check back soon as more people join VELO.'}</p>
+              {cityFilter && <button className="member-pass" onClick={() => setCityFilter('')}>Clear city filter</button>}
+            </div>
+          )}
+        <footer className="dashboard-footer"><span>VELO<span className="footer-dot">.</span></span><span>Meet with intention.</span><span>© {new Date().getFullYear()} VELO</span></footer>
+      </section>
+    </main>
+  );
+}
