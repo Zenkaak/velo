@@ -61,7 +61,7 @@ export default function ProfilePage() {
         if (!active) return;
         const current = (data as Profile | null) ?? {
           id: user.id, display_name: '', birth_date: '', gender: '',
-          interested_in: '', city: '', bio: '', avatar_url: '', is_complete: false,
+          interested_in: [], city: '', bio: '', avatar_url: '', is_complete: false,
         };
         setProfile(current);
         setName(current.display_name ?? '');
