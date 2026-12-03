@@ -122,13 +122,13 @@ export default function NotificationsPage() {
             {items.map(item => {
               const actor = actors[item.actor_id];
               return (
-                <Link className={item.read_at ? 'notification-item' : 'notification-item unread'} href={`/messages/${item.match_id}`} key={item.id} onClick={() => { if (!item.read_at) void createClient().from("notifications").update({ read_at: new Date().toISOString() }).eq("id", item.id); }}>
+                <Link className={item.read_at ? 'notification-item' : 'notification-item unread'} href={item.notification_type === 'new_match' ? '/matches' : `/messages/${item.match_id}`} key={item.id} onClick={() => { if (!item.read_at) void createClient().from("notifications").update({ read_at: new Date().toISOString() }).eq("id", item.id); }}>
                   <div className="notification-avatar">
                     {actor?.avatar_url ? <img src={actor.avatar_url} alt="" /> : (actor?.display_name?.slice(0, 1).toUpperCase() ?? '♡')}
                   </div>
                   <div className="notification-copy">
-                    <strong>{actor?.display_name ?? 'Someone'} sent you a message</strong>
-                    <span>Open your conversation to reply.</span>
+                    <strong>{item.notification_type === 'new_match' ? `You and ${actor?.display_name ?? 'someone'} liked each other` : `${actor?.display_name ?? 'Someone'} sent you a message`}</strong>
+                    <span>{item.notification_type === 'new_match' ? 'You have a new mutual match. Say hello.' : 'Open your conversation to reply.'}</span>
                     <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</time>
                   </div>
                   {!item.read_at && <span className="notification-unread-dot" aria-label="Unread" />}
@@ -140,7 +140,7 @@ export default function NotificationsPage() {
           <div className="discover-empty">
             <div className="empty-mark">♡</div>
             <h2>All quiet for now.</h2>
-            <p>When a match sends you a message, you’ll find an alert here.</p>
+            <p>When you match with someone or receive a message, you’ll find an alert here.</p>
             <Link className="button button-primary" href="/matches">View matches ↗</Link>
           </div>
         )}
