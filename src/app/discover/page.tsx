@@ -43,6 +43,7 @@ export default function DiscoverPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [myProfile, setMyProfile] = useState<MyProfile | null>(null);
   const [likedIds, setLikedIds] = useState<string[]>([]);
+  const [blockedIds, setBlockedIds] = useState<string[]>([]);
   const [passedIds, setPassedIds] = useState<string[]>([]);
   const [cityFilter, setCityFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -61,14 +62,16 @@ export default function DiscoverPage() {
         return;
       }
 
-      const [mine, people, likes] = await Promise.all([
+      const [mine, people, likes, blocks] = await Promise.all([
         supabase.from('profiles').select('gender, interested_in, is_complete').eq('id', user.id).maybeSingle(),
         supabase.from('discover_profiles').select('id, display_name, age, gender, interested_in, city, bio, avatar_url').neq('id', user.id).limit(100),
         supabase.from('likes').select('to_user').eq('from_user', user.id),
+        supabase.from('user_blocks').select('blocked_id').eq('blocker_id', user.id),
       ]);
       if (mine.error) throw mine.error;
       if (people.error) throw people.error;
       if (likes.error) throw likes.error;
+      if (blocks.error) throw blocks.error;
 
       const me = mine.data as MyProfile | null;
       if (!me?.is_complete) {
@@ -77,6 +80,7 @@ export default function DiscoverPage() {
       }
       setMyProfile(me);
       setLikedIds((likes.data ?? []).map(row => row.to_user));
+      setBlockedIds((blocks.data ?? []).map(row => row.blocked_id));
       setMembers(((people.data ?? []) as Member[]).filter(person => isCompatible(me, person)));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load people right now.');
@@ -91,7 +95,7 @@ export default function DiscoverPage() {
     !likedIds.includes(person.id) &&
     !passedIds.includes(person.id) &&
     (!cityFilter.trim() || person.city.toLowerCase().includes(cityFilter.trim().toLowerCase()))
-  ), [members, likedIds, passedIds, cityFilter]);
+  ), [members, likedIds, blockedIds, passedIds, cityFilter]);
 
   async function like(person: Member) {
     if (!myProfile) return;
@@ -125,6 +129,33 @@ export default function DiscoverPage() {
     } finally {
       setBusyId('');
     }
+  }
+
+  async function block(person: Member) {
+    const confirmed = window.confirm(`Block ${person.display_name}? They will be removed from your discovery list.`);
+    if (!confirmed) return;
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { router.replace('/auth'); return; }
+    const { error: blockError } = await supabase.from('user_blocks').insert({ blocker_id: user.id, blocked_id: person.id });
+    if (blockError && blockError.code !== '23505') { setError(blockError.message); return; }
+    setBlockedIds(current => [...current, person.id]);
+    setNotice(`${person.display_name} has been blocked.`);
+  }
+
+  async function report(person: Member) {
+    const reason = window.prompt('Why are you reporting this profile? Enter: fake_profile, harassment, inappropriate_content, spam, underage, or other');
+    if (!reason) return;
+    const allowed = ['fake_profile', 'harassment', 'inappropriate_content', 'spam', 'underage', 'other'];
+    const normalized = reason.trim().toLowerCase();
+    if (!allowed.includes(normalized)) { setError('Please enter one of the listed report reasons.'); return; }
+    const details = window.prompt('Add any helpful details (optional, max 2000 characters).') ?? '';
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { router.replace('/auth'); return; }
+    const { error: reportError } = await supabase.from('user_reports').insert({ reporter_id: user.id, reported_id: person.id, reason: normalized, details: details.slice(0, 2000) || null });
+    if (reportError) { setError(reportError.message); return; }
+    setNotice('Thank you. Your report has been submitted for review.');
   }
 
   function pass(id: string) {
@@ -171,6 +202,8 @@ export default function DiscoverPage() {
                     <p>{person.bio || 'Still writing their introduction.'}</p>
                     <div className="member-actions">
                       <button className="member-pass" onClick={() => pass(person.id)} disabled={busyId === person.id}>Not now</button>
+                      <button className="member-safety" onClick={() => void report(person)}>Report</button>
+                      <button className="member-safety" onClick={() => void block(person)}>Block</button>
                       <button className="button button-primary member-like" onClick={() => like(person)} disabled={busyId === person.id}>{busyId === person.id ? 'Sending…' : 'Like ♡'}</button>
                     </div>
                   </div>
