@@ -56,7 +56,27 @@ export default function NotificationsPage() {
     }
   }, [router]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    const supabase = createClient();
+    let channel: ReturnType<typeof supabase.channel> | undefined;
+    let cancelled = false;
+    void supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user || cancelled) return;
+      channel = supabase.channel('notifications-feed')
+        .on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'notifications',
+          filter: `recipient_id=eq.${user.id}`
+        }, () => { void load(); })
+        .subscribe();
+    });
+    return () => {
+      cancelled = true;
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [load]);
 
   async function markAllRead() {
     const unreadIds = items.filter(item => !item.read_at).map(item => item.id);
@@ -102,7 +122,7 @@ export default function NotificationsPage() {
             {items.map(item => {
               const actor = actors[item.actor_id];
               return (
-                <Link className={item.read_at ? 'notification-item' : 'notification-item unread'} href={`/messages/${item.match_id}`} key={item.id}>
+                <Link className={item.read_at ? 'notification-item' : 'notification-item unread'} href={`/messages/${item.match_id}`} key={item.id} onClick={() => { if (!item.read_at) void createClient().from("notifications").update({ read_at: new Date().toISOString() }).eq("id", item.id); }}>
                   <div className="notification-avatar">
                     {actor?.avatar_url ? <img src={actor.avatar_url} alt="" /> : (actor?.display_name?.slice(0, 1).toUpperCase() ?? '♡')}
                   </div>
