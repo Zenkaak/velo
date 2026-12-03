@@ -151,3 +151,11 @@
 .chat-error{margin:12px 18px 0}
 .match-message-link{display:flex;width:100%;margin-top:16px;padding:12px 18px;font-size:11px}
 @media(max-width:620px){.chat-main{width:calc(100% - 28px);padding-top:25px}.chat-person{height:76px;padding:13px 15px}.chat-messages{height:58vh;min-height:300px;padding:20px 14px}.chat-compose{padding:12px;gap:8px}.chat-compose button{padding:12px 14px}.chat-bubble{max-width:88%}}
+
+
+/* VELO inbox previews and unread indicators */
+.match-preview{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding:12px 13px;border:1px solid var(--line);border-radius:11px;background:#100b1b88}
+.match-copy .match-preview p{min-width:0;flex:1;min-height:0;margin:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:11px;line-height:1.5}
+.match-preview time{flex:0 0 auto;color:var(--muted);font-size:9px}
+.match-message-link{align-items:center;justify-content:space-between;gap:10px}
+.unread-pill{display:inline-flex;align-items:center;justify-content:center;padding:4px 8px;border-radius:20px;background:#ed83b5;color:#24132d;font-size:9px;font-weight:700;white-space:nowrap}
