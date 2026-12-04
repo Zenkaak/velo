@@ -5351,11 +5351,11 @@ h2 em {
 .member-detail-gallery {
   position: relative;
   width: 100%;
-  height: auto;
-  min-height: 0;
+  height: min(440px, 58dvh);
+  min-height: 220px;
   aspect-ratio: 4 / 5;
   max-height: min(440px, 58dvh);
-  flex: none;
+  flex: 0 0 auto;
   border-radius: 16px;
   overflow: hidden;
   background: #111827;
@@ -6222,15 +6222,30 @@ h2 em {
 /* Keep the immersive swipe deck within the phone viewport; only profile details scroll. */
 @media (max-width: 640px) {
   .member-shell.is-dark:has(.swipe-main) {
+    display: flex;
+    flex-direction: column;
     height: 100dvh;
-    min-height: 100dvh;
+    min-height: 0;
+    max-height: 100dvh;
     overflow: hidden;
+    overscroll-behavior: none;
   }
 
   .member-shell.is-dark .swipe-main {
+    flex: 1 1 0;
+    height: 0;
+    min-height: 0;
+    max-height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    padding-bottom: 8px;
+  }
+
+  .member-shell.is-dark .swipe-stage-layout {
+    height: 100%;
+    max-height: 100%;
     min-height: 0;
     overflow: hidden;
-    padding-bottom: 8px;
   }
 
   .member-shell.is-dark .swipe-stage-layout.single-column {
@@ -6268,6 +6283,8 @@ h2 em {
   }
 
   .member-detail-gallery {
+    height: min(440px, 48dvh);
+    min-height: 180px;
     max-height: min(440px, 48dvh);
   }
 }
