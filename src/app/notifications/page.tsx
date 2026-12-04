@@ -150,9 +150,8 @@ export default function NotificationsPage() {
     setMatchedBanner(null);
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (!user) {
         router.replace('/auth');
         return;
@@ -196,9 +195,8 @@ export default function NotificationsPage() {
     setError('');
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (!user) {
         router.replace('/auth');
         return;
