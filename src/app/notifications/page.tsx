@@ -31,6 +31,7 @@ type LikedByMember = {
   bio: string | null;
   avatar_url: string | null;
   liked_at: string;
+  first_impression?: string | null;
 };
 
 type MyProfile = {
@@ -420,6 +421,11 @@ export default function NotificationsPage() {
                       {person.display_name.split(' ')[0]}, {person.age}
                     </strong>
                     <span>{person.city || 'Nearby'}</span>
+                    {person.first_impression && (
+                      <span style={{ display: 'block', marginTop: 6, padding: '7px 9px', borderRadius: 10, background: 'rgba(255,255,255,0.16)', fontSize: 12, lineHeight: 1.35 }}>
+                        “{person.first_impression}”
+                      </span>
+                    )}
                     <div className="likes-card-actions">
                       <button
                         type="button"
