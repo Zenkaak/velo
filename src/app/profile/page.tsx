@@ -1148,9 +1148,14 @@ export default function ProfilePage() {
                     key={item}
                     type="button"
                     className={`pref-chip${interestDraft === item ? ' active' : ''}`}
-                    onClick={() => setInterestDraft(item)}
+                    onClick={() => {
+                      if (extras.interests.some(value => value.toLowerCase() === item.toLowerCase())) return;
+                      saveExtras({ ...extras, interests: [...extras.interests, item].slice(0, 30) });
+                      setInterestPickerOpen(false);
+                      setMessage(`${item} added to your profile.`);
+                    }}
                   >
-                    {item}
+                    + {item}
                   </button>
                 ))}
               </div>
