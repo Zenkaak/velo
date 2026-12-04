@@ -10,7 +10,6 @@ import SettingsView from '@/components/SettingsView';
 import LikesFilterModal from '@/components/LikesFilterModal';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
 import ReportDialog from '@/components/ReportDialog';
-import ReportDialog from '@/components/ReportDialog';
 import {
   BoostSheet,
   FriendsSheet,
