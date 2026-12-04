@@ -982,7 +982,7 @@ export default function VeloShowcaseApp() {
                     className="member-card"
                     key={person.id}
                     tabIndex={0}
-                    role="button"
+                    role="group"
                     aria-label={`Open ${person.name}'s profile`}
                     onClick={event => {
                       if ((event.target as HTMLElement).closest('button, a')) return;
