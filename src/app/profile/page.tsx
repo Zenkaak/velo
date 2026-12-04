@@ -393,13 +393,23 @@ export default function ProfilePage() {
             onOpenMode={() => router.push('/discover')}
             onPrefsChange={next => {
               setPrefs(next);
-              writeLocalState(PREFS_STORAGE_KEY, next);
-              if (profile?.id) void saveMemberSettings(createClient(), profile.id, { preferences: next }).catch(error => setMessage(error instanceof Error ? error.message : 'Could not save preferences.'));
+              if (!profile?.id) {
+                setMessage('Sign in again before changing preferences.');
+                return;
+              }
+              void saveMemberSettings(createClient(), profile.id, { preferences: next })
+                .then(() => writeLocalState(PREFS_STORAGE_KEY, next))
+                .catch(error => setMessage(error instanceof Error ? error.message : 'Could not save preferences. Please retry.'));
             }}
             onSettingsChange={next => {
               setSettings(next);
-              writeLocalState(SETTINGS_STORAGE_KEY, next);
-              if (profile?.id) void saveMemberSettings(createClient(), profile.id, { settings: next }).catch(error => setMessage(error instanceof Error ? error.message : 'Could not save settings.'));
+              if (!profile?.id) {
+                setMessage('Sign in again before changing settings.');
+                return;
+              }
+              void saveMemberSettings(createClient(), profile.id, { settings: next })
+                .then(() => writeLocalState(SETTINGS_STORAGE_KEY, next))
+                .catch(error => setMessage(error instanceof Error ? error.message : 'Could not save settings. Please retry.'));
             }}
             onLogout={() => void logout()}
           />
