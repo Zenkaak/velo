@@ -164,7 +164,7 @@ export default function ConversationPage() {
             </div>
             {error && <p className="discover-error chat-error" role="alert">{error}</p>}
             <form className="chat-compose" onSubmit={sendMessage}>
-              <textarea value={draft} onChange={event => setDraft(event.target.value)} placeholder={`Write a message to ${person.display_name}…`} maxLength={2000} rows={1} aria-label="Message" />
+              <textarea value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={`Write a message to ${person.display_name}…`} maxLength={2000} rows={1} aria-label="Message. Press Enter to send, Shift plus Enter for a new line." />
               <button className="button button-primary" type="submit" disabled={!draft.trim() || sending}>{sending ? 'Sending…' : 'Send ↗'}</button>
             </form>
             <p className="chat-note">Keep it kind. Your conversation is only visible to the two people in this match.</p>
