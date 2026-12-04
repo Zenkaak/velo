@@ -3,11 +3,11 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'VELO — Meet with intention',
-  description: 'A more thoughtful way to meet someone meaningful.',
+  description: 'Meet with intention. Discover meaningful connections in a thoughtful, welcoming dating community.',
   manifest: '/manifest.json',
 };
 
-export const viewport = { themeColor: '#100d10' };
+export const viewport = { themeColor: '#100b18' };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="en"><body>{children}</body></html>;
