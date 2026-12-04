@@ -45,6 +45,15 @@ type Member = {
   };
 };
 
+type HangoutEvent = {
+  id: string;
+  title: string;
+  topic: string;
+  city: string;
+  starts_at: string;
+  details: string;
+};
+
 type MyProfile = {
   gender: string | null;
   interested_in: string[];
@@ -206,6 +215,9 @@ function DiscoverContent() {
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [hangoutsOpen, setHangoutsOpen] = useState(false);
   const [hangoutTopic, setHangoutTopic] = useState('Trivia Night');
+  const [hangoutEvents, setHangoutEvents] = useState<HangoutEvent[]>([]);
+  const [joinedHangoutIds, setJoinedHangoutIds] = useState<string[]>([]);
+  const [loadingHangoutEvents, setLoadingHangoutEvents] = useState(false);
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [boostOpen, setBoostOpen] = useState(false);
   const [boostActive, setBoostActive] = useState(false);
@@ -309,6 +321,30 @@ function DiscoverContent() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!hangoutsOpen || !memberIdRef.current) return;
+    let active = true;
+    setLoadingHangoutEvents(true);
+    const supabase = createClient();
+    Promise.all([
+      supabase.from('hangout_events').select('id, title, topic, city, starts_at, details')
+        .eq('status', 'open').gte('starts_at', new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString())
+        .order('starts_at', { ascending: true }).limit(40),
+      supabase.from('hangout_event_members').select('event_id').eq('user_id', memberIdRef.current),
+    ]).then(([eventsResult, joinedResult]) => {
+      if (!active) return;
+      if (eventsResult.error) throw eventsResult.error;
+      if (joinedResult.error) throw joinedResult.error;
+      setHangoutEvents((eventsResult.data ?? []) as HangoutEvent[]);
+      setJoinedHangoutIds((joinedResult.data ?? []).map(row => row.event_id));
+    }).catch(error => {
+      if (active) setError(error instanceof Error ? error.message : 'Could not load hangouts.');
+    }).finally(() => {
+      if (active) setLoadingHangoutEvents(false);
+    });
+    return () => { active = false; };
+  }, [hangoutsOpen]);
 
   const activePool = useMemo(
     () =>
@@ -1500,6 +1536,34 @@ function DiscoverContent() {
         {hangoutsOpen && (
           <GroupHangoutsSheet
             activeTopic={hangoutTopic}
+            events={hangoutEvents}
+            joinedEventIds={joinedHangoutIds}
+            loadingEvents={loadingHangoutEvents}
+            onCreateEvent={async event => {
+              const userId = memberIdRef.current;
+              if (!userId) throw new Error('Please sign in again.');
+              const supabase = createClient();
+              const { data, error: createError } = await supabase.from('hangout_events')
+                .insert({ ...event, host_user_id: userId })
+                .select('id, title, topic, city, starts_at, details')
+                .single();
+              if (createError) throw createError;
+              const { error: joinError } = await supabase.from('hangout_event_members')
+                .insert({ event_id: data.id, user_id: userId });
+              if (joinError && joinError.code !== '23505') throw joinError;
+              setHangoutEvents(current => [...current, data as HangoutEvent].sort((a,b) => a.starts_at.localeCompare(b.starts_at)));
+              setJoinedHangoutIds(current => current.includes(data.id) ? current : [...current, data.id]);
+              setNotice('Your hangout is live and you are on the guest list.');
+            }}
+            onJoinEvent={async eventId => {
+              const userId = memberIdRef.current;
+              if (!userId) throw new Error('Please sign in again.');
+              const { error: joinError } = await createClient().from('hangout_event_members')
+                .insert({ event_id: eventId, user_id: userId });
+              if (joinError && joinError.code !== '23505') throw joinError;
+              setJoinedHangoutIds(current => current.includes(eventId) ? current : [...current, eventId]);
+              setNotice('You joined the hangout.');
+            }}
             onSelectTopic={setHangoutTopic}
             onTryMode={() => {
               setFeedTag('hangouts');
