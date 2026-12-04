@@ -32,6 +32,17 @@ type Member = {
   city: string;
   bio: string;
   avatar_url: string | null;
+  interests?: string[];
+  profile_extras?: {
+    zodiac?: string | null;
+    listening?: string | null;
+    topArtists?: string | null;
+    currentlyInto?: string | null;
+    movieNight?: string | null;
+    watching?: string | null;
+    rootingFor?: string | null;
+    playing?: string | null;
+  };
 };
 
 type MyProfile = {
@@ -274,6 +285,7 @@ function DiscoverContent() {
       setPrefs(initialPrefs);
       setSettings(initialSettings);
       setProfileExtras(initialExtras);
+      setBoostActive(Boolean(initialSettings.boostExpiresAt && new Date(initialSettings.boostExpiresAt).getTime() > Date.now()));
       if (!memberSettings) {
         await saveMemberSettings(supabase, session.user.id, {
           preferences: initialPrefs,
@@ -381,6 +393,12 @@ function DiscoverContent() {
         return false;
       }
       if (prefs.hasBioOnly && (person.bio ?? '').trim().length < 35) return false;
+      if (feedTag === 'music' && !(
+        person.profile_extras?.listening ||
+        person.profile_extras?.topArtists ||
+        person.interests?.some(value => /music|jazz|soul|afro|concert/i.test(value))
+      )) return false;
+      if (feedTag === 'astrology' && !person.profile_extras?.zodiac) return false;
       if (exploreTag) {
         if (exploreTag.kind === 'detailed' && (person.bio ?? '').trim().length < 35) return false;
         if (exploreTag.kind === 'under28' && person.age >= 28) return false;
@@ -408,7 +426,7 @@ function DiscoverContent() {
       }
     }
     return filtered;
-  }, [activePool, exploreTag, pinnedId, prefs.ageMax, prefs.ageMin, prefs.ageOnlyInRange, prefs.cityFilter, prefs.hasBioOnly, prefs.sortOrder]);
+  }, [activePool, exploreTag, feedTag, pinnedId, prefs.ageMax, prefs.ageMin, prefs.ageOnlyInRange, prefs.cityFilter, prefs.hasBioOnly, prefs.sortOrder]);
 
   const topCard = visibleMembers[0] ?? null;
   const nextCard = visibleMembers[1] ?? null;
@@ -661,8 +679,7 @@ function DiscoverContent() {
       prefs.ageOnlyInRange ||
       exploreTag
   );
-  const zodiacList = ['Scorpio ♏', 'Leo ♌', 'Libra ♎', 'Aries ♈', 'Taurus ♉', 'Pisces ♓'];
-  const zodiacBadge = topCard ? zodiacList[topCard.age % zodiacList.length] : 'Scorpio ♏';
+  const zodiacBadge = topCard?.profile_extras?.zodiac || '';
 
   function updatePrefs(next: VeloPrefsState) {
     setPrefs(next);
@@ -1159,9 +1176,15 @@ function DiscoverContent() {
                             <span className="swipe-card-chip tabular-nums">
                               12 {settings.distanceUnit === 'km' ? 'km' : 'miles'} away
                             </span>
-                            {feedTag === 'astrology' && (
+                            {feedTag === 'astrology' && zodiacBadge && (
                               <span className="swipe-card-chip">{zodiacBadge}</span>
                             )}
+                            {feedTag === 'music' && topCard.profile_extras?.listening && (
+                              <span className="swipe-card-chip">{topCard.profile_extras.listening}</span>
+                            )}
+                            {(topCard.interests ?? []).slice(0, 3).map(interest => (
+                              <span key={interest} className="swipe-card-chip">{interest}</span>
+                            ))}
                             <button
                               type="button"
                               className="swipe-card-chip"
@@ -1178,12 +1201,13 @@ function DiscoverContent() {
                             <span className="swipe-section-kicker">Basics &amp; Lifestyle</span>
                           </div>
                           <div className="swipe-card-chips">
-                            <span className="swipe-card-chip">{zodiacBadge}</span>
-                            <span className="swipe-card-chip">Non-smoker</span>
-                            <span className="swipe-card-chip">Big time texter</span>
-                            <span className="swipe-card-chip accent">Soul music</span>
-                            <span className="swipe-card-chip">Travel</span>
-                            <span className="swipe-card-chip">Foodie</span>
+                            {topCard.profile_extras?.zodiac && <span className="swipe-card-chip">{topCard.profile_extras.zodiac}</span>}
+                            {topCard.profile_extras?.listening && <span className="swipe-card-chip accent">{topCard.profile_extras.listening}</span>}
+                            {topCard.profile_extras?.topArtists && <span className="swipe-card-chip">{topCard.profile_extras.topArtists}</span>}
+                            {(topCard.interests ?? []).map(interest => <span key={interest} className="swipe-card-chip">{interest}</span>)}
+                            {!topCard.profile_extras?.zodiac && !topCard.profile_extras?.listening && !topCard.profile_extras?.topArtists && !(topCard.interests?.length) && (
+                              <span className="swipe-card-chip">Still adding profile details</span>
+                            )}
                           </div>
                         </>
                       ) : (
@@ -1509,8 +1533,22 @@ function DiscoverContent() {
           <BoostSheet
             boostActive={boostActive}
             onActivate={() => {
+              const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+              const nextSettings = { ...settings, boostExpiresAt: expiresAt };
+              setSettings(nextSettings);
               setBoostActive(true);
-              setNotice('Free Boost activated for 30 minutes!');
+              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+              if (memberIdRef.current) {
+                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings })
+                  .then(() => setNotice('Your profile Boost is active for 30 minutes and saved to your account.'))
+                  .catch(error => {
+                    setBoostActive(false);
+                    setError(error instanceof Error ? error.message : 'Could not activate your Boost.');
+                  });
+              } else {
+                setBoostActive(false);
+                setError('Please sign in again to activate Boost.');
+              }
             }}
             onClose={() => setBoostOpen(false)}
           />
