@@ -195,7 +195,7 @@ export default function ProfilePage() {
         const storedExtras = memberSettings?.profile_extras;
         const initialPrefs = storedPrefs ? { ...DEFAULT_PREFS, ...storedPrefs } : readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
         const initialSettings = storedSettings ? { ...DEFAULT_SETTINGS, ...storedSettings } : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
-        const initialExtras = storedExtras ? { ...DEFAULT_PROFILE_EXTRAS, ...storedExtras, extraPhotos: [] } : readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS);
+        const initialExtras = storedExtras ? { ...DEFAULT_PROFILE_EXTRAS, ...storedExtras } : readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS);
         setPrefs(initialPrefs);
         setSettings(initialSettings);
         setExtras(initialExtras);
