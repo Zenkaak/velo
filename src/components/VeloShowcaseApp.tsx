@@ -920,7 +920,7 @@ export default function VeloShowcaseApp() {
                 {swipePool.map(person => (
                   <article className="member-card" key={person.id}>
                     <div className="member-photo" style={{ cursor: 'pointer' }} onClick={() => setDetailPerson(person)}>
-                      <img src={person.images[0]} alt={`${person.name}, ${person.age}`} loading="lazy" decoding="async" />
+                      <Image unoptimized width={1200} height={1200} src={person.images[0]} alt={`${person.name}, ${person.age}`} loading="lazy" decoding="async" />
                     </div>
                     <div className="member-body">
                       <div className="member-card-head">
@@ -969,7 +969,7 @@ export default function VeloShowcaseApp() {
                 <div className="swipe-card-stack">
                   {nextCard && (
                     <div className="swipe-card-behind" aria-hidden="true">
-                      <img src={nextCard.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+                      <Image unoptimized width={1200} height={1200} src={nextCard.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
                     </div>
                   )}
 
@@ -991,14 +991,14 @@ export default function VeloShowcaseApp() {
                     {feedMode === 'doubledate' && nextCard ? (
                       <div className="double-date-split">
                         <div className="double-date-pane">
-                          <img src={topCard.images[0]} alt={topCard.name} draggable={false} />
+                          <Image unoptimized width={1200} height={1200} src={topCard.images[0]} alt={topCard.name} draggable={false} />
                         </div>
                         <div className="double-date-pane">
-                          <img src={nextCard.images[0]} alt={nextCard.name} draggable={false} />
+                          <Image unoptimized width={1200} height={1200} src={nextCard.images[0]} alt={nextCard.name} draggable={false} />
                         </div>
                       </div>
                     ) : (
-                      <img
+                      <Image unoptimized width={1200} height={1200}
                         src={topCard.images[cardSlide % topCard.images.length]}
                         alt={`${topCard.name}, ${topCard.age}`}
                         draggable={false}
@@ -1306,7 +1306,7 @@ export default function VeloShowcaseApp() {
               <div className="likes-grid">
                 {pendingLikes.map(person => (
                   <article key={person.id} className="likes-portrait-card">
-                    <img
+                    <Image unoptimized width={1200} height={1200}
                       src={person.images[0]}
                       alt={`${person.name}, ${person.age}`}
                       loading="lazy"
@@ -1410,7 +1410,7 @@ export default function VeloShowcaseApp() {
                   style={{ border: 0, padding: 0, cursor: 'pointer' }}
                   onClick={() => setDetailPerson(activeChatPerson)}
                 >
-                  <img src={activeChatPerson.images[0]} alt={activeChatPerson.name} />
+                  <Image unoptimized width={1200} height={1200} src={activeChatPerson.images[0]} alt={activeChatPerson.name} />
                 </button>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <h1>
@@ -1515,7 +1515,7 @@ export default function VeloShowcaseApp() {
                         style={{ border: 0, padding: 0, cursor: 'pointer', position: 'relative' }}
                         onClick={() => setActiveChatId(person.id)}
                       >
-                        <img src={person.images[0]} alt={person.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+                        <Image unoptimized width={1200} height={1200} src={person.images[0]} alt={person.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
                       </button>
                       <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(person)}>
                         <strong>{person.name.split(' ')[0]}</strong>
@@ -1543,7 +1543,7 @@ export default function VeloShowcaseApp() {
                               style={{ border: 0, padding: 0, cursor: 'pointer' }}
                               onClick={() => setActiveChatId(person.id)}
                             >
-                              <img src={person.images[0]} alt={person.name} />
+                              <Image unoptimized width={1200} height={1200} src={person.images[0]} alt={person.name} />
                             </button>
                             <div className="inbox-copy">
                               <div className="inbox-title-row">
@@ -2004,7 +2004,7 @@ export default function VeloShowcaseApp() {
               </button>
             </div>
             <div className="impression-photo">
-              <img src={impressionTarget.images[0]} alt={impressionTarget.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+              <Image unoptimized width={1200} height={1200} src={impressionTarget.images[0]} alt={impressionTarget.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
             </div>
             <form
               className="impression-composer"
