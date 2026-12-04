@@ -217,6 +217,7 @@ viewer as (
         50.0 * case when lower(coalesce(vr.settings->>'distanceUnit', 'mi')) = 'km' then 1.0 else 1.60934 end
     end as max_distance_km,
     coalesce(vr.preferences->>'distanceOnlyInRange', 'true') = 'true' as strict_distance,
+    coalesce(vr.preferences->>'ageOnlyInRange', 'true') = 'true' as strict_age,
     case
       when coalesce(vr.preferences->>'ageMin', '') ~ '^[0-9]+$'
       then greatest(18, least(99, (vr.preferences->>'ageMin')::integer))
