@@ -215,7 +215,7 @@ function DiscoverContent() {
   const pointerStartX = useRef<number | null>(null);
 
   useEffect(() => {
-    if (urlTab === 'explore') {
+    if (urlTab === 'explore' && !exploreTag) {
       setViewMode('explore');
     } else if (urlTab !== 'explore' && viewMode === 'explore' && !exploreTag) {
       setViewMode('deck');
