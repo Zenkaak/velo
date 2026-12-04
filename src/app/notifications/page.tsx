@@ -1,15 +1,27 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import Image from 'next/image';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
+import LikesFilterModal from '@/components/LikesFilterModal';
 import MemberProfileModal, {
   formatRelativeActive,
   type MemberProfileModalData,
 } from '@/components/MemberProfileModal';
+import { TierPerksSheet } from '@/components/SwipeExtrasModals';
+import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import {
+  DEFAULT_PREFS,
+  DEFAULT_SETTINGS,
+  PREFS_STORAGE_KEY,
+  SETTINGS_STORAGE_KEY,
+  readLocalState,
+  writeLocalState,
+  type VeloPrefsState,
+  type VeloSettingsState,
+} from '@/lib/velo-local';
 
 type NotificationRow = {
   id: string;
@@ -32,6 +44,7 @@ type LikedByMember = MemberProfileModalData & {
   interested_in: string[] | null;
   city: string;
   liked_at: string;
+  distance_km?: number | null;
 };
 
 type MyProfile = {
@@ -39,7 +52,7 @@ type MyProfile = {
   interested_in: string[] | null;
 };
 
-type LikesTab = 'type' | 'all' | 'recent' | 'alerts';
+type LikesTab = 'type' | 'all' | 'recent' | 'distance' | 'online' | 'alerts';
 
 function isCompatible(me: MyProfile | null, person: LikedByMember) {
   if (!me?.gender || !me.interested_in?.length) return true;
@@ -70,10 +83,19 @@ export default function NotificationsPage() {
   const [actors, setActors] = useState<Record<string, Actor>>({});
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [detailMember, setDetailMember] = useState<LikedByMember | null>(null);
+  const memberIdRef = useRef<string | null>(null);
+  const pendingActionIds = useRef<Set<string>>(new Set());
+  const [likesFilterOpen, setLikesFilterOpen] = useState(false);
+  const [likesFilterActive, setLikesFilterActive] = useState(false);
+  const [likesPrefs, setLikesPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
+  const [discoveryPrefs, setDiscoveryPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
+  const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
+  const [upgradeTierOpen, setUpgradeTierOpen] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState('');
   const [matchedBanner, setMatchedBanner] = useState<{ matchId: string; name: string } | null>(null);
   const [error, setError] = useState('');
+
+  const likesUnlocked = settings.membershipTier === 'gold' || settings.membershipTier === 'platinum';
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,12 +111,25 @@ export default function NotificationsPage() {
         router.replace('/auth');
         return;
       }
+      memberIdRef.current = user.id;
 
-      const { data, error: feedError } = await supabase.rpc('get_likes_alerts_feed');
-      if (feedError) throw feedError;
-      if (!data) throw new Error('Your likes and alerts are unavailable. Please try again.');
+      const [feedResult, memberSettings] = await Promise.all([
+        supabase.rpc('get_likes_alerts_feed'),
+        loadMemberSettings(supabase, user.id).catch(() => null),
+      ]);
+      if (feedResult.error) throw feedResult.error;
+      if (!feedResult.data) throw new Error('Your likes and alerts are unavailable. Please try again.');
 
-      const feed = data as {
+      const loadedPrefs = memberSettings?.preferences
+        ? { ...DEFAULT_PREFS, ...memberSettings.preferences }
+        : readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
+      const loadedSettings = memberSettings?.settings
+        ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
+        : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+      setDiscoveryPrefs(loadedPrefs);
+      setSettings(loadedSettings);
+
+      const feed = feedResult.data as {
         profile: MyProfile | null;
         pending_likes: LikedByMember[];
         notifications: Array<NotificationRow & { actor: Actor | null }>;
@@ -102,7 +137,7 @@ export default function NotificationsPage() {
       setMyProfile(feed.profile ?? null);
       setPendingLikes(feed.pending_likes ?? []);
       const rows = feed.notifications ?? [];
-      setItems(rows);
+      setItems(rows.map(({ actor: _actor, ...row }) => row));
       setActors(Object.fromEntries(
         rows.flatMap(row => row.actor ? [[row.actor_id, row.actor] as const] : [])
       ));
@@ -144,77 +179,75 @@ export default function NotificationsPage() {
   }, [load]);
 
   async function matchBack(person: LikedByMember) {
-    if (busyId) return;
-    setBusyId(person.id);
+    if (pendingActionIds.current.has(person.id)) return;
+    pendingActionIds.current.add(person.id);
+
+    // Instant 0ms optimistic transition
     setError('');
     setMatchedBanner(null);
+    setPendingLikes(current => current.filter(item => item.id !== person.id));
+    setDetailMember(curr => (curr?.id === person.id ? null : curr));
+
     try {
       const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession();
-      const user = session?.user;
-      if (!user) {
-        router.replace('/auth');
-        return;
+      if (!memberIdRef.current) {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.user) {
+          router.replace('/auth');
+          return;
+        }
+        memberIdRef.current = session.user.id;
       }
 
-      const { error: likeError } = await supabase
-        .from('likes')
-        .insert({ from_user: user.id, to_user: person.id });
-      if (likeError && likeError.code !== '23505') throw likeError;
-
-      const [first, second] = [user.id, person.id].sort();
-      const { error: matchError } = await supabase
-        .from('matches')
-        .upsert(
-          { user_one: first, user_two: second },
-          { onConflict: 'user_one,user_two', ignoreDuplicates: true }
-        );
-      if (matchError) throw matchError;
-
-      const { data: matchRow } = await supabase
-        .from('matches')
-        .select('id')
-        .eq('user_one', first)
-        .eq('user_two', second)
-        .maybeSingle();
-
-      setPendingLikes(current => current.filter(item => item.id !== person.id));
-      setDetailMember(curr => (curr?.id === person.id ? null : curr));
-      if (matchRow?.id) {
-        setMatchedBanner({ matchId: String(matchRow.id), name: person.display_name });
+      const { data, error: swipeError } = await supabase.rpc('swipe_decision', {
+        p_target_id: person.id,
+        p_action: 'like',
+      });
+      if (swipeError) throw swipeError;
+      const res = data as { matched?: boolean; match_id?: string | null } | null;
+      if (res?.match_id) {
+        setMatchedBanner({ matchId: String(res.match_id), name: person.display_name });
       }
     } catch (e) {
+      setPendingLikes(current => (current.some(item => item.id === person.id) ? current : [person, ...current]));
       setError(e instanceof Error ? e.message : 'Could not confirm this match.');
     } finally {
-      setBusyId('');
+      pendingActionIds.current.delete(person.id);
     }
   }
 
   async function passLike(personId: string) {
-    if (busyId) return;
-    setBusyId(personId);
+    if (pendingActionIds.current.has(personId)) return;
+    const removed = pendingLikes.find(item => item.id === personId) ?? null;
+    pendingActionIds.current.add(personId);
+
+    // Instant 0ms optimistic pass
     setError('');
+    setPendingLikes(current => current.filter(item => item.id !== personId));
+    setDetailMember(curr => (curr?.id === personId ? null : curr));
+
     try {
       const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession();
-      const user = session?.user;
-      if (!user) {
-        router.replace('/auth');
-        return;
+      if (!memberIdRef.current) {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.user) {
+          router.replace('/auth');
+          return;
+        }
+        memberIdRef.current = session.user.id;
       }
-      const { error: passError } = await supabase
-        .from('user_passes')
-        .upsert(
-          { user_id: user.id, passed_user_id: personId },
-          { onConflict: 'user_id,passed_user_id', ignoreDuplicates: true }
-        );
+      const { error: passError } = await supabase.rpc('swipe_decision', {
+        p_target_id: personId,
+        p_action: 'pass',
+      });
       if (passError) throw passError;
-      setPendingLikes(current => current.filter(item => item.id !== personId));
-      setDetailMember(curr => (curr?.id === personId ? null : curr));
     } catch (e) {
+      if (removed) {
+        setPendingLikes(current => (current.some(item => item.id === personId) ? current : [removed, ...current]));
+      }
       setError(e instanceof Error ? e.message : 'Could not update your choice.');
     } finally {
-      setBusyId('');
+      pendingActionIds.current.delete(personId);
     }
   }
 
@@ -237,15 +270,69 @@ export default function NotificationsPage() {
   const unreadCount = items.filter(item => !item.read_at).length;
 
   const visibleLikes = useMemo(() => {
-    const base = [...pendingLikes];
+    let base = [...pendingLikes];
+    if (likesFilterActive) {
+      base = base.filter(person => {
+        if (person.age < likesPrefs.ageMin || person.age > likesPrefs.ageMax) return false;
+        if (likesPrefs.lookingForAudience === 'Women' && person.gender !== 'woman') return false;
+        if (likesPrefs.lookingForAudience === 'Men' && person.gender !== 'man') return false;
+        if (likesPrefs.lookingForAudience === 'Non-binary' && person.gender !== 'non-binary') return false;
+        if (typeof person.distance_km === 'number' && !Number.isNaN(person.distance_km)) {
+          const distInUnit = settings.distanceUnit === 'mi' ? person.distance_km * 0.621371 : person.distance_km;
+          if (distInUnit > likesPrefs.maxDistance) return false;
+        }
+        const photos = [person.avatar_url, ...(person.extra_photos ?? [])].filter(Boolean);
+        if (likesPrefs.minPhotos > 1 && photos.length < likesPrefs.minPhotos) return false;
+        if (likesPrefs.hasBioOnly && (person.bio ?? '').trim().length < 20) return false;
+        if (
+          likesPrefs.lookingForGoal &&
+          !(person.profile_extras?.relationshipGoal ?? '').toLowerCase().includes(likesPrefs.lookingForGoal.toLowerCase())
+        ) return false;
+        if (likesPrefs.zodiac && !(person.profile_extras?.zodiac ?? '').toLowerCase().includes(likesPrefs.zodiac.toLowerCase())) {
+          return false;
+        }
+        if (likesPrefs.education && person.profile_extras?.education !== likesPrefs.education) return false;
+        if (likesPrefs.familyPlans && person.profile_extras?.familyPlans !== likesPrefs.familyPlans) return false;
+        if (likesPrefs.communicationStyle && person.profile_extras?.communicationStyle !== likesPrefs.communicationStyle) return false;
+        if (likesPrefs.loveStyle && person.profile_extras?.loveStyle !== likesPrefs.loveStyle) return false;
+        if (likesPrefs.pets && person.profile_extras?.pets !== likesPrefs.pets) return false;
+        if (likesPrefs.drinking && person.profile_extras?.drinking !== likesPrefs.drinking) return false;
+        if (likesPrefs.smoking && person.profile_extras?.smoking !== likesPrefs.smoking) return false;
+        if (likesPrefs.workout && person.profile_extras?.workout !== likesPrefs.workout) return false;
+        if (likesPrefs.socialMedia && person.profile_extras?.socialMedia !== likesPrefs.socialMedia) return false;
+        if (
+          likesPrefs.selectedInterests.length > 0 &&
+          !likesPrefs.selectedInterests.some(want =>
+            (person.interests ?? []).some(i => i.toLowerCase().includes(want.toLowerCase()))
+          )
+        ) return false;
+        if (
+          likesPrefs.selectedLanguages.length > 0 &&
+          !likesPrefs.selectedLanguages.some(lang =>
+            (person.profile_extras?.languages ?? []).some(l => l.toLowerCase() === lang.toLowerCase())
+          )
+        ) return false;
+        return true;
+      });
+    }
+
     if (tab === 'type') {
       return base.filter(person => isCompatible(myProfile, person));
     }
     if (tab === 'recent') {
       return base.sort((a, b) => new Date(b.liked_at).getTime() - new Date(a.liked_at).getTime());
     }
+    if (tab === 'distance') {
+      return base.sort((a, b) => (a.distance_km ?? 9999) - (b.distance_km ?? 9999));
+    }
+    if (tab === 'online') {
+      return base.sort(
+        (a, b) =>
+          new Date(b.last_active_at ?? 0).getTime() - new Date(a.last_active_at ?? 0).getTime()
+      );
+    }
     return base;
-  }, [myProfile, pendingLikes, tab]);
+  }, [likesFilterActive, likesPrefs, myProfile, pendingLikes, settings.distanceUnit, tab]);
 
   return (
     <div className="member-shell">
@@ -258,9 +345,27 @@ export default function NotificationsPage() {
               {tab === 'alerts' ? unreadCount : pendingLikes.length}
             </span>
           </div>
-          {tab === 'alerts' && unreadCount > 0 && (
-            <button type="button" className="btn-secondary" onClick={markAllRead}>
-              Mark read
+          {tab === 'alerts' ? (
+            unreadCount > 0 && (
+              <button type="button" className="btn-secondary" onClick={markAllRead}>
+                Mark read
+              </button>
+            )
+          ) : (
+            <button
+              type="button"
+              className={`likes-filter-btn${likesFilterActive ? ' active' : ''}`}
+              onClick={() => setLikesFilterOpen(true)}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                <line x1="4" y1="6" x2="20" y2="6" />
+                <circle cx="9" cy="6" r="2" fill="currentColor" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <circle cx="15" cy="12" r="2" fill="currentColor" />
+                <line x1="4" y1="18" x2="20" y2="18" />
+                <circle cx="10" cy="18" r="2" fill="currentColor" />
+              </svg>
+              <span>{likesFilterActive ? 'Filtered' : 'Filter'}</span>
             </button>
           )}
         </div>
@@ -292,6 +397,24 @@ export default function NotificationsPage() {
             onClick={() => setTab('recent')}
           >
             Most Recent
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'distance'}
+            className={tab === 'distance' ? 'likes-filter-pill active' : 'likes-filter-pill'}
+            onClick={() => setTab('distance')}
+          >
+            Distance
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'online'}
+            className={tab === 'online' ? 'likes-filter-pill active' : 'likes-filter-pill'}
+            onClick={() => setTab('online')}
+          >
+            Last Online
           </button>
           <button
             type="button"
@@ -349,7 +472,7 @@ export default function NotificationsPage() {
                   >
                     <div className="notification-avatar">
                       {actor?.avatar_url && !brokenImages[item.actor_id] ? (
-                        <Image unoptimized width={1200} height={1200}
+                        <img
                           src={actor.avatar_url}
                           alt=""
                           loading="lazy"
@@ -399,23 +522,32 @@ export default function NotificationsPage() {
           <>
             <div className="likes-grid">
               {visibleLikes.map(person => (
-                <article key={person.id} className="likes-portrait-card">
+                <article
+                  key={person.id}
+                  className={`likes-portrait-card${!likesUnlocked ? ' is-blurred' : ''}`}
+                  style={!likesUnlocked ? { cursor: 'pointer' } : undefined}
+                  onClick={!likesUnlocked ? () => setUpgradeTierOpen(true) : undefined}
+                >
                   {person.avatar_url && !brokenImages[person.id] ? (
-                    <Image unoptimized width={1200} height={1200}
+                    <img
                       src={person.avatar_url}
-                      alt={`${person.display_name}, ${person.age}`}
+                      alt={likesUnlocked ? `${person.display_name}, ${person.age}` : 'Blurred admirer portrait'}
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
                       style={{ cursor: 'pointer' }}
-                      onClick={() => setDetailMember(person)}
+                      onClick={() => (likesUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true))}
                       onError={() =>
                         setBrokenImages(current => ({ ...current, [person.id]: true }))
                       }
                     />
                   ) : (
-                    <span className="swipe-card-monogram" onClick={() => setDetailMember(person)} style={{ cursor: 'pointer' }}>
-                      {person.display_name.slice(0, 1).toUpperCase()}
+                    <span
+                      className="swipe-card-monogram"
+                      onClick={() => (likesUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true))}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      {likesUnlocked ? person.display_name.slice(0, 1).toUpperCase() : '♥'}
                     </span>
                   )}
                   <div className="likes-portrait-scrim" style={{ pointerEvents: 'none' }} />
@@ -424,45 +556,73 @@ export default function NotificationsPage() {
                       <span className="swipe-active-dot" aria-hidden="true" />
                       <span>{formatRelativeActive(person.last_active_at)}</span>
                     </div>
-                    <button
-                      type="button"
-                      className="name-detail-btn"
-                      onClick={() => setDetailMember(person)}
-                    >
-                      <strong className="tabular-nums">
-                        {person.display_name.split(' ')[0]}, {person.age}
-                      </strong>
-                    </button>
-                    <span>{person.city || 'Nearby'}</span>
-                    {person.first_impression && (
-                      <span style={{ display: 'block', marginTop: 6, padding: '7px 9px', borderRadius: 10, background: 'rgba(255,255,255,0.16)', fontSize: 12, lineHeight: 1.35 }}>
-                        “{person.first_impression}”
-                      </span>
+                    {likesUnlocked ? (
+                      <>
+                        <button
+                          type="button"
+                          className="name-detail-btn"
+                          onClick={() => setDetailMember(person)}
+                        >
+                          <strong className="tabular-nums">
+                            {person.display_name.split(' ')[0]}, {person.age}
+                          </strong>
+                        </button>
+                        <span>{person.city || 'Nearby'}</span>
+                        {person.first_impression && (
+                          <span style={{ display: 'block', marginTop: 6, padding: '7px 9px', borderRadius: 10, background: 'rgba(255,255,255,0.16)', fontSize: 12, lineHeight: 1.35 }}>
+                            “{person.first_impression}”
+                          </span>
+                        )}
+                        <div className="likes-card-actions">
+                          <button
+                            type="button"
+                            className="likes-mini-btn pass"
+                            aria-label={`Pass on ${person.display_name}`}
+                            onClick={() => void passLike(person.id)}
+                          >
+                            ✕
+                          </button>
+                          <button
+                            type="button"
+                            className="likes-mini-btn like"
+                            aria-label={`Match with ${person.display_name}`}
+                            onClick={() => void matchBack(person)}
+                          >
+                            ♥ Match
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="name-detail-btn"
+                          onClick={() => setUpgradeTierOpen(true)}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                        >
+                          <span className="likes-skeleton-name" aria-hidden="true" />
+                          <strong className="tabular-nums" style={{ display: 'inline' }}>
+                            {person.age}
+                          </strong>
+                        </button>
+                        <span>
+                          {person.profile_extras?.relationshipGoal
+                            ? `🔍 ${person.profile_extras.relationshipGoal}`
+                            : person.city || 'Nearby'}
+                        </span>
+                      </>
                     )}
-                    <div className="likes-card-actions">
-                      <button
-                        type="button"
-                        className="likes-mini-btn pass"
-                        aria-label={`Pass on ${person.display_name}`}
-                        disabled={Boolean(busyId)}
-                        onClick={() => void passLike(person.id)}
-                      >
-                        ✕
-                      </button>
-                      <button
-                        type="button"
-                        className="likes-mini-btn like"
-                        aria-label={`Match with ${person.display_name}`}
-                        disabled={Boolean(busyId)}
-                        onClick={() => void matchBack(person)}
-                      >
-                        ♥ Match
-                      </button>
-                    </div>
                   </div>
                 </article>
               ))}
             </div>
+            {!likesUnlocked && (
+              <div className="likes-upgrade-sticky">
+                <button type="button" onClick={() => setUpgradeTierOpen(true)}>
+                  See All Your Likes Now
+                </button>
+              </div>
+            )}
             <div style={{ marginTop: 18 }}>
               <Link className="btn-dark-pill" href="/discover">
                 Discover More Profiles
@@ -471,26 +631,72 @@ export default function NotificationsPage() {
           </>
         ) : (
           <div className="empty-state">
-            <h2>{tab === 'type' && pendingLikes.length > 0 ? 'No matches for this filter yet.' : 'No new likes waiting yet.'}</h2>
+            <h2>{(tab === 'type' || likesFilterActive) && pendingLikes.length > 0 ? 'No matches for this filter yet.' : 'No new likes waiting yet.'}</h2>
             <p>
-              {tab === 'type' && pendingLikes.length > 0
-                ? 'Switch back to All Likes or keep swiping to meet more people.'
+              {(tab === 'type' || likesFilterActive) && pendingLikes.length > 0
+                ? 'Clear your Likes filter or keep swiping to meet more people.'
                 : 'Every person who likes your profile shows up right here—free to see and match back.'}
             </p>
-            <Link className="btn-dark-pill" href="/discover" style={{ maxWidth: 280, marginInline: 'auto' }}>
-              Discover More Profiles
-            </Link>
+            <div className="card-action-row" style={{ justifyContent: 'center' }}>
+              {likesFilterActive && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setLikesPrefs(DEFAULT_PREFS);
+                    setLikesFilterActive(false);
+                  }}
+                >
+                  Clear filters
+                </button>
+              )}
+              <Link className="btn-dark-pill" href="/discover" style={{ maxWidth: 280, marginInline: 'auto' }}>
+                Discover More Profiles
+              </Link>
+            </div>
           </div>
         )}
 
         {detailMember && (
           <MemberProfileModal
             member={detailMember}
-            busy={Boolean(busyId)}
+            distanceUnit={settings.distanceUnit}
             likeLabel="Match ♥"
             onClose={() => setDetailMember(null)}
             onLike={() => void matchBack(detailMember)}
             onPass={() => void passLike(detailMember.id)}
+          />
+        )}
+
+        {likesFilterOpen && (
+          <LikesFilterModal
+            prefs={likesPrefs}
+            discoveryPrefs={discoveryPrefs}
+            distanceUnit={settings.distanceUnit}
+            onApply={next => {
+              setLikesPrefs(next);
+              setLikesFilterActive(true);
+            }}
+            onReset={() => {
+              setLikesPrefs(DEFAULT_PREFS);
+              setLikesFilterActive(false);
+            }}
+            onClose={() => setLikesFilterOpen(false)}
+          />
+        )}
+
+        {upgradeTierOpen && (
+          <TierPerksSheet
+            initialTier="gold"
+            onConfirm={tier => {
+              const nextSettings = { ...settings, membershipTier: tier };
+              setSettings(nextSettings);
+              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+              if (memberIdRef.current) {
+                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(() => undefined);
+              }
+            }}
+            onClose={() => setUpgradeTierOpen(false)}
           />
         )}
       </main>

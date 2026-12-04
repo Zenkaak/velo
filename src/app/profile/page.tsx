@@ -10,7 +10,13 @@ import MemberNav from '@/components/MemberNav';
 import PushNotificationToggle from '@/components/PushNotificationToggle';
 import { cleanProfileExtras, loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 import SettingsView from '@/components/SettingsView';
-import { PhotoPromptSheet } from '@/components/SwipeExtrasModals';
+import { BoostSheet, PhotoPromptSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
+import {
+  InterestTabsSheet,
+  ProfileHighlightPickerSheet,
+  type HighlightPickerKey,
+  type InterestTabKey,
+} from '@/components/InterestTabsSheet';
 import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
@@ -95,13 +101,10 @@ export default function ProfilePage() {
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
 
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
-  const [interestPickerOpen, setInterestPickerOpen] = useState(false);
-  const [interestDraft, setInterestDraft] = useState('');
-  const [editingInterest, setEditingInterest] = useState<{
-    key: keyof VeloProfileExtras;
-    label: string;
-    value: string;
-  } | null>(null);
+  const [tierSheetOpen, setTierSheetOpen] = useState(false);
+  const [boostSheetOpen, setBoostSheetOpen] = useState(false);
+  const [interestSheetTab, setInterestSheetTab] = useState<InterestTabKey | null>(null);
+  const [highlightPickerKey, setHighlightPickerKey] = useState<HighlightPickerKey | null>(null);
   const maxBirthDate = useMemo(() => eighteenYearsAgo(), []);
   const previewAge = useMemo(() => computeAge(birthDate), [birthDate]);
   const previewObjectUrl = useRef<string | null>(null);
@@ -128,13 +131,15 @@ export default function ProfilePage() {
       setMessage('Sign in again before editing your profile.');
       return false;
     }
+    const previous = extras;
+    setExtras(next);
+    writeLocalState(PROFILE_EXTRAS_KEY, next);
     try {
-      // Persist first: the profile UI must never report a successful edit that only exists locally.
       await saveMemberSettings(createClient(), profile.id, { profile_extras: cleanProfileExtras(next) });
-      setExtras(next);
-      writeLocalState(PROFILE_EXTRAS_KEY, next);
       return true;
     } catch (error) {
+      setExtras(previous);
+      writeLocalState(PROFILE_EXTRAS_KEY, previous);
       setMessage(error instanceof Error ? error.message : 'Could not save profile details. Please try again.');
       return false;
     }
@@ -150,7 +155,11 @@ export default function ProfilePage() {
       setMessage('You can add up to five extra photos.');
       return;
     }
-    setMessage('Uploading extra photo…');
+    const localUrl = URL.createObjectURL(file);
+    const prevExtras = extras;
+    const optimistic = { ...extras, extraPhotos: [...extras.extraPhotos, localUrl].slice(0, 5) };
+    setExtras(optimistic);
+    setMessage('Uploading photo…');
     try {
       const supabase = createClient();
       const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
@@ -160,11 +169,14 @@ export default function ProfilePage() {
         .upload(path, file, { cacheControl: '3600', contentType: file.type, upsert: false });
       if (uploadError) throw uploadError;
       const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
-      const nextPhotos = [...extras.extraPhotos, publicData.publicUrl].slice(0, 5);
-      saveExtras({ ...extras, extraPhotos: nextPhotos });
-      setMessage('Extra photo uploaded and saved.');
+      const savedPhotos = [...prevExtras.extraPhotos, publicData.publicUrl].slice(0, 5);
+      await saveExtras({ ...prevExtras, extraPhotos: savedPhotos });
+      setMessage('Photo added to your profile.');
     } catch (error) {
+      setExtras(prevExtras);
       setMessage(error instanceof Error ? error.message : 'Could not upload the extra photo.');
+    } finally {
+      URL.revokeObjectURL(localUrl);
     }
   }
 
@@ -293,7 +305,7 @@ export default function ProfilePage() {
     };
   }, [router]);
 
-  function choosePhoto(file?: File) {
+  async function choosePhoto(file?: File) {
     if (!file) return;
     if (!PHOTO_TYPES.includes(file.type)) {
       setMessage('Choose a JPG, PNG, or WebP image.');
@@ -309,7 +321,38 @@ export default function ProfilePage() {
     setPhoto(file);
     setPreview(objectUrl);
     setPreviewError(false);
-    setMessage('New photo selected. Save changes to publish it.');
+
+    if (!profile?.id) return;
+    setMessage('Saving your main profile photo…');
+    try {
+      const supabase = createClient();
+      const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+      const path = `${profile.id}/${crypto.randomUUID()}.${extension}`;
+      const { data: uploaded, error: uploadError } = await supabase.storage
+        .from('profile-photos')
+        .upload(path, file, { cacheControl: '3600', contentType: file.type, upsert: false });
+      if (uploadError) throw uploadError;
+      const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
+      const avatarUrl = publicData.publicUrl;
+      const complete = Boolean(
+        name.trim() && birthDate && gender && interestedIn && city.trim() && bio.trim() && avatarUrl
+      );
+      const { error: dbError } = await supabase
+        .from('profiles')
+        .update({
+          avatar_url: avatarUrl,
+          is_complete: complete,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', profile.id);
+      if (dbError) throw dbError;
+      setProfile(prev => (prev ? { ...prev, avatar_url: avatarUrl, is_complete: complete } : prev));
+      setPhoto(null);
+      setPreview(avatarUrl);
+      setMessage('Main profile photo saved.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Photo selected — click Save Photo to retry upload.');
+    }
   }
 
   async function saveProfileChanges(redirectAfter = false) {
@@ -477,7 +520,18 @@ export default function ProfilePage() {
                 .then(() => writeLocalState(SETTINGS_STORAGE_KEY, next))
                 .catch(error => setMessage(error instanceof Error ? error.message : 'Could not save settings. Please retry.'));
             }}
+            onShowMeChange={audience => {
+              const normalized = audience.toLowerCase();
+              setInterestedIn(normalized);
+              if (profile?.id) {
+                void createClient()
+                  .from('profiles')
+                  .update({ interested_in: [normalized], updated_at: new Date().toISOString() })
+                  .eq('id', profile.id);
+              }
+            }}
             onLogout={() => void logout()}
+            onAccountDeleted={() => router.replace('/')}
           />
         ) : view === 'preview' ? (
           <>
@@ -654,9 +708,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 className="profile-chip"
-                onClick={() =>
-                  setEditingInterest({ key: 'height', label: 'Height', value: extras.height })
-                }
+                onClick={() => setHighlightPickerKey('height')}
                 style={{ cursor: 'pointer' }}
               >
                 📏 {extras.height || 'Height +'}
@@ -664,9 +716,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 className="profile-chip"
-                onClick={() =>
-                  setEditingInterest({ key: 'jobTitle', label: 'Role / Career', value: extras.jobTitle })
-                }
+                onClick={() => setHighlightPickerKey('jobTitle')}
                 style={{ cursor: 'pointer' }}
               >
                 💼 {extras.jobTitle || 'Add role +'}
@@ -674,13 +724,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 className="profile-chip"
-                onClick={() =>
-                  setEditingInterest({
-                    key: 'relationshipGoal',
-                    label: 'Looking for',
-                    value: extras.relationshipGoal,
-                  })
-                }
+                onClick={() => setHighlightPickerKey('relationshipGoal')}
                 style={{ cursor: 'pointer' }}
               >
                 ✨ {extras.relationshipGoal}
@@ -704,21 +748,44 @@ export default function ProfilePage() {
               </div>
               <div className="profile-photos-grid-6">
                 <div className="profile-photo-frame">
-                  {preview && !previewError ? (
-                    <Image
-                      src={preview}
-                      alt="Primary profile photo"
-                      fill
-                      sizes="180px"
-                      unoptimized
-                      style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
-                      onError={() => setPreviewError(true)}
-                    />
-                  ) : (
-                    <span className="member-monogram" style={{ fontSize: 38 }}>
-                      {(name.trim().slice(0, 1) || 'V').toUpperCase()}
-                    </span>
-                  )}
+                  <label
+                    htmlFor="profile-photo"
+                    className={`profile-photo-label-btn${!preview || previewError ? ' is-empty' : ''}`}
+                    aria-label={preview && !previewError ? 'Change main profile photo' : 'Upload main profile photo'}
+                  >
+                    {preview && !previewError ? (
+                      <>
+                        <Image
+                          src={preview}
+                          alt="Primary profile photo"
+                          fill
+                          sizes="180px"
+                          unoptimized
+                          style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                          onError={() => setPreviewError(true)}
+                        />
+                        <span className="profile-photo-main-badge">Main</span>
+                        <span className="profile-photo-change-pill">Change</span>
+                      </>
+                    ) : (
+                      <>
+                        <svg
+                          width="22"
+                          height="22"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="var(--brand)"
+                          strokeWidth="2.4"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="12" r="9" />
+                          <path d="M12 8v8M8 12h8" />
+                        </svg>
+                        <strong style={{ fontSize: 12 }}>Add main photo</strong>
+                        <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Profile pic</span>
+                      </>
+                    )}
+                  </label>
                 </div>
 
                 {[0, 1, 2, 3, 4].map(idx => {
@@ -736,7 +803,7 @@ export default function ProfilePage() {
                           className="profile-photo-remove"
                           aria-label={`Remove photo ${idx + 2}`}
                           onClick={() =>
-                            saveExtras({
+                            void saveExtras({
                               ...extras,
                               extraPhotos: extras.extraPhotos.filter((_, i) => i !== idx),
                             })
@@ -747,37 +814,22 @@ export default function ProfilePage() {
                       </div>
                     );
                   }
-                  if (idx === extras.extraPhotos.length) {
-                    return (
-                      <label key={idx} htmlFor="profile-extra-photo" className="profile-photo-upload-tile">
-                        <svg
-                          width="20"
-                          height="20"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="var(--brand)"
-                          strokeWidth="2.4"
-                          aria-hidden="true"
-                        >
-                          <circle cx="12" cy="12" r="9" />
-                          <path d="M12 8v8M8 12h8" />
-                        </svg>
-                        <strong>Add photo</strong>
-                      </label>
-                    );
-                  }
                   return (
-                    <button
-                      key={idx}
-                      type="button"
-                      className="profile-photo-upload-tile"
-                      onClick={() => setPhotoPromptOpen(true)}
-                    >
-                      <span style={{ fontSize: 18 }} aria-hidden="true">
-                        +
-                      </span>
-                      <span>Photo slot</span>
-                    </button>
+                    <label key={idx} htmlFor="profile-extra-photo" className="profile-photo-upload-tile">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="var(--brand)"
+                        strokeWidth="2.4"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 8v8M8 12h8" />
+                      </svg>
+                      <strong>{idx === extras.extraPhotos.length ? 'Add photo' : 'Photo slot'}</strong>
+                    </label>
                   );
                 })}
               </div>
@@ -787,14 +839,14 @@ export default function ProfilePage() {
                 className="sr-only-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                onChange={event => choosePhoto(event.target.files?.[0])}
+                onChange={event => void choosePhoto(event.target.files?.[0])}
               />
               <input
                 id="profile-extra-photo"
                 className="sr-only-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                onChange={event => addExtraPhoto(event.target.files?.[0])}
+                onChange={event => void addExtraPhoto(event.target.files?.[0])}
               />
               <div className="profile-photos-foot">
                 <p>Get up to 2x more Likes with 6 pics.</p>
@@ -868,13 +920,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 className="prompt-square-card"
-                onClick={() =>
-                  setEditingInterest({
-                    key: 'prompt3Answer',
-                    label: extras.prompt3Title,
-                    value: extras.prompt3Answer,
-                  })
-                }
+                onClick={() => setHighlightPickerKey('prompt3Answer')}
               >
                 <div>
                   <small>{extras.prompt3Title}</small>
@@ -886,27 +932,51 @@ export default function ProfilePage() {
               </button>
             </section>
 
-            <Link href="/notifications" className="velo-free-banner">
+            <button
+              type="button"
+              className="velo-free-banner"
+              style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
+              onClick={() => setTierSheetOpen(true)}
+            >
               <div>
-                <span className="velo-free-banner-tag">VELO FREE · ALL ACCESS</span>
-                <p>See who likes you, free rewinds, and unlimited mutual chat.</p>
+                <span className="velo-free-banner-tag">
+                  {settings.membershipTier !== 'free'
+                    ? `VELO ${settings.membershipTier.toUpperCase()} · ACTIVE`
+                    : 'VELO GOLD · UNLOCK LIKES'}
+                </span>
+                <p>See who likes you, free rewinds, Priority Likes, and Boosts.</p>
               </div>
-              <span className="velo-free-badge">Included ✓</span>
-            </Link>
+              <span className="velo-free-badge">View Plans ›</span>
+            </button>
 
             <div className="velo-perks-strip" aria-label="VELO included perks">
-              <div className="velo-perk-stat">
-                <strong>Unlimited</strong>
-                <span>Priority Likes</span>
-              </div>
-              <div className="velo-perk-stat">
-                <strong>Free</strong>
-                <span>Profile Boosts</span>
-              </div>
-              <div className="velo-perk-stat">
-                <strong>∞</strong>
-                <span>Free Rewinds</span>
-              </div>
+              <button
+                type="button"
+                className="velo-perk-stat"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setTierSheetOpen(true)}
+              >
+                <strong>Super Likes</strong>
+                <span>Get packs</span>
+              </button>
+              <button
+                type="button"
+                className="velo-perk-stat"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setBoostSheetOpen(true)}
+              >
+                <strong>{settings.boostExpiresAt && new Date(settings.boostExpiresAt).getTime() > Date.now() ? 'Active' : 'Boost'}</strong>
+                <span>My Boosts</span>
+              </button>
+              <button
+                type="button"
+                className="velo-perk-stat"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setTierSheetOpen(true)}
+              >
+                <strong>{settings.membershipTier === 'free' ? 'Free' : settings.membershipTier.toUpperCase()}</strong>
+                <span>Subscriptions</span>
+              </button>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -916,7 +986,7 @@ export default function ProfilePage() {
                 className="btn-dark-pill"
                 style={{ width: 34, height: 34, minHeight: 34, padding: 0, borderRadius: '50%' }}
                 aria-label="Add an interest"
-                onClick={() => setInterestPickerOpen(true)}
+                onClick={() => setInterestSheetTab('interests')}
               >
                 +
               </button>
@@ -947,27 +1017,21 @@ export default function ProfilePage() {
                   { key: 'rootingFor', label: 'Rooting for', icon: '🏆' },
                   { key: 'playing', label: 'Playing', icon: '🎮' },
                   { key: 'listening', label: 'Listening', icon: '🎧' },
-                ] as Array<{ key: keyof VeloProfileExtras; label: string; icon: string }>
+                ] as Array<{ key: InterestTabKey; label: string; icon: string }>
               ).map(item => (
                 <button
                   key={item.key}
                   type="button"
                   className="interest-tile"
-                  onClick={() =>
-                    setEditingInterest({
-                      key: item.key,
-                      label: item.label,
-                      value: String(extras[item.key] ?? ''),
-                    })
-                  }
+                  onClick={() => setInterestSheetTab(item.key)}
                 >
                   <div className="interest-tile-top">
                     <span className="interest-tile-kicker">
                       {item.icon} {item.label}
                     </span>
-                    <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>✎</span>
+                    <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>+</span>
                   </div>
-                  <p className="interest-tile-val">{String(extras[item.key] ?? '')}</p>
+                  <p className="interest-tile-val">{String(extras[item.key] ?? '') || 'Tap to add'}</p>
                 </button>
               ))}
             </div>
@@ -977,13 +1041,7 @@ export default function ProfilePage() {
                 type="button"
                 className="settings-menu-row"
                 style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() =>
-                  setEditingInterest({
-                    key: 'topArtists',
-                    label: 'Top artists (Spotify)',
-                    value: extras.topArtists,
-                  })
-                }
+                onClick={() => setHighlightPickerKey('topArtists')}
               >
                 <div>
                   <strong>🎧 Top artists</strong>
@@ -997,13 +1055,7 @@ export default function ProfilePage() {
                 type="button"
                 className="settings-menu-row"
                 style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() =>
-                  setEditingInterest({
-                    key: 'duolingoCourse',
-                    label: 'Duolingo Course & Streak',
-                    value: extras.duolingoCourse,
-                  })
-                }
+                onClick={() => setHighlightPickerKey('duolingoCourse')}
               >
                 <div>
                   <strong>🦉 Connect Duolingo</strong>
@@ -1032,12 +1084,12 @@ export default function ProfilePage() {
                 { key: 'smoking', label: 'Smoking' },
                 { key: 'workout', label: 'Workout' },
                 { key: 'socialMedia', label: 'Social Media' },
-              ] as Array<{ key: keyof VeloProfileExtras; label: string }>).map(item => {
+              ] as Array<{ key: HighlightPickerKey; label: string }>).map(item => {
                 const value = String(extras[item.key] ?? "");
                 return (
-                  <button key={item.key} type="button" className="settings-menu-row" style={{ width: "100%", textAlign: "left", border: 0, background: "transparent", cursor: "pointer" }} onClick={() => setEditingInterest({ key: item.key, label: item.label, value })}>
+                  <button key={item.key} type="button" className="settings-menu-row" style={{ width: "100%", textAlign: "left", border: 0, background: "transparent", cursor: "pointer" }} onClick={() => setHighlightPickerKey(item.key)}>
                     <div><strong>{item.label}</strong><span>{value || "Add " + item.label.toLowerCase()}</span></div>
-                    <span className="settings-chevron" aria-hidden="true">{value ? "✎" : "+"}</span>
+                    <span className="settings-chevron" aria-hidden="true">{value ? "›" : "+"}</span>
                   </button>
                 );
               })}
@@ -1192,124 +1244,72 @@ export default function ProfilePage() {
             selectedTitle={extras.photoPromptTitle}
             caption={extras.photoPromptCaption}
             onSave={(title, caption) => {
-              saveExtras({ ...extras, photoPromptTitle: title, photoPromptCaption: caption });
+              void saveExtras({ ...extras, photoPromptTitle: title, photoPromptCaption: caption });
               setPhotoPromptOpen(false);
             }}
             onClose={() => setPhotoPromptOpen(false)}
           />
         )}
 
-        {interestPickerOpen && (
-          <div
-            className="report-backdrop"
-            role="presentation"
-            onMouseDown={event => {
-              if (event.target === event.currentTarget) setInterestPickerOpen(false);
+        {tierSheetOpen && (
+          <TierPerksSheet
+            initialTier="gold"
+            onConfirm={tier => {
+              const nextSettings: VeloSettingsState = { ...settings, membershipTier: tier };
+              setSettings(nextSettings);
+              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+              if (profile?.id) {
+                void saveMemberSettings(createClient(), profile.id, { settings: nextSettings });
+              }
+              setMessage(`VELO ${tier.toUpperCase()} unlocked!`);
             }}
-          >
-            <section className="report-dialog" role="dialog" aria-modal="true" aria-label="Add profile interest">
-              <button type="button" className="report-close" onClick={() => setInterestPickerOpen(false)} aria-label="Close">×</button>
-              <span className="eyebrow-line">Your profile</span>
-              <h2>Add an interest</h2>
-              <p className="report-lead">Choose an interest to add it to your VELO profile. It will be saved to your account.</p>
-              <div className="pref-chips-wrap" style={{ margin: '14px 0' }}>
-                {['Coffee', 'Travel', 'Foodie', 'Soul music', 'Art Galleries', 'Live Jazz', 'Fitness', 'Cinema', 'Outdoors', 'Festivals', 'Photography', 'Cooking', 'Gaming', 'Reading', 'Hiking', 'Fashion'].map(item => (
-                  <button
-                    key={item}
-                    type="button"
-                    className={`pref-chip${interestDraft === item ? ' active' : ''}`}
-                    onClick={() => {
-                      if (extras.interests.some(value => value.toLowerCase() === item.toLowerCase())) return;
-                      void (async () => {
-                        const saved = await saveExtras({ ...extras, interests: [...extras.interests, item].slice(0, 30) });
-                        if (saved) {
-                          setInterestPickerOpen(false);
-                          setMessage(`${item} added to your profile.`);
-                        }
-                      })();
-                    }}
-                  >
-                    + {item}
-                  </button>
-                ))}
-              </div>
-              <form onSubmit={event => {
-                event.preventDefault();
-                const value = interestDraft.trim();
-                if (!value || extras.interests.some(item => item.toLowerCase() === value.toLowerCase())) return;
-                void (async () => {
-                  const saved = await saveExtras({ ...extras, interests: [...extras.interests, value].slice(0, 30) });
-                  if (saved) {
-                    setInterestDraft('');
-                    setInterestPickerOpen(false);
-                    setMessage(`${value} added to your profile.`);
-                  }
-                })();
-              }}>
-                <input
-                  value={interestDraft}
-                  onChange={event => setInterestDraft(event.target.value)}
-                  placeholder="Or add your own interest"
-                  maxLength={40}
-                />
-                <div className="report-dialog-foot">
-                  <span>{extras.interests.length}/30 saved</span>
-                  <button type="submit" className="btn-primary" disabled={!interestDraft.trim() || extras.interests.length >= 30}>Add to profile +</button>
-                </div>
-              </form>
-            </section>
-          </div>
+            onClose={() => setTierSheetOpen(false)}
+          />
         )}
-        {editingInterest && (
-          <div
-            className="report-backdrop"
-            role="presentation"
-            onMouseDown={e => {
-              if (e.target === e.currentTarget) setEditingInterest(null);
+
+        {boostSheetOpen && (
+          <BoostSheet
+            boostActive={Boolean(settings.boostExpiresAt && new Date(settings.boostExpiresAt).getTime() > Date.now())}
+            onActivate={(mode, durationMins) => {
+              const nextSettings: VeloSettingsState = {
+                ...settings,
+                boostExpiresAt: new Date(Date.now() + (durationMins ?? 30) * 60 * 1000).toISOString(),
+              };
+              setSettings(nextSettings);
+              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+              if (profile?.id) {
+                void saveMemberSettings(createClient(), profile.id, { settings: nextSettings });
+              }
+              setMessage(`${mode === 'super' ? 'Super Boost' : mode === 'primetime' ? 'Primetime Boost' : 'Boost'} activated!`);
             }}
-          >
-            <section className="report-dialog" role="dialog" aria-modal="true">
-              <button
-                type="button"
-                className="report-close"
-                onClick={() => setEditingInterest(null)}
-                aria-label="Close"
-              >
-                ×
-              </button>
-              <span className="eyebrow-line">Profile Highlight</span>
-              <h2>Edit {editingInterest.label}</h2>
-              <form
-                onSubmit={e => {
-                  e.preventDefault();
-                  const trimmed = editingInterest.value.trim();
-                  const patch: Partial<VeloProfileExtras> = { [editingInterest.key]: trimmed };
-                  if (editingInterest.key === 'topArtists') patch.spotifyConnected = Boolean(trimmed);
-                  if (editingInterest.key === 'duolingoCourse') patch.duolingoConnected = Boolean(trimmed);
-                  void saveExtras({
-                    ...extras,
-                    ...patch,
-                  });
-                  setEditingInterest(null);
-                }}
-              >
-                <input
-                  value={editingInterest.value}
-                  onChange={e =>
-                    setEditingInterest(curr => (curr ? { ...curr, value: e.target.value } : null))
-                  }
-                  placeholder={`Enter ${editingInterest.label.toLowerCase()}...`}
-                  maxLength={120}
-                />
-                <div className="report-dialog-foot">
-                  <span />
-                  <button type="submit" className="btn-primary">
-                    Save Highlight
-                  </button>
-                </div>
-              </form>
-            </section>
-          </div>
+            onOpenGold={() => setTierSheetOpen(true)}
+            onClose={() => setBoostSheetOpen(false)}
+          />
+        )}
+
+        {interestSheetTab && (
+          <InterestTabsSheet
+            initialTab={interestSheetTab}
+            extras={extras}
+            onSaveExtras={next => {
+              void saveExtras(next);
+            }}
+            onClose={() => setInterestSheetTab(null)}
+          />
+        )}
+
+        {highlightPickerKey && (
+          <ProfileHighlightPickerSheet
+            fieldKey={highlightPickerKey}
+            currentValue={String(extras[highlightPickerKey] ?? '')}
+            onSelectValue={val => {
+              const patch: Partial<VeloProfileExtras> = { [highlightPickerKey]: val };
+              if (highlightPickerKey === 'topArtists') patch.spotifyConnected = Boolean(val);
+              if (highlightPickerKey === 'duolingoCourse') patch.duolingoConnected = Boolean(val);
+              void saveExtras({ ...extras, ...patch });
+            }}
+            onClose={() => setHighlightPickerKey(null)}
+          />
         )}
       </main>
     </div>

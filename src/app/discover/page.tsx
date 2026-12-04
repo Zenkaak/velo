@@ -14,7 +14,13 @@ import MemberProfileModal, {
   type MemberProfileModalData,
 } from '@/components/MemberProfileModal';
 import { cleanProfileExtras, loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
-import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet } from '@/components/SwipeExtrasModals';
+import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
+import {
+  EXPLORE_CATEGORIES_LIST,
+  ExploreCategorySvg,
+  matchesExploreCategoryClient,
+  type ExploreArtId,
+} from '@/components/ExploreArtwork';
 import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
@@ -58,14 +64,30 @@ type MyProfile = {
 };
 
 type ExploreCounts = {
-  all: number;
-  coffee: number;
-  datenight: number;
-  longterm: number;
-  commitment: number;
-  spontaneous: number;
-  top_city: string | null;
-  top_city_count: number;
+  all?: number;
+  coffee?: number;
+  datenight?: number;
+  longterm?: number;
+  commitment?: number;
+  thrill?: number;
+  nature?: number;
+  freetonight?: number;
+  shortterm?: number;
+  spontaneous?: number;
+  newfriends?: number;
+  verified?: number;
+  wantskids?: number;
+  travel?: number;
+  binge?: number;
+  sporty?: number;
+  creatives?: number;
+  foodies?: number;
+  selfcare?: number;
+  gamers?: number;
+  animalparents?: number;
+  top_city?: string | null;
+  top_city_count?: number;
+  [key: string]: number | string | null | undefined;
 };
 
 type ExploreCategory = {
@@ -73,7 +95,7 @@ type ExploreCategory = {
   dbId: string;
   title: string;
   count: number;
-  art: 'coffee' | 'datenight' | 'longterm' | 'commitment' | 'spontaneous' | 'city';
+  art: ExploreArtId;
   cityValue?: string;
 };
 
@@ -125,94 +147,8 @@ function VerifiedBadge() {
   );
 }
 
-function ExploreIllustration({ art }: { art: ExploreCategory['art'] }) {
-  if (art === 'coffee') {
-    return (
-      <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
-        <defs>
-          <radialGradient id="cup-saucer" cx="45%" cy="40%" r="60%">
-            <stop offset="0%" stopColor="#ff7aa2" />
-            <stop offset="100%" stopColor="#e11d48" />
-          </radialGradient>
-          <linearGradient id="cup-body" x1="20" y1="26" x2="54" y2="56" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#ff477e" />
-            <stop offset="55%" stopColor="#e11d48" />
-            <stop offset="100%" stopColor="#9f1239" />
-          </linearGradient>
-        </defs>
-        <ellipse cx="38" cy="59" rx="26" ry="8" fill="url(#cup-saucer)" />
-        <ellipse cx="38" cy="58" rx="18" ry="4.5" fill="#be123c" opacity="0.45" />
-        <path d="M53 34h7c4.5 0 8 3.2 8 7.2S64.5 48.5 60 48.5h-7" stroke="#e11d48" strokeWidth="5.5" strokeLinecap="round" />
-        <path d="M18 28h38v16c0 9.5-8.2 16-19 16s-19-6.5-19-16V28Z" fill="url(#cup-body)" />
-        <ellipse cx="37" cy="28" rx="19" ry="5.5" fill="#fda4af" />
-        <ellipse cx="37" cy="28.5" rx="14" ry="3.5" fill="#7f1d1d" />
-        <path d="M23 35c1 8 4 14 10 18" stroke="#ffffff" strokeOpacity="0.32" strokeWidth="3" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (art === 'datenight') {
-    return (
-      <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="glass-bowl" x1="20" y1="16" x2="60" y2="48" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#fb7185" />
-            <stop offset="50%" stopColor="#f43f5e" />
-            <stop offset="100%" stopColor="#be123c" />
-          </linearGradient>
-        </defs>
-        <ellipse cx="40" cy="65" rx="15" ry="4.5" fill="#f43f5e" />
-        <rect x="37.5" y="42" width="5" height="22" rx="2.5" fill="#fb7185" />
-        <path d="M19 18h42l-3.5 14c-2 7.8-8.8 13-17.5 13s-15.5-5.2-17.5-13L19 18Z" fill="url(#glass-bowl)" />
-        <ellipse cx="40" cy="18" rx="21" ry="5.5" fill="#fda4af" />
-        <ellipse cx="40" cy="18.5" rx="17" ry="3.5" fill="#fb923c" opacity="0.7" />
-        <path d="M25 23c1.5 7 4.5 12 9 15" stroke="#ffffff" strokeOpacity="0.4" strokeWidth="2.8" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (art === 'longterm') {
-    return (
-      <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
-        <path d="M40 40v30" stroke="#16a34a" strokeWidth="5" strokeLinecap="round" />
-        <path d="M40 56c-8-1-14-6-15-13 7 1 12 5 15 13Z" fill="#22c55e" />
-        <path d="M40 60c7-1 12-5 13-11-6 1-10 4-13 11Z" fill="#15803d" />
-        <path d="M40 12c8 5 13 11 13 19 0 8-5.5 14-13 14s-13-6-13-14c0-8 5-14 13-19Z" fill="#e11d48" />
-        <path d="M40 12c-5 5-8 11-8 19 0 6 3 11 8 14 5-3 8-8 8-14 0-8-3-14-8-19Z" fill="#f43f5e" />
-        <path d="M32 21c3 4 5 9 5 16" stroke="#fda4af" strokeOpacity="0.7" strokeWidth="2.6" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (art === 'commitment') {
-    return (
-      <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
-        <circle cx="40" cy="48" r="19" stroke="#f43f5e" strokeWidth="6.5" />
-        <circle cx="40" cy="48" r="19" stroke="#fda4af" strokeWidth="2" strokeDasharray="16 90" strokeLinecap="round" />
-        <polygon points="28,15 52,15 58,24 40,33 22,24" fill="#f472b6" stroke="#db2777" strokeWidth="2" />
-        <polygon points="33,15 47,15 40,33" fill="#fbcfe8" opacity="0.75" />
-      </svg>
-    );
-  }
-  if (art === 'spontaneous') {
-    return (
-      <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
-        <g transform="rotate(-10 40 40)">
-          <rect x="17" y="17" width="46" height="46" rx="12" fill="#ef4444" />
-          <rect x="17" y="17" width="46" height="46" rx="12" stroke="#fca5a5" strokeOpacity="0.45" strokeWidth="2" />
-          <circle cx="29" cy="29" r="3.5" fill="#ffffff" />
-          <circle cx="51" cy="29" r="3.5" fill="#ffffff" />
-          <circle cx="40" cy="40" r="3.8" fill="#ffffff" />
-          <circle cx="29" cy="51" r="3.5" fill="#ffffff" />
-          <circle cx="51" cy="51" r="3.5" fill="#ffffff" />
-        </g>
-      </svg>
-    );
-  }
-  return (
-    <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
-      <path d="M40 12c-12 0-22 9.8-22 22 0 16.5 22 33 22 33s22-16.5 22-33c0-12.2-10-22-22-22Z" fill="#2563eb" />
-      <circle cx="40" cy="34" r="8" fill="#ffffff" />
-      <path d="M27 24c3-5 8-8 13-8" stroke="#93c5fd" strokeWidth="2.8" strokeLinecap="round" />
-    </svg>
-  );
+function ExploreIllustration({ art }: { art: ExploreArtId }) {
+  return <ExploreCategorySvg art={art} />;
 }
 
 function DiscoverContent() {
@@ -242,6 +178,8 @@ function DiscoverContent() {
 
   const memberIdRef = useRef<string | null>(null);
   const prefsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feedRequestSeq = useRef(0);
+  const pendingSwipeIds = useRef<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'deck' | 'explore' | 'grid'>(
     urlTab === 'explore' ? 'explore' : 'deck'
   );
@@ -255,6 +193,7 @@ function DiscoverContent() {
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [boostOpen, setBoostOpen] = useState(false);
   const [boostActive, setBoostActive] = useState(false);
+  const [tierOpen, setTierOpen] = useState(false);
   const [impressionsLeft, setImpressionsLeft] = useState(5);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailMember, setDetailMember] = useState<Member | null>(null);
@@ -292,6 +231,7 @@ function DiscoverContent() {
       initial?: boolean;
     } = {}) => {
       const { offset = 0, append = false, tag = feedTag, exploreDbId = exploreTag?.dbId ?? '', initial = false } = opts;
+      const reqId = ++feedRequestSeq.current;
       if (append) setLoadingMore(true);
       else if (initial) setLoading(true);
       setError('');
@@ -381,6 +321,7 @@ function DiscoverContent() {
           city: null,
         };
 
+        if (reqId !== feedRequestSeq.current && !initial) return;
         setMyProfile(me);
         setTotalAvailable(Number(feed.total_available ?? feed.people?.length ?? 0));
         if (feed.explore_counts) setExploreCounts(feed.explore_counts);
@@ -465,56 +406,37 @@ function DiscoverContent() {
   const exploreCategories = useMemo<ExploreCategory[]>(() => {
     const counts = exploreCounts;
     const topCity = counts?.top_city || 'Nairobi';
-    const topCityCount = counts?.top_city_count ?? activePool.length;
-    return [
-      {
-        id: 'coffee',
-        dbId: 'coffee',
-        title: 'Coffee Date',
-        count: counts?.coffee ?? activePool.length,
-        art: 'coffee',
-      },
-      {
-        id: 'datenight',
-        dbId: 'datenight',
-        title: 'Date Night',
-        count: counts?.datenight ?? activePool.length,
-        art: 'datenight',
-      },
-      {
-        id: 'longterm',
-        dbId: 'longterm',
-        title: 'Long-term partner',
-        count: counts?.longterm ?? activePool.length,
-        art: 'longterm',
-      },
-      {
-        id: 'commitment',
-        dbId: 'commitment',
-        title: 'Serious commitment',
-        count: counts?.commitment ?? activePool.length,
-        art: 'commitment',
-      },
-      {
-        id: 'spontaneous',
-        dbId: 'spontaneous',
-        title: 'Spontaneous',
-        count: counts?.spontaneous ?? activePool.length,
-        art: 'spontaneous',
-      },
-      {
-        id: `city-${topCity.toLowerCase()}`,
-        dbId: `city:${topCity.toLowerCase()}`,
-        title: topCity,
-        count: topCityCount,
-        art: 'city',
-        cityValue: topCity,
-      },
-    ];
-  }, [activePool.length, exploreCounts]);
+    const topCityCount = Number(counts?.top_city_count ?? activePool.filter(p => matchesExploreCategoryClient(p, `city:${topCity.toLowerCase()}`)).length);
+    const items: ExploreCategory[] = EXPLORE_CATEGORIES_LIST.map(cat => {
+      const serverCount = cat.countKey ? counts?.[cat.countKey] : undefined;
+      const numericCount =
+        typeof serverCount === 'number'
+          ? serverCount
+          : activePool.filter(p => matchesExploreCategoryClient(p, cat.dbId)).length;
+      return {
+        id: cat.id,
+        dbId: cat.dbId,
+        title: cat.title,
+        count: numericCount,
+        art: cat.art,
+      };
+    });
+    items.push({
+      id: `city-${topCity.toLowerCase()}`,
+      dbId: `city:${topCity.toLowerCase()}`,
+      title: topCity,
+      count: topCityCount,
+      art: 'city',
+      cityValue: topCity,
+    });
+    return items;
+  }, [activePool, exploreCounts]);
 
   const visibleMembers = useMemo(() => {
     const filtered = activePool.filter(person => {
+      if (exploreTag && !matchesExploreCategoryClient(person, exploreTag.dbId)) {
+        return false;
+      }
       if (
         prefs.cityFilter.trim() &&
         !person.city.toLowerCase().includes(prefs.cityFilter.trim().toLowerCase())
@@ -522,6 +444,9 @@ function DiscoverContent() {
         return false;
       }
       if (prefs.ageOnlyInRange && (person.age < prefs.ageMin || person.age > prefs.ageMax)) {
+        return false;
+      }
+      if (prefs.minPhotos > 1 && getMemberPhotos(person).length < prefs.minPhotos) {
         return false;
       }
       if (prefs.hasBioOnly && (person.bio ?? '').trim().length < 35) return false;
@@ -536,6 +461,14 @@ function DiscoverContent() {
       if (
         prefs.zodiac &&
         !(person.profile_extras?.zodiac ?? '').toLowerCase().includes(prefs.zodiac.toLowerCase())
+      ) {
+        return false;
+      }
+      if (
+        prefs.selectedLanguages.length > 0 &&
+        !prefs.selectedLanguages.some(lang =>
+          (person.profile_extras?.languages ?? []).some(l => l.toLowerCase() === lang.toLowerCase())
+        )
       ) {
         return false;
       }
@@ -586,6 +519,7 @@ function DiscoverContent() {
     return filtered;
   }, [
     activePool,
+    exploreTag,
     feedTag,
     pinnedId,
     prefs.ageMax,
@@ -594,7 +528,9 @@ function DiscoverContent() {
     prefs.cityFilter,
     prefs.hasBioOnly,
     prefs.lookingForGoal,
+    prefs.minPhotos,
     prefs.selectedInterests,
+    prefs.selectedLanguages,
     prefs.sortOrder,
     prefs.zodiac,
     zodiacFilter,
@@ -636,141 +572,141 @@ function DiscoverContent() {
 
   const like = useCallback(
     async (person: Member, openerMessage?: string, priorityLabel?: string) => {
-      if (!myProfile || busyId) return;
-      setBusyId(person.id);
-      setNotice('');
+      if (!myProfile || pendingSwipeIds.current.has(person.id)) return;
+      pendingSwipeIds.current.add(person.id);
+
+      // Instant 0ms optimistic UI transition
+      setError('');
       setMatchedChat(null);
       setDetailsOpen(false);
       setDragOffset(0);
+      setLikedIds(current => (current.includes(person.id) ? current : [...current, person.id]));
+      if (pinnedId === person.id) setPinnedId(null);
+      setDetailMember(curr => (curr?.id === person.id ? null : curr));
+      if (priorityLabel) {
+        setNotice(`${priorityLabel} sent to ${person.display_name}!`);
+      } else {
+        setNotice('');
+      }
+
       try {
         const supabase = createClient();
-        const { data: { session } } = await supabase.auth.getSession();
-        const user = session?.user;
-        if (!user) {
-          router.replace('/auth');
-          return;
+        if (!memberIdRef.current) {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (!session?.user) {
+            router.replace('/auth');
+            return;
+          }
+          memberIdRef.current = session.user.id;
         }
-        const { error: likeError } = await supabase
-          .from('likes')
-          .insert({ from_user: user.id, to_user: person.id });
-        if (likeError && likeError.code !== '23505') throw likeError;
 
-        const { data: reciprocal, error: reciprocalError } = await supabase
-          .from('likes')
-          .select('from_user')
-          .eq('from_user', person.id)
-          .eq('to_user', user.id)
-          .maybeSingle();
-        if (reciprocalError) throw reciprocalError;
+        const { data, error: swipeError } = await supabase.rpc('swipe_decision', {
+          p_target_id: person.id,
+          p_action: 'like',
+          p_opener: openerMessage?.trim() ? openerMessage.trim().slice(0, 2000) : null,
+        });
+        if (swipeError) throw swipeError;
 
-        if (reciprocal) {
-          const [first, second] = [user.id, person.id].sort();
-          const { error: matchError } = await supabase
-            .from('matches')
-            .upsert({ user_one: first, user_two: second }, { onConflict: 'user_one,user_two', ignoreDuplicates: true });
-          if (matchError) throw matchError;
-          const { data: matchRow } = await supabase
-            .from('matches')
-            .select('id')
-            .eq('user_one', first)
-            .eq('user_two', second)
-            .maybeSingle();
-          if (matchRow?.id) {
-            if (openerMessage?.trim()) {
-              await supabase.from('messages').insert({
-                match_id: matchRow.id,
-                sender_id: user.id,
-                body: openerMessage.trim().slice(0, 2000),
-              });
-            }
-            setMatchedChat({ matchId: String(matchRow.id), name: person.display_name });
+        const res = data as { matched?: boolean; match_id?: string | null } | null;
+        if (res?.matched) {
+          if (res.match_id) {
+            setMatchedChat({ matchId: String(res.match_id), name: person.display_name });
           } else {
             setNotice(`It’s a match with ${person.display_name}! You both liked each other.`);
           }
-        } else {
-          setNotice(
-            priorityLabel
-              ? `${priorityLabel} sent to ${person.display_name}!`
-              : `Liked ${person.display_name}`
-          );
         }
-        setLikedIds(current => [...current, person.id]);
-        if (pinnedId === person.id) setPinnedId(null);
-        setDetailMember(curr => (curr?.id === person.id ? null : curr));
       } catch (e) {
+        // Roll back on persistence error
+        setLikedIds(current => current.filter(itemId => itemId !== person.id));
         setError(e instanceof Error ? e.message : 'Could not send your like. Please try again.');
       } finally {
-        setBusyId('');
+        pendingSwipeIds.current.delete(person.id);
       }
     },
-    [busyId, myProfile, pinnedId, router]
+    [myProfile, pinnedId, router]
   );
 
   const pass = useCallback(
     async (id: string) => {
-      if (busyId) return;
-      setBusyId(id);
+      if (pendingSwipeIds.current.has(id)) return;
+      pendingSwipeIds.current.add(id);
+
+      // Instant 0ms optimistic UI transition
       setError('');
       setDetailsOpen(false);
       setDragOffset(0);
+      setPassedIds(current => (current.includes(id) ? current : [...current, id]));
+      setSessionPassHistory(current => (current.includes(id) ? current : [...current, id]));
+      if (pinnedId === id) setPinnedId(null);
+      setDetailMember(curr => (curr?.id === id ? null : curr));
+
       try {
         const supabase = createClient();
-        const { data: { session } } = await supabase.auth.getSession();
-        const user = session?.user;
-        if (!user) {
-          router.replace('/auth');
-          return;
+        if (!memberIdRef.current) {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (!session?.user) {
+            router.replace('/auth');
+            return;
+          }
+          memberIdRef.current = session.user.id;
         }
-        const { error: passError } = await supabase
-          .from('user_passes')
-          .upsert(
-            { user_id: user.id, passed_user_id: id },
-            { onConflict: 'user_id,passed_user_id', ignoreDuplicates: true }
-          );
+        const { error: passError } = await supabase.rpc('swipe_decision', {
+          p_target_id: id,
+          p_action: 'pass',
+        });
         if (passError) throw passError;
-        setPassedIds(current => (current.includes(id) ? current : [...current, id]));
-        setSessionPassHistory(current => (current.includes(id) ? current : [...current, id]));
-        if (pinnedId === id) setPinnedId(null);
-        setDetailMember(curr => (curr?.id === id ? null : curr));
       } catch (e) {
+        setPassedIds(current => current.filter(itemId => itemId !== id));
+        setSessionPassHistory(current => current.filter(itemId => itemId !== id));
         setError(e instanceof Error ? e.message : 'Could not save this decision. Please try again.');
       } finally {
-        setBusyId('');
+        pendingSwipeIds.current.delete(id);
       }
     },
-    [busyId, pinnedId, router]
+    [pinnedId, router]
   );
 
   const rewindLastPass = useCallback(async () => {
-    if (!sessionPassHistory.length || busyId) return;
+    if (!sessionPassHistory.length) return;
     const lastId = sessionPassHistory[sessionPassHistory.length - 1];
-    setBusyId(lastId);
+    if (pendingSwipeIds.current.has(lastId)) return;
+    pendingSwipeIds.current.add(lastId);
+
+    // Instant 0ms optimistic rewind
     setError('');
     setDetailsOpen(false);
+    setPassedIds(current => current.filter(id => id !== lastId));
+    setSessionPassHistory(current => current.slice(0, -1));
+    setPinnedId(lastId);
+    setNotice('Rewound your last pass.');
+
     try {
       const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession();
-      const user = session?.user;
-      if (!user) {
-        router.replace('/auth');
-        return;
+      const userId = memberIdRef.current;
+      let resolvedUserId = userId;
+      if (!resolvedUserId) {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.user) {
+          router.replace('/auth');
+          return;
+        }
+        resolvedUserId = session.user.id;
+        memberIdRef.current = resolvedUserId;
       }
       const { error: delError } = await supabase
         .from('user_passes')
         .delete()
-        .eq('user_id', user.id)
+        .eq('user_id', resolvedUserId)
         .eq('passed_user_id', lastId);
       if (delError) throw delError;
-      setPassedIds(current => current.filter(id => id !== lastId));
-      setSessionPassHistory(current => current.slice(0, -1));
-      setPinnedId(lastId);
-      setNotice('Rewound your last pass.');
     } catch (e) {
+      setPassedIds(current => (current.includes(lastId) ? current : [...current, lastId]));
+      setSessionPassHistory(current => (current.includes(lastId) ? current : [...current, lastId]));
       setError(e instanceof Error ? e.message : 'Could not rewind right now.');
     } finally {
-      setBusyId('');
+      pendingSwipeIds.current.delete(lastId);
     }
-  }, [busyId, router, sessionPassHistory]);
+  }, [router, sessionPassHistory]);
 
   useEffect(() => {
     if (viewMode !== 'deck' || loading || !topCard || reportingPerson || blockingPerson || impressionPerson || prefsOpen || detailMember) {
@@ -906,8 +842,8 @@ function DiscoverContent() {
     <div className={`member-shell${isDarkStage ? ' is-dark' : ''}`}>
       <MemberNav variant={isDarkStage ? 'dark' : 'light'} />
       <main className={viewMode === 'deck' ? 'swipe-main' : 'page-main'}>
-        {exploreTag && viewMode === 'deck' ? (
-          <div className="explore-deck-bar">
+        {exploreTag && viewMode !== 'explore' ? (
+          <div className="explore-category-people-head">
             <button
               type="button"
               className="explore-deck-close"
@@ -917,17 +853,25 @@ function DiscoverContent() {
                 void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: '' });
               }}
             >
-              <span aria-hidden="true">×</span>
-              <span>{exploreTag.title}</span>
+              <span aria-hidden="true">←</span>
+              <span>
+                {exploreTag.title} · {visibleMembers.length} {visibleMembers.length === 1 ? 'person' : 'people'}
+              </span>
             </button>
             <div className="swipe-topbar-actions">
               <button
                 type="button"
+                className="btn-secondary"
+                style={{ minHeight: 34, padding: '5px 12px', fontSize: 12 }}
+                onClick={() => setViewMode(viewMode === 'grid' ? 'deck' : 'grid')}
+              >
+                {viewMode === 'grid' ? 'Swipe stack' : 'People grid'}
+              </button>
+              <button
+                type="button"
                 className="swipe-boost-btn"
-                aria-label="Refresh profiles"
-                onClick={() =>
-                  void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: exploreTag.dbId })
-                }
+                aria-label="Boost profile spotlight"
+                onClick={() => setBoostOpen(true)}
               >
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
@@ -1191,7 +1135,7 @@ function DiscoverContent() {
                   className="explore-tile"
                   onClick={() => {
                     setExploreTag(category);
-                    setViewMode('deck');
+                    setViewMode('grid');
                     void fetchFeedPage({
                       offset: 0,
                       append: false,
@@ -1669,9 +1613,8 @@ function DiscoverContent() {
                           type="button"
                           className="btn-primary"
                           onClick={() => void like(person)}
-                          disabled={busyId === person.id}
                         >
-                          {busyId === person.id ? 'Sending…' : 'Like ♥'}
+                          Like ♥
                         </button>
                       </div>
                     </div>
@@ -1815,6 +1758,7 @@ function DiscoverContent() {
         {prefsOpen && (
           <PreferencesSheet
             prefs={prefs}
+            currentCity={myProfile?.city ?? ''}
             distanceUnit={settings.distanceUnit}
             onChange={updatePrefs}
             onReset={() => {
@@ -1823,6 +1767,15 @@ function DiscoverContent() {
               setZodiacFilter('All Signs');
               switchFeedTag('foryou');
               setPrefsOpen(false);
+            }}
+            onUpgradeTier={tier => {
+              const nextSettings = { ...settings, membershipTier: tier };
+              setSettings(nextSettings);
+              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+              if (memberIdRef.current) {
+                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(() => undefined);
+              }
+              setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked!`);
             }}
             onClose={() => setPrefsOpen(false)}
           />
@@ -1921,25 +1874,44 @@ function DiscoverContent() {
         {boostOpen && (
           <BoostSheet
             boostActive={boostActive}
-            onActivate={() => {
+            onActivate={(mode = 'boost', durationMinutes = 30) => {
               const userId = memberIdRef.current;
               if (!userId) {
                 setError('Please sign in again to activate Boost.');
                 return;
               }
-              const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+              const expiresAt = new Date(Date.now() + durationMinutes * 60 * 1000).toISOString();
               const nextSettings = { ...settings, boostExpiresAt: expiresAt };
+              setSettings(nextSettings);
+              setBoostActive(true);
+              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+              const label = mode === 'super' ? 'Super Boost' : mode === 'primetime' ? 'Primetime Boost' : 'Boost';
+              setNotice(`Your ${label} is active for ${durationMinutes >= 60 ? `${durationMinutes / 60} hours` : `${durationMinutes} minutes`} and saved to your account.`);
               void saveMemberSettings(createClient(), userId, { settings: nextSettings })
-                .then(() => {
-                  setSettings(nextSettings);
-                  setBoostActive(true);
-                  writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-                  setNotice('Your profile Boost is active for 30 minutes and saved to your account.');
-                  void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: exploreTag?.dbId ?? '' });
-                })
-                .catch(error => setError(error instanceof Error ? error.message : 'Could not activate your Boost.'));
+                .then(() => fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: exploreTag?.dbId ?? '' }))
+                .catch(err => setError(err instanceof Error ? err.message : 'Could not activate your Boost.'));
+            }}
+            onOpenGold={() => {
+              setBoostOpen(false);
+              setTierOpen(true);
             }}
             onClose={() => setBoostOpen(false)}
+          />
+        )}
+
+        {tierOpen && (
+          <TierPerksSheet
+            initialTier="gold"
+            onConfirm={tier => {
+              const nextSettings = { ...settings, membershipTier: tier };
+              setSettings(nextSettings);
+              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+              if (memberIdRef.current) {
+                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(() => undefined);
+              }
+              setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked!`);
+            }}
+            onClose={() => setTierOpen(false)}
           />
         )}
 

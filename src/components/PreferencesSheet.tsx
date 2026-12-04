@@ -5,13 +5,16 @@ import Image from 'next/image';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
-import type { VeloPrefsState } from '@/lib/velo-local';
+import { LocationPassportSheet, TierPerksSheet, type VeloTierId } from '@/components/SwipeExtrasModals';
+import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, readLocalState, writeLocalState, type VeloPrefsState } from '@/lib/velo-local';
 
 type Props = {
   prefs: VeloPrefsState;
+  currentCity?: string;
   distanceUnit?: 'km' | 'mi';
   onChange: (next: VeloPrefsState) => void;
   onReset: () => void;
+  onUpgradeTier?: (tier: VeloTierId) => void;
   onClose: () => void;
 };
 
@@ -71,14 +74,18 @@ const LIFESTYLE_PICKERS: Array<{
 
 export default function PreferencesSheet({
   prefs,
+  currentCity = '',
   distanceUnit = 'mi',
   onChange,
   onReset,
+  onUpgradeTier,
   onClose,
 }: Props) {
   const [activeChip, setActiveChip] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<'good' | 'bad' | null>(null);
   const [feedbackDismissed, setFeedbackDismissed] = useState(false);
+  const [showTierSheet, setShowTierSheet] = useState(false);
+  const [showLocationSheet, setShowLocationSheet] = useState(false);
 
   const activeBasicsPicker = BASICS_PICKERS.find(item => item.label === activeChip);
   const activeLifestylePicker = LIFESTYLE_PICKERS.find(item => item.label === activeChip);
@@ -111,7 +118,7 @@ export default function PreferencesSheet({
       </div>
 
       <div className="prefs-sheet-body">
-        {/* Video 1 0:26 Sentence Card */}
+        {/* Video 1 Sentence Card */}
         <div className="prefs-sentence-card">
           Looking for{' '}
           <select
@@ -126,14 +133,14 @@ export default function PreferencesSheet({
             <option value="Non-binary">Non-binary</option>
           </select>{' '}
           in{' '}
-          <input
+          <button
+            type="button"
             className="prefs-inline-pill"
-            style={{ width: 120, fontWeight: 700 }}
-            value={prefs.cityFilter}
-            onChange={e => onChange({ ...prefs, cityFilter: e.target.value })}
-            placeholder="All Cities"
-            aria-label="Filter by city"
-          />{' '}
+            style={{ fontWeight: 700, cursor: 'pointer' }}
+            onClick={() => setShowLocationSheet(true)}
+          >
+            {prefs.cityFilter || currentCity || 'All Cities'} ▾
+          </button>{' '}
           ages{' '}
           <span className="prefs-inline-pill tabular-nums">
             {prefs.ageMin} - {prefs.ageMax}
@@ -163,6 +170,18 @@ export default function PreferencesSheet({
               onChange={e => onChange({ ...prefs, maxDistance: Number(e.target.value) })}
               aria-label="Maximum distance"
             />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
+              <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                Show people further away if I run out of profiles to see
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!prefs.distanceOnlyInRange}
+                className={`velo-switch${!prefs.distanceOnlyInRange ? ' on' : ''}`}
+                onClick={() => onChange({ ...prefs, distanceOnlyInRange: !prefs.distanceOnlyInRange })}
+              />
+            </div>
           </div>
 
           <div>
@@ -192,6 +211,18 @@ export default function PreferencesSheet({
                 aria-label="Maximum age"
               />
             </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
+              <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                Show people slightly out of my preferred range
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!prefs.ageOnlyInRange}
+                className={`velo-switch${!prefs.ageOnlyInRange ? ' on' : ''}`}
+                onClick={() => onChange({ ...prefs, ageOnlyInRange: !prefs.ageOnlyInRange })}
+              />
+            </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -213,24 +244,34 @@ export default function PreferencesSheet({
           </div>
         </div>
 
-        {/* VELO Free All-Access Banner (Video 1 0:27 analog without paywall) */}
+        {/* VELO Gold Banner */}
         <div className="pref-plus-banner">
           <div>
-            <span className="velo-free-banner-tag" style={{ color: '#e11d48' }}>
-              VELO ALL-ACCESS · FREE
+            <span className="velo-free-banner-tag" style={{ color: '#b45309' }}>
+              VELO GOLD
             </span>
             <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--ink-secondary)' }}>
-              Every basic &amp; lifestyle filter unlocked free for all members.
+              Get better matches with premium preferences &amp; Passport Mode.
             </p>
           </div>
-          <div className="pref-avatar-stack" aria-hidden="true">
-            <Image src={amaraPortrait} alt="" width={34} height={34} />
-            <Image src={zuriPortrait} alt="" width={34} height={34} />
-            <Image src={ethanPortrait} alt="" width={34} height={34} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="pref-avatar-stack" aria-hidden="true">
+              <Image src={amaraPortrait} alt="" width={32} height={32} />
+              <Image src={zuriPortrait} alt="" width={32} height={32} />
+              <Image src={ethanPortrait} alt="" width={32} height={32} />
+            </div>
+            <button
+              type="button"
+              className="velo-free-badge"
+              style={{ border: '1px solid #f59e0b', cursor: 'pointer' }}
+              onClick={() => setShowTierSheet(true)}
+            >
+              Upgrade
+            </button>
           </div>
         </div>
 
-        {/* Basics White Card (Video 1 0:28-0:30) */}
+        {/* Basics White Card */}
         <section className="pref-card" aria-label="Basics preferences">
           <div className="pref-card-head">
             <span aria-hidden="true">🪪</span>
@@ -328,7 +369,7 @@ export default function PreferencesSheet({
           )}
         </section>
 
-        {/* Lifestyle White Card (Video 1 0:30-0:32) */}
+        {/* Lifestyle White Card */}
         <section className="pref-card" aria-label="Lifestyle preferences">
           <div className="pref-card-head">
             <span aria-hidden="true">✨</span>
@@ -374,35 +415,60 @@ export default function PreferencesSheet({
           )}
         </section>
 
-        {/* Connect White Card (Video 1 0:32) */}
-        <section className="pref-card" aria-label="Connected apps preferences">
+        {/* Connect Duolingo & Spotify Cards (Video 1 0:06-0:15) */}
+        <section className="pref-card" aria-label="Connected apps preferences" style={{ display: 'grid', gap: 10 }}>
           <div className="pref-card-head">
             <span aria-hidden="true">🔗</span>
-            <h3>Connect</h3>
+            <h3>Connect Apps</h3>
           </div>
-          <div className="pref-chips-wrap">
-            <button
-              type="button"
-              className={`pref-chip${prefs.connectDuolingo ? ' selected' : ''}`}
-              onClick={() => onChange({ ...prefs, connectDuolingo: !prefs.connectDuolingo })}
-            >
-              🦉 Duolingo {prefs.connectDuolingo ? '✓' : ''}
-            </button>
-            <button
-              type="button"
-              className={`pref-chip${prefs.connectSpotify ? ' selected' : ''}`}
-              onClick={() => onChange({ ...prefs, connectSpotify: !prefs.connectSpotify })}
-            >
-              🎧 Spotify {prefs.connectSpotify ? '✓' : ''}
-            </button>
-          </div>
+          <button
+            type="button"
+            className="connect-app-card"
+            onClick={() => onChange({ ...prefs, connectDuolingo: !prefs.connectDuolingo })}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span className="connect-app-badge" style={{ background: '#ecfccb' }} aria-hidden="true">
+                🦉
+              </span>
+              <div>
+                <strong style={{ display: 'block', fontSize: 14 }}>Connect Duolingo</strong>
+                <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                  Show your streak, XP, and courses in Swipe
+                </span>
+              </div>
+            </div>
+            <span style={{ fontSize: 13, fontWeight: 700, color: prefs.connectDuolingo ? '#16a34a' : '#e11d48' }}>
+              {prefs.connectDuolingo ? 'Connected ✓' : 'Connect ›'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="connect-app-card"
+            onClick={() => onChange({ ...prefs, connectSpotify: !prefs.connectSpotify })}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span className="connect-app-badge" style={{ background: '#dcfce7' }} aria-hidden="true">
+                🎧
+              </span>
+              <div>
+                <strong style={{ display: 'block', fontSize: 14 }}>Connect Spotify</strong>
+                <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                  Highlight your top artists &amp; anthem
+                </span>
+              </div>
+            </div>
+            <span style={{ fontSize: 13, fontWeight: 700, color: prefs.connectSpotify ? '#16a34a' : '#e11d48' }}>
+              {prefs.connectSpotify ? 'Connected ✓' : 'Connect ›'}
+            </span>
+          </button>
         </section>
 
         <button type="button" className="btn-secondary" style={{ width: '100%' }} onClick={onReset}>
           Reset All Preferences
         </button>
 
-        {/* Bottom Recommendation Feedback Banner (Video 1 0:26-0:33) */}
+        {/* Bottom Recommendation Feedback Banner */}
         {!feedbackDismissed && (
           <div className="pref-sticky-feedback" role="region" aria-label="Recommendation feedback">
             <div className="pref-sticky-feedback-head">
@@ -444,6 +510,30 @@ export default function PreferencesSheet({
           </div>
         )}
       </div>
+
+      {showTierSheet && (
+        <TierPerksSheet
+          initialTier="gold"
+          onConfirm={tier => {
+            if (onUpgradeTier) {
+              onUpgradeTier(tier);
+            } else {
+              const current = readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+              writeLocalState(SETTINGS_STORAGE_KEY, { ...current, membershipTier: tier });
+            }
+          }}
+          onClose={() => setShowTierSheet(false)}
+        />
+      )}
+
+      {showLocationSheet && (
+        <LocationPassportSheet
+          currentCity={currentCity}
+          selectedCityFilter={prefs.cityFilter}
+          onSelectCity={cityName => onChange({ ...prefs, cityFilter: cityName })}
+          onClose={() => setShowLocationSheet(false)}
+        />
+      )}
     </div>
   );
 }

@@ -11,6 +11,15 @@ import MemberProfileModal, { type MemberProfileModalData } from '@/components/Me
 type Message = { id: string; match_id: string; sender_id: string; body: string; created_at: string };
 type Person = MemberProfileModalData & { city: string };
 
+const QUICK_GIFS = [
+  { label: '☕ Coffee walk?', sub: 'Casual first meet', text: '☕ Coffee walk this week? I know a great sunny spot.' },
+  { label: '✨ Instant vibe', sub: 'Warm hello', text: '✨ Hey! Instant good energy from your profile.' },
+  { label: '🥂 Weekend drinks?', sub: 'Date night', text: '🥂 Down for rooftop drinks or dinner this weekend?' },
+  { label: '🎵 Top track', sub: 'Music opener', text: '🎵 Send me the track you currently have on repeat!' },
+  { label: '😂 Made me laugh', sub: 'Reaction', text: '😂 Okay your prompt legitimately made me laugh.' },
+  { label: '🔥 10/10 energy', sub: 'Compliment', text: '🔥 10/10 energy—so glad we matched!' },
+];
+
 export default function ConversationPage() {
   const { matchId } = useParams<{ matchId: string }>();
   const router = useRouter();
@@ -20,9 +29,10 @@ export default function ConversationPage() {
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
+  const [gifTrayOpen, setGifTrayOpen] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const accessTokenRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
@@ -39,6 +49,7 @@ export default function ConversationPage() {
         return;
       }
       setUserId(user.id);
+      accessTokenRef.current = session.access_token ?? null;
 
       const { data: bundle, error: bundleError } = await supabase.rpc('get_conversation_bundle', {
         p_match_id: matchId,
@@ -116,12 +127,24 @@ export default function ConversationPage() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  async function sendMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const body = draft.trim();
-    if (!body || !userId || sending) return;
-    setSending(true);
+  async function deliverMessage(rawText: string, clearComposer = false) {
+    const body = rawText.trim();
+    if (!body || !userId) return;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimistic: Message = {
+      id: tempId,
+      match_id: matchId,
+      sender_id: userId,
+      body,
+      created_at: new Date().toISOString(),
+    };
+
+    // Instant 0ms optimistic render
     setError('');
+    setGifTrayOpen(false);
+    if (clearComposer) setDraft('');
+    setMessages(current => [...current, optimistic]);
+
     try {
       const { data, error: sendError } = await createClient()
         .from('messages')
@@ -130,19 +153,16 @@ export default function ConversationPage() {
         .single();
       if (sendError) throw sendError;
       const sent = data as Message;
-      setMessages(current =>
-        current.some(message => message.id === sent.id) ? current : [...current, sent]
-      );
-      setDraft('');
-      const {
-        data: { session },
-      } = await createClient().auth.getSession();
-      if (session?.access_token) {
+      setMessages(current => {
+        const withoutTemp = current.filter(m => m.id !== tempId);
+        return withoutTemp.some(m => m.id === sent.id) ? withoutTemp : [...withoutTemp, sent];
+      });
+      if (accessTokenRef.current) {
         void fetch('/api/push/send', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${session.access_token}`,
+            Authorization: `Bearer ${accessTokenRef.current}`,
           },
           body: JSON.stringify({
             match_id: matchId,
@@ -152,10 +172,15 @@ export default function ConversationPage() {
         }).catch(() => undefined);
       }
     } catch (e) {
+      setMessages(current => current.filter(m => m.id !== tempId));
+      if (clearComposer) setDraft(body);
       setError(e instanceof Error ? e.message : 'Your message could not be sent.');
-    } finally {
-      setSending(false);
     }
+  }
+
+  function sendMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void deliverMessage(draft, true);
   }
 
   const starters = person
@@ -227,6 +252,9 @@ export default function ConversationPage() {
             </div>
 
             <div className="chat-messages" aria-live="polite">
+              <div className="chat-matched-banner">
+                You matched with {person.display_name.split(' ')[0]} · Private conversation
+              </div>
               {messages.length ? (
                 messages.map(message => (
                   <div
@@ -247,7 +275,7 @@ export default function ConversationPage() {
               ) : (
                 <div className="chat-empty">
                   <h2>Say hello to {person.display_name.split(' ')[0]}.</h2>
-                  <p>Pick a quick icebreaker below or write your own opener.</p>
+                  <p>Pick a quick icebreaker below or tap GIF to send an instant opener.</p>
                   <div className="icebreaker-list">
                     {starters.map(starter => (
                       <button
@@ -274,7 +302,32 @@ export default function ConversationPage() {
               </p>
             )}
 
+            {gifTrayOpen && (
+              <div className="chat-gif-tray" aria-label="Quick Openers and GIF Reactions">
+                {QUICK_GIFS.map(item => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="chat-gif-tile"
+                    onClick={() => void deliverMessage(item.text)}
+                  >
+                    <strong>{item.label}</strong>
+                    <span>{item.sub}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             <form className="chat-composer" onSubmit={sendMessage}>
+              <button
+                type="button"
+                className={`chat-gif-btn${gifTrayOpen ? ' active' : ''}`}
+                aria-expanded={gifTrayOpen}
+                aria-label="Open GIF & Quick Openers"
+                onClick={() => setGifTrayOpen(open => !open)}
+              >
+                GIF
+              </button>
               <textarea
                 ref={composerRef}
                 value={draft}
@@ -293,9 +346,9 @@ export default function ConversationPage() {
               <button
                 className="btn-primary"
                 type="submit"
-                disabled={!draft.trim() || sending}
+                disabled={!draft.trim()}
               >
-                {sending ? 'Sending…' : 'Send ↗'}
+                Send ↗
               </button>
             </form>
             <p className="chat-note">

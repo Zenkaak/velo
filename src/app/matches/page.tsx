@@ -8,9 +8,18 @@ import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
-import { FriendsSheet } from '@/components/SwipeExtrasModals';
-import { FRIENDS_STORAGE_KEY, readLocalArray, writeLocalState, type VeloFriend } from '@/lib/velo-local';
-import { saveMemberSettings } from '@/lib/member-settings';
+import { FriendsSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
+import {
+  DEFAULT_SETTINGS,
+  FRIENDS_STORAGE_KEY,
+  SETTINGS_STORAGE_KEY,
+  readLocalArray,
+  readLocalState,
+  writeLocalState,
+  type VeloFriend,
+  type VeloSettingsState,
+} from '@/lib/velo-local';
+import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 
 type MatchRow = { id: string; user_one: string; user_two: string; created_at: string };
 type Person = MemberProfileModalData & {
@@ -38,6 +47,12 @@ export default function MatchesPage() {
   const [detailMatch, setDetailMatch] = useState<MatchCard | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
+  const [teamVeloOpen, setTeamVeloOpen] = useState(false);
+  const [teamVeloDismissed, setTeamVeloDismissed] = useState(false);
+  const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
+  const [upgradeTierOpen, setUpgradeTierOpen] = useState(false);
+
+  const likesUnlocked = settings.membershipTier === 'gold' || settings.membershipTier === 'platinum';
 
   const load = useCallback(
     async (showLoading = true) => {
@@ -53,10 +68,18 @@ export default function MatchesPage() {
         }
         memberIdRef.current = user.id;
 
-        const { data, error: inboxError } = await supabase.rpc('get_matches_inbox');
-        if (inboxError) throw inboxError;
+        const [inboxRes, memberSettings] = await Promise.all([
+          supabase.rpc('get_matches_inbox'),
+          loadMemberSettings(supabase, user.id).catch(() => null),
+        ]);
+        if (inboxRes.error) throw inboxRes.error;
 
-        const payload = (data ?? {}) as {
+        const loadedSettings = memberSettings?.settings
+          ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
+          : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+        setSettings(loadedSettings);
+
+        const payload = (inboxRes.data ?? {}) as {
           friends?: VeloFriend[];
           pending_likes_count?: number;
           matches?: MatchCard[];
@@ -266,22 +289,58 @@ export default function MatchesPage() {
               <section aria-label="New matches">
                 <p className="matches-section-label">New Matches</p>
                 <div className="new-matches-strip">
-                  <Link href="/notifications" className="new-match-tile">
-                    <div
-                      className="new-match-avatar"
-                      style={{
-                        background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
-                        color: '#7c2d12',
-                      }}
+                  {likesUnlocked ? (
+                    <Link href="/notifications" className="new-match-tile">
+                      <div
+                        className="new-match-avatar"
+                        style={{
+                          background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
+                          color: '#7c2d12',
+                        }}
+                      >
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="#d97706" aria-hidden="true">
+                          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                        </svg>
+                      </div>
+                      <strong className="tabular-nums">
+                        {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
+                      </strong>
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className="new-match-tile"
+                      style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
+                      onClick={() => setUpgradeTierOpen(true)}
                     >
-                      <svg width="28" height="28" viewBox="0 0 24 24" fill="#d97706" aria-hidden="true">
-                        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                      </svg>
-                    </div>
-                    <strong className="tabular-nums">
-                      {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
-                    </strong>
-                  </Link>
+                      <div
+                        className="new-match-avatar is-blurred"
+                        style={{
+                          position: 'relative',
+                          background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
+                          color: '#7c2d12',
+                        }}
+                      >
+                        <img src="/portraits/lady-1.jpg" alt="" />
+                        <span
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            display: 'grid',
+                            placeItems: 'center',
+                            background: 'rgba(245, 158, 11, 0.25)',
+                          }}
+                        >
+                          <svg width="28" height="28" viewBox="0 0 24 24" fill="#f59e0b" aria-hidden="true">
+                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                          </svg>
+                        </span>
+                      </div>
+                      <strong className="tabular-nums">
+                        {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
+                      </strong>
+                    </button>
+                  )}
                 </div>
               </section>
             )}
@@ -341,12 +400,65 @@ export default function MatchesPage() {
               />
             </div>
 
-            {newMatches.length > 0 && (
+            {(newMatches.length > 0 || pendingLikesCount > 0) && (
               <section aria-label="New matches">
                 <p className="matches-section-label tabular-nums">
-                  New Matches · {newMatches.length}
+                  New Matches{newMatches.length > 0 ? ` · ${newMatches.length}` : ''}
                 </p>
                 <div className="new-matches-strip">
+                  {pendingLikesCount > 0 &&
+                    (likesUnlocked ? (
+                      <Link href="/notifications" className="new-match-tile">
+                        <div
+                          className="new-match-avatar"
+                          style={{
+                            background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
+                            color: '#7c2d12',
+                          }}
+                        >
+                          <svg width="28" height="28" viewBox="0 0 24 24" fill="#d97706" aria-hidden="true">
+                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                          </svg>
+                        </div>
+                        <strong className="tabular-nums">
+                          {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
+                        </strong>
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        className="new-match-tile"
+                        style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
+                        onClick={() => setUpgradeTierOpen(true)}
+                      >
+                        <div
+                          className="new-match-avatar is-blurred"
+                          style={{
+                            position: 'relative',
+                            background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
+                            color: '#7c2d12',
+                          }}
+                        >
+                          <img src="/portraits/lady-1.jpg" alt="" />
+                          <span
+                            style={{
+                              position: 'absolute',
+                              inset: 0,
+                              display: 'grid',
+                              placeItems: 'center',
+                              background: 'rgba(245, 158, 11, 0.25)',
+                            }}
+                          >
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="#f59e0b" aria-hidden="true">
+                              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                            </svg>
+                          </span>
+                        </div>
+                        <strong className="tabular-nums">
+                          {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
+                        </strong>
+                      </button>
+                    ))}
                   {newMatches.map(match => (
                     <div key={match.id} className="new-match-tile">
                       <Link href={`/messages/${match.id}`} className="new-match-avatar">
@@ -383,6 +495,91 @@ export default function MatchesPage() {
               <p className="matches-section-label tabular-nums">
                 Messages · {conversations.length}
               </p>
+              {!likesUnlocked && pendingLikesCount > 0 && !normalizedQuery && (
+                <button
+                  type="button"
+                  className="team-velo-row"
+                  style={{ width: '100%', textAlign: 'left', cursor: 'pointer', borderColor: '#fde68a' }}
+                  onClick={() => setUpgradeTierOpen(true)}
+                >
+                  <span className="inbox-avatar" style={{ border: '2px solid #f59e0b', padding: 2, background: '#fef3c7' }}>
+                    <span
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        borderRadius: '50%',
+                        background: 'linear-gradient(145deg, #fde68a, #f59e0b)',
+                        filter: 'blur(3px)',
+                        display: 'block',
+                      }}
+                    />
+                  </span>
+                  <div className="inbox-copy">
+                    <div className="inbox-title-row">
+                      <span
+                        style={{ width: 92, height: 14, borderRadius: 999, background: '#e5e7eb', display: 'inline-block' }}
+                        aria-hidden="true"
+                      />
+                      <span className="likes-you-badge">Likes you</span>
+                    </div>
+                    <span className="inbox-snippet" style={{ display: 'block' }}>
+                      {pendingLikesCount} {pendingLikesCount === 1 ? 'person' : 'people'} recently active, match now!
+                    </span>
+                  </div>
+                </button>
+              )}
+              {!teamVeloDismissed && !normalizedQuery && (
+                <div className="team-velo-row">
+                  <button
+                    type="button"
+                    onClick={() => setTeamVeloOpen(true)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                      flex: 1,
+                      minWidth: 0,
+                      border: 0,
+                      background: 'transparent',
+                      padding: 0,
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span
+                      className="inbox-avatar"
+                      style={{
+                        background: 'linear-gradient(135deg, #ff4458 0%, #d61f5a 100%)',
+                        color: '#ffffff',
+                        fontWeight: 800,
+                        fontSize: 18,
+                      }}
+                    >
+                      V
+                    </span>
+                    <div className="inbox-copy">
+                      <div className="inbox-title-row">
+                        <h2 style={{ fontSize: 15, margin: 0 }}>Team VELO</h2>
+                        <span className="velo-free-badge" style={{ fontSize: 10, padding: '2px 7px' }}>
+                          Tips
+                        </span>
+                      </div>
+                      <span className="inbox-snippet" style={{ display: 'block' }}>
+                        Welcome to VELO! Tap for 3 ways to turn matches into dates.
+                      </span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-text-action"
+                    style={{ fontSize: 12, color: 'var(--ink-muted)' }}
+                    onClick={() => setTeamVeloDismissed(true)}
+                    aria-label="Dismiss Team VELO card"
+                  >
+                    Hide
+                  </button>
+                </div>
+              )}
               {conversations.length > 0 ? (
                 <div className="inbox-list">
                   {conversations.map(match => (
@@ -658,6 +855,72 @@ export default function MatchesPage() {
               if (memberIdRef.current) void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next }).catch(error => setError(error instanceof Error ? error.message : 'Could not save Double Date friends.'));
             }}
             onClose={() => setFriendsOpen(false)}
+          />
+        )}
+        {teamVeloOpen && (
+          <div
+            className="report-backdrop"
+            role="presentation"
+            onMouseDown={event => {
+              if (event.target === event.currentTarget) setTeamVeloOpen(false);
+            }}
+          >
+            <section className="report-dialog" role="dialog" aria-modal="true" aria-label="Team VELO Tips">
+              <button
+                className="report-close"
+                type="button"
+                onClick={() => setTeamVeloOpen(false)}
+                aria-label="Close Team VELO tips"
+              >
+                ×
+              </button>
+              <span className="eyebrow-line">Team VELO</span>
+              <h2>Make your next match count</h2>
+              <p className="report-lead">
+                Great conversations start with genuine curiosity and clear intentions.
+              </p>
+              <div className="settings-menu-card" style={{ marginBottom: 16 }}>
+                <div className="settings-menu-row">
+                  <div>
+                    <strong>1. Lead with something specific</strong>
+                    <span>Mention a photo prompt, favorite artist, or coffee spot from their card.</span>
+                  </div>
+                </div>
+                <div className="settings-menu-row">
+                  <div>
+                    <strong>2. Use First Impressions wisely</strong>
+                    <span>Adding a short note gets up to 5x more replies than a plain swipe.</span>
+                  </div>
+                </div>
+                <div className="settings-menu-row">
+                  <div>
+                    <strong>3. Add 4–6 clear photos</strong>
+                    <span>Profiles with 6 photos see up to 2x more Likes on VELO.</span>
+                  </div>
+                </div>
+              </div>
+              <div className="report-dialog-foot">
+                <span />
+                <button type="button" className="btn-dark-pill" onClick={() => setTeamVeloOpen(false)}>
+                  Got it
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+        {upgradeTierOpen && (
+          <TierPerksSheet
+            initialTier="gold"
+            onConfirm={tier => {
+              const nextSettings = { ...settings, membershipTier: tier };
+              setSettings(nextSettings);
+              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+              if (memberIdRef.current) {
+                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(() => undefined);
+              }
+              setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked! Your Likes are now visible.`);
+            }}
+            onClose={() => setUpgradeTierOpen(false)}
           />
         )}
       </main>

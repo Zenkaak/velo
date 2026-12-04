@@ -16,6 +16,20 @@ export type HangoutEventCard = {
   details: string;
 };
 
+export type VeloTierId = 'platinum' | 'gold' | 'plus';
+export type BoostKind = 'boost' | 'primetime' | 'super';
+
+export const PASSPORT_CITIES = [
+  'Nairobi',
+  'Mombasa',
+  'Kisumu',
+  'Nakuru',
+  'Cape Town',
+  'London',
+  'Lagos',
+  'New York',
+];
+
 export function GroupHangoutsSheet({
   activeTopic,
   events = [],
@@ -57,15 +71,23 @@ export function GroupHangoutsSheet({
   return (
     <div className="hangouts-sheet" role="dialog" aria-modal="true" aria-label="Group Hangouts">
       <div className="hangouts-topbar">
-        <button type="button" className="hangouts-close-btn" onClick={onClose} aria-label="Close Group Hangouts">×</button>
+        <button type="button" className="hangouts-close-btn" onClick={onClose} aria-label="Close Group Hangouts">
+          ×
+        </button>
         <span style={{ fontSize: 13, fontWeight: 700, color: 'rgba(255,255,255,0.78)' }}>Group Hangouts</span>
         <span style={{ width: 36 }} aria-hidden="true" />
       </div>
       <div className="hangouts-body">
         <div className="hangouts-collage" aria-hidden="true">
-          <div className="hangouts-collage-card left"><Image src={ethanPortrait} alt="" fill sizes="120px" /></div>
-          <div className="hangouts-collage-card center"><Image src={amaraPortrait} alt="" fill sizes="120px" /></div>
-          <div className="hangouts-collage-card right"><Image src={zuriPortrait} alt="" fill sizes="120px" /></div>
+          <div className="hangouts-collage-card left">
+            <Image src={ethanPortrait} alt="" fill sizes="120px" />
+          </div>
+          <div className="hangouts-collage-card center">
+            <Image src={amaraPortrait} alt="" fill sizes="120px" />
+          </div>
+          <div className="hangouts-collage-card right">
+            <Image src={zuriPortrait} alt="" fill sizes="120px" />
+          </div>
           <span className="hangouts-mini-badge nope">✕</span>
           <span className="hangouts-mini-badge heart">♥</span>
         </div>
@@ -74,48 +96,102 @@ export function GroupHangoutsSheet({
         <p>Publish a real plan, invite people nearby, and join other groups heading out. Romance is optional.</p>
         <div className="hangouts-groups-row">
           {topics.map(topic => (
-            <button key={topic.id} type="button" className={`hangouts-topic-card${activeTopic === topic.id ? ' active' : ''}`} onClick={() => onSelectTopic(topic.id)}>
-              <strong>{topic.id}</strong><span>{topic.sub}</span>
+            <button
+              key={topic.id}
+              type="button"
+              className={`hangouts-topic-card${activeTopic === topic.id ? ' active' : ''}`}
+              onClick={() => onSelectTopic(topic.id)}
+            >
+              <strong>{topic.id}</strong>
+              <span>{topic.sub}</span>
             </button>
           ))}
         </div>
-        <form className="pref-card" style={{ display: 'grid', gap: 10, marginTop: 16 }} onSubmit={async event => {
-          event.preventDefault();
-          if (!title.trim() || !city.trim() || !startsAt) return;
-          setSaving(true); setFormError('');
-          try {
-            await onCreateEvent({ title: title.trim(), topic: activeTopic, city: city.trim(), starts_at: new Date(startsAt).toISOString(), details: details.trim() });
-            setTitle(''); setDetails('');
-          } catch (error) {
-            setFormError(error instanceof Error ? error.message : 'Could not publish your hangout.');
-          } finally { setSaving(false); }
-        }}>
+        <form
+          className="pref-card"
+          style={{ display: 'grid', gap: 10, marginTop: 16 }}
+          onSubmit={async event => {
+            event.preventDefault();
+            if (!title.trim() || !city.trim() || !startsAt) return;
+            setSaving(true);
+            setFormError('');
+            try {
+              await onCreateEvent({
+                title: title.trim(),
+                topic: activeTopic,
+                city: city.trim(),
+                starts_at: new Date(startsAt).toISOString(),
+                details: details.trim(),
+              });
+              setTitle('');
+              setDetails('');
+            } catch (error) {
+              setFormError(error instanceof Error ? error.message : 'Could not publish your hangout.');
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
           <strong>Host a hangout</strong>
-          <input value={title} onChange={event => setTitle(event.target.value)} placeholder="What are you planning? (e.g. Friday rooftop meetup)" maxLength={80} required />
-          <input value={city} onChange={event => setCity(event.target.value)} placeholder="City or neighbourhood" maxLength={100} required />
+          <input
+            value={title}
+            onChange={event => setTitle(event.target.value)}
+            placeholder="What are you planning? (e.g. Friday rooftop meetup)"
+            maxLength={80}
+            required
+          />
+          <input
+            value={city}
+            onChange={event => setCity(event.target.value)}
+            placeholder="City or neighbourhood"
+            maxLength={100}
+            required
+          />
           <input type="datetime-local" value={startsAt} onChange={event => setStartsAt(event.target.value)} required />
-          <textarea value={details} onChange={event => setDetails(event.target.value)} placeholder="Add a few details (optional)" maxLength={1000} rows={3} />
-          {formError && <p className="banner-error" role="alert">{formError}</p>}
-          <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Publishing…' : 'Publish hangout +'}</button>
+          <textarea
+            value={details}
+            onChange={event => setDetails(event.target.value)}
+            placeholder="Add a few details (optional)"
+            maxLength={1000}
+            rows={3}
+          />
+          {formError && (
+            <p className="banner-error" role="alert">
+              {formError}
+            </p>
+          )}
+          <button type="submit" className="btn-primary" disabled={saving}>
+            {saving ? 'Publishing…' : 'Publish hangout +'}
+          </button>
         </form>
         <div style={{ display: 'grid', gap: 10, marginTop: 20 }}>
           <h3 style={{ margin: 0, color: '#fff' }}>Upcoming hangouts</h3>
-          {loadingEvents ? <p>Loading local plans…</p> : events.length === 0 ? (
+          {loadingEvents ? (
+            <p>Loading local plans…</p>
+          ) : events.length === 0 ? (
             <p>No upcoming hangouts yet. Be the first to host one.</p>
-          ) : events.map(item => {
-            const joined = joinedEventIds.includes(item.id);
-            return (
-              <article key={item.id} className="hangouts-topic-card" style={{ display: 'grid', gap: 6 }}>
-                <strong>{item.title}</strong>
-                <span>{item.topic} · {item.city}</span>
-                <span>{new Date(item.starts_at).toLocaleString()}</span>
-                {item.details && <span>{item.details}</span>}
-                <button type="button" className="hangouts-cta-white" disabled={joined} onClick={() => void onJoinEvent(item.id)}>{joined ? 'Joined ✓' : 'Join hangout'}</button>
-              </article>
-            );
-          })}
+          ) : (
+            events.map(item => {
+              const joined = joinedEventIds.includes(item.id);
+              return (
+                <article key={item.id} className="hangouts-topic-card" style={{ display: 'grid', gap: 6 }}>
+                  <strong>{item.title}</strong>
+                  <span>
+                    {item.topic} · {item.city}
+                  </span>
+                  <span>{new Date(item.starts_at).toLocaleString()}</span>
+                  {item.details && <span>{item.details}</span>}
+                  <button type="button" className="hangouts-cta-white" disabled={joined} onClick={() => void onJoinEvent(item.id)}>
+                    {joined ? 'Joined ✓' : 'Join hangout'}
+                  </button>
+                </article>
+              );
+            })
+          )}
         </div>
-        <button type="button" className="hangouts-cta-white" style={{ marginTop: 16 }} onClick={onTryMode}>Return to swipe</button>
+        <button type="button" className="hangouts-cta-white" style={{ marginTop: 16 }} onClick={onTryMode}>
+          Return to swipe
+        </button>
       </div>
     </div>
   );
@@ -385,12 +461,50 @@ export function PhotoPromptSheet({
 export function BoostSheet({
   boostActive,
   onActivate,
+  onOpenGold,
   onClose,
 }: {
   boostActive: boolean;
-  onActivate: () => void;
+  onActivate: (mode?: BoostKind, durationMinutes?: number) => void;
+  onOpenGold?: () => void;
   onClose: () => void;
 }) {
+  const [mode, setMode] = useState<BoostKind>('boost');
+  const [boostPack, setBoostPack] = useState<10 | 5 | 1>(5);
+  const [primePack, setPrimePack] = useState<5 | 3 | 1>(3);
+  const [superPack, setSuperPack] = useState<12 | 6 | 3>(12);
+
+  const boostPacks = [
+    { count: 10 as const, tag: 'Best Value', save: 'Save 13%', title: '10 Boosts', unit: 'KES520.00/ea', total: 'KES5,200.00' },
+    { count: 5 as const, tag: 'Popular', save: 'Save 13%', title: '5 Boosts', unit: 'KES520.00/ea', total: 'KES2,600.00' },
+    { count: 1 as const, tag: '', save: '', title: '1 Boost', unit: 'KES600.00', total: 'KES600.00' },
+  ];
+
+  const primePacks = [
+    { count: 5 as const, tag: '', save: 'Save 24%', title: '5 Primetime Boosts', unit: 'KES1,680.00/ea', total: 'KES8,400.00' },
+    { count: 3 as const, tag: '', save: 'Save 11%', title: '3 Primetime Boosts', unit: 'KES1,966.60/ea', total: 'KES5,900.00' },
+    { count: 1 as const, tag: '', save: '', title: '1 Primetime Boost', unit: 'KES2,200.00', total: 'KES2,200.00' },
+  ];
+
+  const superPacks = [
+    { hours: 12 as const, tag: 'Best Value', save: 'Save 33%', title: '12 hours', price: 'KES14,000.00' },
+    { hours: 6 as const, tag: 'Popular', save: 'Save 30%', title: '6 hours', price: 'KES7,300.00' },
+    { hours: 3 as const, tag: '', save: '', title: '3 hours', price: 'KES5,200.00' },
+  ];
+
+  const activeBoostPack = boostPacks.find(p => p.count === boostPack) ?? boostPacks[1];
+  const activePrimePack = primePacks.find(p => p.count === primePack) ?? primePacks[1];
+  const activeSuperPack = superPacks.find(p => p.hours === superPack) ?? superPacks[0];
+
+  const ctaLabel =
+    mode === 'boost'
+      ? `Continue for ${activeBoostPack.total} total`
+      : mode === 'primetime'
+        ? `Continue for ${activePrimePack.total} total`
+        : `Unlock Super Boost · ${activeSuperPack.price}`;
+
+  const durationMins = mode === 'boost' ? 30 : mode === 'primetime' ? 60 : superPack * 60;
+
   return (
     <div
       className="report-backdrop"
@@ -399,44 +513,540 @@ export function BoostSheet({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <section className="report-dialog" role="dialog" aria-modal="true" style={{ textAlign: 'center' }}>
+      <section className="report-dialog" role="dialog" aria-modal="true" aria-label="Profile Boosts" style={{ textAlign: 'center' }}>
+        <button type="button" className="report-close" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+
+        <div className="boost-tabs-row" role="tablist" aria-label="Boost modes">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'boost'}
+            className={`boost-tab-btn${mode === 'boost' ? ' active' : ''}`}
+            onClick={() => setMode('boost')}
+          >
+            Boost
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'primetime'}
+            className={`boost-tab-btn${mode === 'primetime' ? ' active' : ''}`}
+            onClick={() => setMode('primetime')}
+          >
+            Primetime Boost
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'super'}
+            className={`boost-tab-btn${mode === 'super' ? ' active' : ''}`}
+            onClick={() => setMode('super')}
+          >
+            Super Boost
+          </button>
+        </div>
+
+        <div
+          style={{
+            width: 50,
+            height: 50,
+            borderRadius: '50%',
+            background:
+              mode === 'primetime'
+                ? 'linear-gradient(135deg, #ec4899 0%, #9333ea 100%)'
+                : mode === 'super'
+                  ? 'linear-gradient(135deg, #d946ef 0%, #7c3aed 100%)'
+                  : 'linear-gradient(135deg, #a855f7 0%, #6366f1 100%)',
+            color: '#fff',
+            display: 'grid',
+            placeItems: 'center',
+            margin: '4px auto 10px',
+          }}
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+          </svg>
+        </div>
+
+        <h2>{mode === 'boost' ? 'Be Seen' : mode === 'primetime' ? 'Try at Primetime' : 'Boost for Longer'}</h2>
+        <p className="report-lead" style={{ marginBottom: 10 }}>
+          {boostActive
+            ? 'Your Boost is currently active and placing your card at the front of Swipe.'
+            : mode === 'boost'
+              ? 'Be a top profile in your area for 30 minutes to get more Likes.'
+              : mode === 'primetime'
+                ? 'We boost you when the most users are active, so you’re seen by more potential matches.'
+                : 'Super Boost keeps you front and center for longer, giving you more opportunities to connect.'}
+        </p>
+
+        <div style={{ display: 'grid', gap: 8, margin: '12px 0' }}>
+          {mode === 'boost' &&
+            boostPacks.map(pack => (
+              <button
+                key={pack.count}
+                type="button"
+                className={`location-row-card${boostPack === pack.count ? ' active' : ''}`}
+                onClick={() => setBoostPack(pack.count)}
+              >
+                <div>
+                  {(pack.tag || pack.save) && (
+                    <div style={{ display: 'flex', gap: 6, marginBottom: 3 }}>
+                      {pack.tag && <span style={{ fontSize: 10, fontWeight: 800, color: '#7c3aed' }}>{pack.tag}</span>}
+                      {pack.save && <span style={{ fontSize: 10, fontWeight: 800, color: '#059669' }}>{pack.save}</span>}
+                    </div>
+                  )}
+                  <strong style={{ fontSize: 15 }}>{pack.title}</strong>
+                </div>
+                <strong className="tabular-nums" style={{ fontSize: 14 }}>{pack.unit}</strong>
+              </button>
+            ))}
+
+          {mode === 'primetime' &&
+            primePacks.map(pack => (
+              <button
+                key={pack.count}
+                type="button"
+                className={`location-row-card${primePack === pack.count ? ' active' : ''}`}
+                onClick={() => setPrimePack(pack.count)}
+              >
+                <div>
+                  {pack.save && (
+                    <span style={{ display: 'block', fontSize: 10, fontWeight: 800, color: '#c026d3', marginBottom: 2 }}>
+                      {pack.save}
+                    </span>
+                  )}
+                  <strong style={{ fontSize: 15 }}>{pack.title}</strong>
+                </div>
+                <strong className="tabular-nums" style={{ fontSize: 14 }}>{pack.unit}</strong>
+              </button>
+            ))}
+
+          {mode === 'super' &&
+            superPacks.map(pack => (
+              <button
+                key={pack.hours}
+                type="button"
+                className={`location-row-card${superPack === pack.hours ? ' active' : ''}`}
+                onClick={() => setSuperPack(pack.hours)}
+              >
+                <div>
+                  {(pack.tag || pack.save) && (
+                    <div style={{ display: 'flex', gap: 6, marginBottom: 3 }}>
+                      {pack.tag && <span style={{ fontSize: 10, fontWeight: 800, color: '#7c3aed' }}>{pack.tag}</span>}
+                      {pack.save && <span style={{ fontSize: 10, fontWeight: 800, color: '#059669' }}>{pack.save}</span>}
+                    </div>
+                  )}
+                  <strong style={{ fontSize: 15 }}>{pack.title}</strong>
+                </div>
+                <strong className="tabular-nums" style={{ fontSize: 14 }}>{pack.price}</strong>
+              </button>
+            ))}
+        </div>
+
+        {mode !== 'super' ? (
+          <div className="location-row-card" style={{ marginBottom: 14, background: '#fffbeb', borderColor: '#fde68a' }}>
+            <div>
+              <strong style={{ display: 'block', fontSize: 13 }}>Get VELO Gold</strong>
+              <span style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>Get 1 Free Boost Every Month</span>
+            </div>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ minHeight: 32, padding: '4px 12px', fontSize: 12 }}
+              onClick={() => {
+                onClose();
+                onOpenGold?.();
+              }}
+            >
+              Select
+            </button>
+          </div>
+        ) : (
+          <p style={{ fontSize: 12, color: 'var(--ink-muted)', margin: '0 0 12px' }}>For subscribers only.</p>
+        )}
+
+        <button
+          type="button"
+          className="btn-dark-pill"
+          style={{ width: '100%' }}
+          onClick={() => {
+            onActivate(mode, durationMins);
+            onClose();
+          }}
+        >
+          {boostActive ? 'Keep Boost Active ✓' : ctaLabel}
+        </button>
+      </section>
+    </div>
+  );
+}
+
+export function SuperLikesSheet({
+  onSelectPack,
+  onOpenPlatinum,
+  onClose,
+}: {
+  onSelectPack?: (packCount: number) => void;
+  onOpenPlatinum?: () => void;
+  onClose: () => void;
+}) {
+  const [pack, setPack] = useState<30 | 15 | 3>(15);
+  const packs = [
+    { count: 30 as const, tag: 'Best Value · Save 37%', unit: 'KES240.00/ea', total: 'KES7,200.00' },
+    { count: 15 as const, tag: 'Popular · Save 21%', unit: 'KES300.00/ea', total: 'KES4,500.00' },
+    { count: 3 as const, tag: '', unit: 'KES380.00/ea', total: 'KES1,140.00' },
+  ];
+  const selected = packs.find(p => p.count === pack) ?? packs[1];
+
+  return (
+    <div
+      className="report-backdrop"
+      role="presentation"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <section className="report-dialog" role="dialog" aria-modal="true" aria-label="Get Super Likes" style={{ textAlign: 'center' }}>
         <button type="button" className="report-close" onClick={onClose} aria-label="Close">
           ×
         </button>
         <div
           style={{
-            width: 56,
-            height: 56,
+            width: 50,
+            height: 50,
             borderRadius: '50%',
-            background: 'linear-gradient(135deg, #a855f7 0%, #6366f1 100%)',
+            background: 'linear-gradient(135deg, #38bdf8 0%, #2563eb 100%)',
             color: '#fff',
             display: 'grid',
             placeItems: 'center',
-            margin: '4px auto 12px',
+            margin: '4px auto 10px',
+            fontSize: 22,
           }}
+          aria-hidden="true"
         >
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
-          </svg>
+          ★
         </div>
-        <span className="eyebrow-line">VELO Free Boost</span>
-        <h2>Get more views with Boost</h2>
-        <p className="report-lead">
-          {boostActive
-            ? 'Your profile spotlight is currently active for the next 30 minutes!'
-            : 'Spotlight your profile at the top of nearby members’ discovery decks for 30 minutes—completely free.'}
-        </p>
+        <h2>Stand out with Super Like</h2>
+        <p className="report-lead">You’re 3x more likely to get a match when you send a Super Like.</p>
+
+        <div style={{ display: 'grid', gap: 8, margin: '12px 0' }}>
+          {packs.map(item => (
+            <button
+              key={item.count}
+              type="button"
+              className={`location-row-card${pack === item.count ? ' active' : ''}`}
+              onClick={() => setPack(item.count)}
+            >
+              <div>
+                {item.tag && (
+                  <span style={{ display: 'block', fontSize: 10, fontWeight: 800, color: '#2563eb' }}>{item.tag}</span>
+                )}
+                <strong style={{ fontSize: 15 }}>{item.count} Super Likes</strong>
+              </div>
+              <strong className="tabular-nums" style={{ fontSize: 14 }}>{item.unit}</strong>
+            </button>
+          ))}
+        </div>
+
+        {onOpenPlatinum && (
+          <div className="location-row-card" style={{ marginBottom: 14 }}>
+            <div>
+              <strong style={{ display: 'block', fontSize: 13 }}>Get VELO Platinum</strong>
+              <span style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>Includes 3 Free Super Likes/wk</span>
+            </div>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ minHeight: 32, padding: '4px 12px', fontSize: 12 }}
+              onClick={() => {
+                onClose();
+                onOpenPlatinum();
+              }}
+            >
+              Select
+            </button>
+          </div>
+        )}
+
         <button
           type="button"
-          className="btn-primary"
-          style={{ width: '100%', background: 'linear-gradient(135deg, #a855f7 0%, #6366f1 100%)' }}
+          className="btn-dark-pill"
+          style={{ width: '100%' }}
           onClick={() => {
-            onActivate();
+            onSelectPack?.(pack);
             onClose();
           }}
         >
-          {boostActive ? 'Boost Active ✓' : 'Activate Free Boost ⚡'}
+          Continue for {selected.total} total
         </button>
+      </section>
+    </div>
+  );
+}
+
+export function TierPerksSheet({
+  initialTier = 'gold',
+  onConfirm,
+  onClose,
+}: {
+  initialTier?: VeloTierId;
+  onConfirm?: (tier: VeloTierId, plan: string) => void;
+  onClose: () => void;
+}) {
+  const [tier, setTier] = useState<VeloTierId>(initialTier);
+  const [duration, setDuration] = useState<'1w' | '1m' | '6m'>('1w');
+
+  const tierDetails: Record<
+    VeloTierId,
+    {
+      label: string;
+      tagline: string;
+      color: string;
+      plans: Array<{ id: '1w' | '1m' | '6m'; name: string; weekly: string; total: string; badge: string }>;
+      perks: string[];
+    }
+  > = {
+    platinum: {
+      label: 'VELO Platinum',
+      tagline: 'Upgrade your Likes and Super Likes with VELO Platinum.',
+      color: '#111827',
+      plans: [
+        { id: '1w', name: '1 Week', weekly: 'KES839.00/wk', total: 'KES839.00', badge: 'Popular' },
+        { id: '1m', name: '1 Month', weekly: 'KES419.70/wk', total: 'KES1,679.00', badge: 'Save 50%' },
+        { id: '6m', name: '6 Months', weekly: 'KES199.90/wk', total: 'KES4,799.00', badge: 'Best Value · Save 76%' },
+      ],
+      perks: [
+        'Unlimited Likes',
+        'See Who Likes You',
+        'Priority Likes',
+        'Unlimited Rewinds',
+        '1 Free Boost per month',
+        '3 Free Super Likes per week',
+        '3 Free First Impressions per week',
+      ],
+    },
+    gold: {
+      label: 'VELO Gold',
+      tagline: 'See Who Likes You and match with them instantly with VELO Gold.',
+      color: '#d97706',
+      plans: [
+        { id: '1w', name: '1 Week', weekly: 'KES484.50/wk', total: 'KES484.50', badge: 'Popular' },
+        { id: '1m', name: '1 Month', weekly: 'KES242.20/wk', total: 'KES968.80', badge: 'Save 50%' },
+        { id: '6m', name: '6 Months', weekly: 'KES124.90/wk', total: 'KES2,997.60', badge: 'Best Value · Save 74%' },
+      ],
+      perks: [
+        'Unlimited Likes',
+        'See Who Likes You',
+        'Unlimited Rewinds',
+        '1 Free Boost per month',
+        '2 Free Super Likes per week',
+        'Unlimited Passport™ Mode',
+        'Control Your Profile & Who Sees You',
+        'Hide Ads',
+      ],
+    },
+    plus: {
+      label: 'VELO Plus',
+      tagline: 'Unlimited swipes, rewinds, and Passport hopping without daily caps.',
+      color: '#e11d48',
+      plans: [
+        { id: '1w', name: '1 Week', weekly: 'KES290.00/wk', total: 'KES290.00', badge: 'Popular' },
+        { id: '1m', name: '1 Month', weekly: 'KES145.00/wk', total: 'KES580.00', badge: 'Save 50%' },
+        { id: '6m', name: '6 Months', weekly: 'KES79.00/wk', total: 'KES1,896.00', badge: 'Best Value · Save 73%' },
+      ],
+      perks: [
+        'Unlimited Likes',
+        'Unlimited Rewinds',
+        'Unlimited Passport™ Mode',
+        'Control Your Profile & Who Sees You',
+        'Hide Ads',
+      ],
+    },
+  };
+
+  const current = tierDetails[tier];
+  const selectedPlan = current.plans.find(p => p.id === duration) ?? current.plans[0];
+
+  return (
+    <div
+      className="report-backdrop"
+      role="presentation"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <section className="report-dialog" role="dialog" aria-modal="true" aria-label={current.label} style={{ textAlign: 'center' }}>
+        <button type="button" className="report-close" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+
+        <div className="boost-tabs-row" role="tablist" aria-label="VELO tiers">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tier === 'platinum'}
+            className={`boost-tab-btn${tier === 'platinum' ? ' active' : ''}`}
+            onClick={() => setTier('platinum')}
+          >
+            Platinum
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tier === 'gold'}
+            className={`boost-tab-btn${tier === 'gold' ? ' active' : ''}`}
+            onClick={() => setTier('gold')}
+          >
+            Gold
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tier === 'plus'}
+            className={`boost-tab-btn${tier === 'plus' ? ' active' : ''}`}
+            onClick={() => setTier('plus')}
+          >
+            Plus
+          </button>
+        </div>
+
+        <span className="eyebrow-line" style={{ color: current.color }}>
+          {current.label}
+        </span>
+        <h2>{current.tagline}</h2>
+
+        <div className="tier-duration-grid">
+          {current.plans.map(card => (
+            <button
+              key={card.id}
+              type="button"
+              className={`tier-duration-card${duration === card.id ? ' selected' : ''}`}
+              onClick={() => setDuration(card.id)}
+            >
+              {card.badge && <span className="tier-duration-badge">{card.badge}</span>}
+              <strong style={{ fontSize: 13 }}>{card.name}</strong>
+              <span className="tabular-nums" style={{ fontSize: 11, fontWeight: 800, color: '#111318' }}>
+                {card.weekly}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="tier-perks-checklist">
+          {current.perks.map(item => (
+            <div key={item}>
+              <span style={{ color: '#16a34a', fontWeight: 800 }}>✓</span>
+              <span>{item}</span>
+            </div>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className="btn-dark-pill"
+          style={{ width: '100%' }}
+          onClick={() => {
+            onConfirm?.(tier, duration);
+            onClose();
+          }}
+        >
+          Continue for {selectedPlan.total} total
+        </button>
+      </section>
+    </div>
+  );
+}
+
+export function LocationPassportSheet({
+  currentCity,
+  selectedCityFilter,
+  onSelectCity,
+  onClose,
+}: {
+  currentCity: string;
+  selectedCityFilter: string;
+  onSelectCity: (city: string) => void;
+  onClose: () => void;
+}) {
+  const [customCity, setCustomCity] = useState(selectedCityFilter);
+
+  return (
+    <div
+      className="report-backdrop"
+      role="presentation"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <section className="report-dialog" role="dialog" aria-modal="true" aria-label="Location & Passport Mode">
+        <button type="button" className="report-close" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+        <span className="eyebrow-line">Passport Mode · Free</span>
+        <h2>Change Location</h2>
+        <p className="report-lead">Swipe and connect with members in any city without changing your real neighborhood.</p>
+
+        <div style={{ display: 'grid', gap: 8, marginBottom: 14 }}>
+          <button
+            type="button"
+            className={`location-row-card${selectedCityFilter === '' ? ' active' : ''}`}
+            onClick={() => {
+              onSelectCity('');
+              onClose();
+            }}
+          >
+            <div>
+              <strong style={{ display: 'block', fontSize: 14 }}>My Current Location</strong>
+              <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                {currentCity || 'All nearby cities'}
+              </span>
+            </div>
+            <span style={{ color: 'var(--brand)', fontWeight: 800 }}>{selectedCityFilter === '' ? '✓' : '📍'}</span>
+          </button>
+
+          {PASSPORT_CITIES.map(cityName => {
+            const active = selectedCityFilter.toLowerCase() === cityName.toLowerCase();
+            return (
+              <button
+                key={cityName}
+                type="button"
+                className={`location-row-card${active ? ' active' : ''}`}
+                onClick={() => {
+                  onSelectCity(cityName);
+                  onClose();
+                }}
+              >
+                <div>
+                  <strong style={{ display: 'block', fontSize: 14 }}>{cityName}</strong>
+                  <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Passport City</span>
+                </div>
+                <span style={{ color: 'var(--brand)', fontWeight: 800 }}>{active ? '✓' : '✈️'}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <form
+          style={{ display: 'flex', gap: 8 }}
+          onSubmit={e => {
+            e.preventDefault();
+            onSelectCity(customCity.trim());
+            onClose();
+          }}
+        >
+          <input
+            value={customCity}
+            onChange={e => setCustomCity(e.target.value)}
+            placeholder="Add new location (e.g. Westlands, Kilimani)"
+            maxLength={60}
+            style={{ flex: 1 }}
+          />
+          <button type="submit" className="btn-primary">
+            Apply
+          </button>
+        </form>
       </section>
     </div>
   );

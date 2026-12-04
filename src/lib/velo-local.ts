@@ -79,6 +79,7 @@ export type VeloSettingsState = {
   phoneNumber: string;
   phoneConnected: boolean;
   boostExpiresAt: string;
+  membershipTier: 'free' | 'plus' | 'gold' | 'platinum';
 };
 
 export type VeloFriend = {
@@ -167,6 +168,7 @@ export const DEFAULT_SETTINGS: VeloSettingsState = {
   phoneNumber: '',
   phoneConnected: false,
   boostExpiresAt: '',
+  membershipTier: 'free',
 };
 
 export const PREFS_STORAGE_KEY = 'velo_prefs_state_v1';
