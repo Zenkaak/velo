@@ -92,6 +92,8 @@ export default function ProfilePage() {
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
 
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
+  const [interestPickerOpen, setInterestPickerOpen] = useState(false);
+  const [interestDraft, setInterestDraft] = useState('');
   const [editingInterest, setEditingInterest] = useState<{
     key: keyof VeloProfileExtras;
     label: string;
@@ -823,7 +825,35 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            <h2 className="profile-section-heading">My Interests</h2>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <h2 className="profile-section-heading" style={{ margin: 0 }}>My Interests</h2>
+              <button
+                type="button"
+                className="btn-dark-pill"
+                style={{ width: 34, height: 34, minHeight: 34, padding: 0, borderRadius: '50%' }}
+                aria-label="Add an interest"
+                onClick={() => setInterestPickerOpen(true)}
+              >
+                +
+              </button>
+            </div>
+            {extras.interests.length > 0 && (
+              <div className="pref-chips-wrap" style={{ margin: '12px 0' }} aria-label="Saved interests">
+                {extras.interests.map(interest => (
+                  <span key={interest} className="pref-chip">
+                    {interest}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${interest}`}
+                      onClick={() => saveExtras({ ...extras, interests: extras.interests.filter(item => item !== interest) })}
+                      style={{ border: 0, background: 'transparent', marginLeft: 6, cursor: 'pointer', color: 'inherit' }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="interests-grid" aria-label="My Interests">
               {(
                 [
@@ -1099,6 +1129,54 @@ export default function ProfilePage() {
           />
         )}
 
+        {interestPickerOpen && (
+          <div
+            className="report-backdrop"
+            role="presentation"
+            onMouseDown={event => {
+              if (event.target === event.currentTarget) setInterestPickerOpen(false);
+            }}
+          >
+            <section className="report-dialog" role="dialog" aria-modal="true" aria-label="Add profile interest">
+              <button type="button" className="report-close" onClick={() => setInterestPickerOpen(false)} aria-label="Close">×</button>
+              <span className="eyebrow-line">Your profile</span>
+              <h2>Add an interest</h2>
+              <p className="report-lead">Choose an interest to add it to your VELO profile. It will be saved to your account.</p>
+              <div className="pref-chips-wrap" style={{ margin: '14px 0' }}>
+                {['Coffee', 'Travel', 'Foodie', 'Soul music', 'Art Galleries', 'Live Jazz', 'Fitness', 'Cinema', 'Outdoors', 'Festivals', 'Photography', 'Cooking', 'Gaming', 'Reading', 'Hiking', 'Fashion'].map(item => (
+                  <button
+                    key={item}
+                    type="button"
+                    className={`pref-chip${interestDraft === item ? ' active' : ''}`}
+                    onClick={() => setInterestDraft(item)}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+              <form onSubmit={event => {
+                event.preventDefault();
+                const value = interestDraft.trim();
+                if (!value || extras.interests.some(item => item.toLowerCase() === value.toLowerCase())) return;
+                saveExtras({ ...extras, interests: [...extras.interests, value].slice(0, 30) });
+                setInterestDraft('');
+                setInterestPickerOpen(false);
+                setMessage(`${value} added to your profile.`);
+              }}>
+                <input
+                  value={interestDraft}
+                  onChange={event => setInterestDraft(event.target.value)}
+                  placeholder="Or add your own interest"
+                  maxLength={40}
+                />
+                <div className="report-dialog-foot">
+                  <span>{extras.interests.length}/30 saved</span>
+                  <button type="submit" className="btn-primary" disabled={!interestDraft.trim() || extras.interests.length >= 30}>Add to profile +</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
         {editingInterest && (
           <div
             className="report-backdrop"
