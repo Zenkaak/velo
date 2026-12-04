@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -8,6 +8,7 @@ import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
 import { FriendsSheet } from '@/components/SwipeExtrasModals';
 import { FRIENDS_STORAGE_KEY, readLocalArray, writeLocalState, type VeloFriend } from '@/lib/velo-local';
+import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 
 type MatchRow = { id: string; user_one: string; user_two: string; created_at: string };
 type Person = {
@@ -36,10 +37,7 @@ export default function MatchesPage() {
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [friends, setFriends] = useState<VeloFriend[]>([]);
-
-  useEffect(() => {
-    setFriends(readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
-  }, []);
+  const memberIdRef = useRef<string | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
 
@@ -56,6 +54,12 @@ export default function MatchesPage() {
         if (authError || !user) {
           router.replace('/auth');
           return;
+        }
+        memberIdRef.current = user.id;
+        const memberSettings = await loadMemberSettings(supabase, user.id);
+        setFriends(memberSettings?.double_date_friends ?? readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
+        if (!memberSettings) {
+          await saveMemberSettings(supabase, user.id, { double_date_friends: readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []) });
         }
 
         const [matchesRes, incomingRes, outgoingRes, passesRes] = await Promise.all([
@@ -680,11 +684,13 @@ export default function MatchesPage() {
               const next = [...friends, friend].slice(0, 3);
               setFriends(next);
               writeLocalState(FRIENDS_STORAGE_KEY, next);
+              if (memberIdRef.current) void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next }).catch(error => setError(error instanceof Error ? error.message : 'Could not save Double Date friends.'));
             }}
             onRemoveFriend={id => {
               const next = friends.filter(item => item.id !== id);
               setFriends(next);
               writeLocalState(FRIENDS_STORAGE_KEY, next);
+              if (memberIdRef.current) void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next }).catch(error => setError(error instanceof Error ? error.message : 'Could not save Double Date friends.'));
             }}
             onClose={() => setFriendsOpen(false)}
           />
