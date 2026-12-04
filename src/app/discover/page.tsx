@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -264,7 +265,7 @@ function DiscoverContent() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState('');
-  const [notice, setNotice] = useState('');
+  const [, setNotice] = useState('');
   const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string } | null>(null);
   const [error, setError] = useState('');
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
@@ -1257,7 +1258,7 @@ function DiscoverContent() {
               <div className="swipe-card-stack">
                 {nextCard && nextCard.avatar_url && !brokenImages[nextCard.id] && (
                   <div className="swipe-card-behind" aria-hidden="true">
-                    <img src={nextCard.avatar_url} alt="" referrerPolicy="no-referrer" />
+                    <Image unoptimized width={1200} height={1200} src={nextCard.avatar_url} alt="" referrerPolicy="no-referrer" />
                   </div>
                 )}
 
@@ -1280,7 +1281,7 @@ function DiscoverContent() {
                     <div className="double-date-split">
                       <div className="double-date-pane">
                         {topCard.avatar_url && !brokenImages[topCard.id] ? (
-                          <img
+                          <Image unoptimized width={1200} height={1200}
                             src={topCard.avatar_url}
                             alt={`${topCard.display_name} portrait`}
                             draggable={false}
@@ -1294,7 +1295,7 @@ function DiscoverContent() {
                       </div>
                       <div className="double-date-pane">
                         {nextCard.avatar_url && !brokenImages[nextCard.id] ? (
-                          <img
+                          <Image unoptimized width={1200} height={1200}
                             src={nextCard.avatar_url}
                             alt={`${nextCard.display_name} portrait`}
                             draggable={false}
@@ -1308,7 +1309,7 @@ function DiscoverContent() {
                       </div>
                     </div>
                   ) : currentCardPhoto && !brokenImages[`${topCard.id}-${cardSlide}`] ? (
-                    <img
+                    <Image unoptimized width={1200} height={1200}
                       src={currentCardPhoto}
                       alt={`${topCard.display_name} photo ${cardSlide + 1}`}
                       draggable={false}
@@ -1603,7 +1604,7 @@ function DiscoverContent() {
                       onClick={() => setDetailMember(person)}
                     >
                       {person.avatar_url && !brokenImages[person.id] ? (
-                        <img
+                        <Image unoptimized width={1200} height={1200}
                           src={person.avatar_url}
                           alt={`${person.display_name} portrait`}
                           loading="lazy"
@@ -1755,7 +1756,7 @@ function DiscoverContent() {
 
               <div className="impression-photo">
                 {impressionPerson.avatar_url && !brokenImages[impressionPerson.id] ? (
-                  <img
+                  <Image unoptimized width={1200} height={1200}
                     src={impressionPerson.avatar_url}
                     alt={`${impressionPerson.display_name} portrait`}
                     referrerPolicy="no-referrer"
