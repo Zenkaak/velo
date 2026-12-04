@@ -265,11 +265,14 @@ function DiscoverContent() {
 
       memberIdRef.current = session.user.id;
       // The feed is one RPC; member-owned settings are fetched alongside it.
-      const [{ data, error: feedError }, memberSettings] = await Promise.all([
+      const [{ data, error: feedError }, memberSettings, impressionsResult] = await Promise.all([
         supabase.rpc('get_discovery_feed'),
         loadMemberSettings(supabase, session.user.id),
+        supabase.rpc('get_first_impressions_remaining'),
       ]);
       if (feedError) throw feedError;
+      if (impressionsResult.error) throw impressionsResult.error;
+      setImpressionsLeft(Number(impressionsResult.data ?? 0));
       if (!data) throw new Error('Your discovery feed is unavailable. Please try again.');
 
       const feed = data as {
@@ -1497,9 +1500,26 @@ function DiscoverContent() {
                   event.preventDefault();
                   const target = impressionPerson;
                   const note = impressionDraft.trim();
-                  setImpressionsLeft(current => Math.max(0, current - 1));
-                  setImpressionPerson(null);
-                  void like(target, note || undefined, 'First Impression');
+                  if (!note) {
+                    setError('Write a short message before sending a First Impression.');
+                    return;
+                  }
+                  void (async () => {
+                    try {
+                      const { data, error: sendError } = await createClient().rpc('send_first_impression', {
+                        p_recipient_id: target.id,
+                        p_body: note,
+                      });
+                      if (sendError) throw sendError;
+                      setImpressionsLeft(Number((data as { remaining?: number } | null)?.remaining ?? 0));
+                      setImpressionPerson(null);
+                      setImpressionDraft('');
+                      await like(target, undefined, 'First Impression');
+                      setNotice('Your First Impression was sent.');
+                    } catch (error) {
+                      setError(error instanceof Error ? error.message : 'Could not send your First Impression.');
+                    }
+                  })();
                 }}
               >
                 <input
