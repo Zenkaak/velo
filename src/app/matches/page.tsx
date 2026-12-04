@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
+import { FriendsSheet } from '@/components/SwipeExtrasModals';
+import { FRIENDS_STORAGE_KEY, readLocalArray, writeLocalState, type VeloFriend } from '@/lib/velo-local';
 
 type MatchRow = { id: string; user_one: string; user_two: string; created_at: string };
 type Person = {
@@ -32,6 +34,8 @@ export default function MatchesPage() {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [pendingLikesCount, setPendingLikesCount] = useState(0);
   const [safetyOpen, setSafetyOpen] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [friends, setFriends] = useState<VeloFriend[]>(() => readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
 
@@ -273,7 +277,12 @@ export default function MatchesPage() {
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
               </svg>
             </button>
-            <Link className="icon-plain-btn" href="/dashboard" aria-label="Account overview">
+            <button
+              type="button"
+              className="icon-plain-btn"
+              aria-label="Double Date Friends"
+              onClick={() => setFriendsOpen(true)}
+            >
               <svg
                 width="20"
                 height="20"
@@ -288,7 +297,7 @@ export default function MatchesPage() {
                 <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
                 <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
               </svg>
-            </Link>
+            </button>
           </div>
         </div>
 
@@ -659,6 +668,22 @@ export default function MatchesPage() {
               </div>
             </section>
           </div>
+        )}
+        {friendsOpen && (
+          <FriendsSheet
+            friends={friends}
+            onAddFriend={friend => {
+              const next = [...friends, friend].slice(0, 3);
+              setFriends(next);
+              writeLocalState(FRIENDS_STORAGE_KEY, next);
+            }}
+            onRemoveFriend={id => {
+              const next = friends.filter(item => item.id !== id);
+              setFriends(next);
+              writeLocalState(FRIENDS_STORAGE_KEY, next);
+            }}
+            onClose={() => setFriendsOpen(false)}
+          />
         )}
       </main>
     </div>

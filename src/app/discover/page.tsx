@@ -6,6 +6,21 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
+import PreferencesSheet from '@/components/PreferencesSheet';
+import { BoostSheet, GroupHangoutsSheet, PhotoPromptSheet } from '@/components/SwipeExtrasModals';
+import {
+  DEFAULT_PREFS,
+  DEFAULT_PROFILE_EXTRAS,
+  DEFAULT_SETTINGS,
+  PREFS_STORAGE_KEY,
+  PROFILE_EXTRAS_KEY,
+  SETTINGS_STORAGE_KEY,
+  readLocalState,
+  writeLocalState,
+  type VeloPrefsState,
+  type VeloProfileExtras,
+  type VeloSettingsState,
+} from '@/lib/velo-local';
 
 type Member = {
   id: string;
@@ -163,16 +178,25 @@ function DiscoverContent() {
   const [sessionPassHistory, setSessionPassHistory] = useState<string[]>([]);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
-  const [feedTag, setFeedTag] = useState<'foryou' | 'recent' | 'bios' | 'under28'>('foryou');
-  const [cityFilter, setCityFilter] = useState('');
-  const [sortOrder, setSortOrder] = useState('recommended');
-  const [detailedOnly, setDetailedOnly] = useState(false);
+  const [feedTag, setFeedTag] = useState<
+    'foryou' | 'doubledate' | 'hangouts' | 'music' | 'astrology' | 'recent'
+  >('foryou');
+  const [prefs, setPrefs] = useState<VeloPrefsState>(() => readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
+  const [settings] = useState<VeloSettingsState>(() => readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
+  const [profileExtras, setProfileExtras] = useState<VeloProfileExtras>(() =>
+    readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS)
+  );
   const [viewMode, setViewMode] = useState<'deck' | 'explore' | 'grid'>(
     urlTab === 'explore' ? 'explore' : 'deck'
   );
   const [exploreTag, setExploreTag] = useState<ExploreCategory | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
-  const [prefsFeedback, setPrefsFeedback] = useState<'good' | 'bad' | null>(null);
+  const [hangoutsOpen, setHangoutsOpen] = useState(false);
+  const [hangoutTopic, setHangoutTopic] = useState('Trivia Night');
+  const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
+  const [boostOpen, setBoostOpen] = useState(false);
+  const [boostActive, setBoostActive] = useState(false);
+  const [impressionsLeft, setImpressionsLeft] = useState(5);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [cardSlide, setCardSlide] = useState<0 | 1 | 2>(0);
   const [impressionPerson, setImpressionPerson] = useState<Member | null>(null);
@@ -271,7 +295,7 @@ function DiscoverContent() {
       const city = person.city?.trim();
       if (city) cityCounts.set(city, (cityCounts.get(city) ?? 0) + 1);
     }
-    const topCities = [...cityCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2);
+    const topCity = [...cityCounts.entries()].sort((a, b) => b[1] - a[1])[0];
 
     const list: ExploreCategory[] = [
       {
@@ -297,31 +321,42 @@ function DiscoverContent() {
       },
       {
         id: 'commitment',
-        title: 'Under 28',
-        count: under28,
-        kind: 'under28',
+        title: 'Serious commitment',
+        count: under28 || activePool.length,
+        kind: under28 ? 'under28' : 'all',
         art: 'commitment',
       },
-      ...topCities.map(([city, count], idx) => ({
-        id: `city-${city.toLowerCase()}`,
-        title: city,
-        count,
-        kind: 'city' as const,
-        art: idx === 0 ? ('city' as const) : ('spontaneous' as const),
-        cityValue: city,
-      })),
+      {
+        id: 'spontaneous',
+        title: 'Spontaneous',
+        count: activePool.length,
+        kind: 'all',
+        art: 'spontaneous',
+      },
+      {
+        id: topCity ? `city-${topCity[0].toLowerCase()}` : 'outdoors',
+        title: topCity ? topCity[0] : 'Nature & Outdoors',
+        count: topCity ? topCity[1] : activePool.length,
+        kind: topCity ? 'city' : 'all',
+        art: 'city',
+        cityValue: topCity?.[0],
+      },
     ];
-    return list.filter(cat => cat.kind === 'all' || cat.count > 0);
+    return list;
   }, [activePool]);
 
   const visibleMembers = useMemo(() => {
     const filtered = activePool.filter(person => {
-      if (cityFilter.trim() && !person.city.toLowerCase().includes(cityFilter.trim().toLowerCase())) {
+      if (
+        prefs.cityFilter.trim() &&
+        !person.city.toLowerCase().includes(prefs.cityFilter.trim().toLowerCase())
+      ) {
         return false;
       }
-      if (detailedOnly && (person.bio ?? '').trim().length < 35) return false;
-      if (feedTag === 'bios' && (person.bio ?? '').trim().length < 35) return false;
-      if (feedTag === 'under28' && person.age >= 28) return false;
+      if (prefs.ageOnlyInRange && (person.age < prefs.ageMin || person.age > prefs.ageMax)) {
+        return false;
+      }
+      if (prefs.hasBioOnly && (person.bio ?? '').trim().length < 35) return false;
       if (exploreTag) {
         if (exploreTag.kind === 'detailed' && (person.bio ?? '').trim().length < 35) return false;
         if (exploreTag.kind === 'under28' && person.age >= 28) return false;
@@ -337,9 +372,9 @@ function DiscoverContent() {
       return true;
     });
 
-    if (sortOrder === 'age-youngest') filtered.sort((a, b) => a.age - b.age);
-    if (sortOrder === 'age-oldest') filtered.sort((a, b) => b.age - a.age);
-    if (sortOrder === 'name') filtered.sort((a, b) => a.display_name.localeCompare(b.display_name));
+    if (prefs.sortOrder === 'age-youngest') filtered.sort((a, b) => a.age - b.age);
+    if (prefs.sortOrder === 'age-oldest') filtered.sort((a, b) => b.age - a.age);
+    if (prefs.sortOrder === 'name') filtered.sort((a, b) => a.display_name.localeCompare(b.display_name));
 
     if (pinnedId) {
       const idx = filtered.findIndex(person => person.id === pinnedId);
@@ -349,7 +384,7 @@ function DiscoverContent() {
       }
     }
     return filtered;
-  }, [activePool, cityFilter, detailedOnly, feedTag, exploreTag, sortOrder, pinnedId]);
+  }, [activePool, exploreTag, pinnedId, prefs.ageMax, prefs.ageMin, prefs.ageOnlyInRange, prefs.cityFilter, prefs.hasBioOnly, prefs.sortOrder]);
 
   const topCard = visibleMembers[0] ?? null;
   const nextCard = visibleMembers[1] ?? null;
@@ -600,7 +635,20 @@ function DiscoverContent() {
 
   const swipeStamp = dragOffset > 40 ? 'like' : dragOffset < -40 ? 'pass' : null;
   const isDarkStage = viewMode === 'deck' && !exploreTag;
-  const hasFilters = Boolean(cityFilter.trim() || sortOrder !== 'recommended' || detailedOnly || exploreTag);
+  const hasFilters = Boolean(
+    prefs.cityFilter.trim() ||
+      prefs.sortOrder !== 'recommended' ||
+      prefs.hasBioOnly ||
+      prefs.ageOnlyInRange ||
+      exploreTag
+  );
+  const zodiacList = ['Scorpio ♏', 'Leo ♌', 'Libra ♎', 'Aries ♈', 'Taurus ♉', 'Pisces ♓'];
+  const zodiacBadge = topCard ? zodiacList[topCard.age % zodiacList.length] : 'Scorpio ♏';
+
+  function updatePrefs(next: VeloPrefsState) {
+    setPrefs(next);
+    writeLocalState(PREFS_STORAGE_KEY, next);
+  }
 
   return (
     <div className={`member-shell${isDarkStage ? ' is-dark' : ''}`}>
@@ -643,113 +691,161 @@ function DiscoverContent() {
         ) : (
           <div className="swipe-topbar">
             {viewMode !== 'explore' ? (
-              <div className="swipe-mode-pills" role="tablist" aria-label="Discovery feeds">
+              <>
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={viewMode === 'deck' && feedTag === 'foryou'}
-                  className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'foryou' ? ' active' : ''}`}
-                  onClick={() => {
-                    setFeedTag('foryou');
-                    setViewMode('deck');
-                  }}
+                  className="swipe-filter-btn"
+                  aria-label="Open My Preferences"
+                  onClick={() => setPrefsOpen(true)}
                 >
-                  For You
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={viewMode === 'deck' && feedTag === 'recent'}
-                  className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'recent' ? ' active' : ''}`}
-                  onClick={() => {
-                    setFeedTag('recent');
-                    setViewMode('deck');
-                  }}
-                >
-                  <span className="swipe-pill-dot" aria-hidden="true" />
-                  Active Now
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={viewMode === 'deck' && feedTag === 'bios'}
-                  className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'bios' ? ' active' : ''}`}
-                  onClick={() => {
-                    setFeedTag('bios');
-                    setViewMode('deck');
-                  }}
-                >
-                  Long-Term
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={viewMode === 'deck' && feedTag === 'under28'}
-                  className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'under28' ? ' active' : ''}`}
-                  onClick={() => {
-                    setFeedTag('under28');
-                    setViewMode('deck');
-                  }}
-                >
-                  Under 28
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={viewMode === 'grid'}
-                  className={`swipe-mode-pill${viewMode === 'grid' ? ' active' : ''}`}
-                  onClick={() => setViewMode('grid')}
-                >
-                  Grid · {visibleMembers.length}
-                </button>
-              </div>
-            ) : (
-              <div className="explore-header" style={{ marginBottom: 0 }}>
-                <h1>Explore</h1>
-              </div>
-            )}
-
-            <div className="swipe-topbar-actions">
-              <button
-                type="button"
-                className="swipe-filter-btn"
-                aria-label="Open My Preferences"
-                onClick={() => setPrefsOpen(true)}
-              >
-                <svg
-                  width="17"
-                  height="17"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <line x1="4" y1="6" x2="20" y2="6" />
-                  <circle cx="9" cy="6" r="2" fill="currentColor" />
-                  <line x1="4" y1="12" x2="20" y2="12" />
-                  <circle cx="15" cy="12" r="2" fill="currentColor" />
-                  <line x1="4" y1="18" x2="20" y2="18" />
-                  <circle cx="10" cy="18" r="2" fill="currentColor" />
-                </svg>
-                {hasFilters && <span className="swipe-filter-dot" aria-hidden="true" />}
-              </button>
-              {isDarkStage && (
-                <button
-                  type="button"
-                  className="swipe-boost-btn"
-                  aria-label="Refresh compatible profiles"
-                  title="Refresh stack"
-                  onClick={() => void load()}
-                >
-                  <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+                  <svg
+                    width="19"
+                    height="19"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <line x1="4" y1="6" x2="20" y2="6" />
+                    <circle cx="9" cy="6" r="2" fill="currentColor" />
+                    <line x1="4" y1="12" x2="20" y2="12" />
+                    <circle cx="15" cy="12" r="2" fill="currentColor" />
+                    <line x1="4" y1="18" x2="20" y2="18" />
+                    <circle cx="10" cy="18" r="2" fill="currentColor" />
                   </svg>
+                  {hasFilters && <span className="swipe-filter-dot" aria-hidden="true" />}
                 </button>
-              )}
-            </div>
+                <div className="swipe-mode-pills" role="tablist" aria-label="Discovery feeds">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'deck' && feedTag === 'foryou'}
+                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'foryou' ? ' active' : ''}`}
+                    onClick={() => {
+                      setFeedTag('foryou');
+                      setViewMode('deck');
+                    }}
+                  >
+                    For You
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'deck' && feedTag === 'doubledate'}
+                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'doubledate' ? ' active' : ''}`}
+                    onClick={() => {
+                      setFeedTag('doubledate');
+                      setViewMode('deck');
+                    }}
+                  >
+                    Double Date
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'deck' && feedTag === 'hangouts'}
+                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'hangouts' ? ' active' : ''}`}
+                    onClick={() => setHangoutsOpen(true)}
+                  >
+                    Group Hangouts
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'deck' && feedTag === 'music'}
+                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'music' ? ' active' : ''}`}
+                    onClick={() => {
+                      setFeedTag('music');
+                      setViewMode('deck');
+                    }}
+                  >
+                    Music
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'deck' && feedTag === 'astrology'}
+                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'astrology' ? ' active' : ''}`}
+                    onClick={() => {
+                      setFeedTag('astrology');
+                      setViewMode('deck');
+                    }}
+                  >
+                    Astrology
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'deck' && feedTag === 'recent'}
+                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'recent' ? ' active' : ''}`}
+                    onClick={() => {
+                      setFeedTag('recent');
+                      setViewMode('deck');
+                    }}
+                  >
+                    <span className="swipe-pill-dot" aria-hidden="true" />
+                    Active Now
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'grid'}
+                    className={`swipe-mode-pill${viewMode === 'grid' ? ' active' : ''}`}
+                    onClick={() => setViewMode('grid')}
+                  >
+                    Grid · {visibleMembers.length}
+                  </button>
+                </div>
+                {isDarkStage && (
+                  <button
+                    type="button"
+                    className="swipe-boost-btn"
+                    aria-label="Boost profile spotlight"
+                    title="Get more views with Boost"
+                    onClick={() => setBoostOpen(true)}
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+                    </svg>
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="explore-header" style={{ marginBottom: 0 }}>
+                  <h1>Explore</h1>
+                </div>
+                <button
+                  type="button"
+                  className="swipe-filter-btn"
+                  aria-label="Open My Preferences"
+                  onClick={() => setPrefsOpen(true)}
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <line x1="4" y1="6" x2="20" y2="6" />
+                    <circle cx="9" cy="6" r="2" fill="currentColor" />
+                    <line x1="4" y1="12" x2="20" y2="12" />
+                    <circle cx="15" cy="12" r="2" fill="currentColor" />
+                    <line x1="4" y1="18" x2="20" y2="18" />
+                    <circle cx="10" cy="18" r="2" fill="currentColor" />
+                  </svg>
+                  {hasFilters && <span className="swipe-filter-dot" aria-hidden="true" />}
+                </button>
+              </>
+            )}
           </div>
         )}
 
@@ -830,9 +926,7 @@ function DiscoverContent() {
                   type="button"
                   className="btn-secondary"
                   onClick={() => {
-                    setCityFilter('');
-                    setSortOrder('recommended');
-                    setDetailedOnly(false);
+                    updatePrefs(DEFAULT_PREFS);
                     setExploreTag(null);
                     setFeedTag('foryou');
                   }}
@@ -872,7 +966,38 @@ function DiscoverContent() {
                   onPointerUp={() => onPointerUp(topCard)}
                   onPointerCancel={() => onPointerUp(topCard)}
                 >
-                  {topCard.avatar_url && !brokenImages[topCard.id] ? (
+                  {feedTag === 'doubledate' && nextCard ? (
+                    <div className="double-date-split">
+                      <div className="double-date-pane">
+                        {topCard.avatar_url && !brokenImages[topCard.id] ? (
+                          <img
+                            src={topCard.avatar_url}
+                            alt={`${topCard.display_name} portrait`}
+                            draggable={false}
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <span className="swipe-card-monogram">
+                            {topCard.display_name.slice(0, 1).toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <div className="double-date-pane">
+                        {nextCard.avatar_url && !brokenImages[nextCard.id] ? (
+                          <img
+                            src={nextCard.avatar_url}
+                            alt={`${nextCard.display_name} portrait`}
+                            draggable={false}
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <span className="swipe-card-monogram">
+                            {nextCard.display_name.slice(0, 1).toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ) : topCard.avatar_url && !brokenImages[topCard.id] ? (
                     <img
                       src={topCard.avatar_url}
                       alt={`${topCard.display_name} portrait`}
@@ -918,15 +1043,33 @@ function DiscoverContent() {
 
                   <div className="swipe-card-bottom">
                     <div className="swipe-card-overlay">
-                      <div className="swipe-status-pill">
-                        <span className="swipe-active-dot" aria-hidden="true" />
-                        <span>Recently Active</span>
-                      </div>
+                      {feedTag === 'doubledate' && nextCard ? (
+                        <span className="double-date-banner-pill">🥂 Double Date · Match with pairs</span>
+                      ) : feedTag === 'hangouts' ? (
+                        <span className="double-date-banner-pill" style={{ borderColor: '#1ee598', color: '#6ee7b7', background: 'rgba(6,46,33,0.75)' }}>
+                          🌿 Group Hangouts · {hangoutTopic}
+                        </span>
+                      ) : feedTag === 'astrology' ? (
+                        <span className="double-date-banner-pill" style={{ borderColor: '#c084fc', color: '#e9d5ff', background: 'rgba(88,28,135,0.55)' }}>
+                          ✨ Astrology Mode · {zodiacBadge}
+                        </span>
+                      ) : feedTag === 'music' ? (
+                        <span className="double-date-banner-pill" style={{ borderColor: '#4ade80', color: '#bbf7d0', background: 'rgba(20,83,45,0.55)' }}>
+                          🎵 Music Mode · Soul &amp; Live Jazz
+                        </span>
+                      ) : (
+                        <div className="swipe-status-pill">
+                          <span className="swipe-active-dot" aria-hidden="true" />
+                          <span>Recently Active</span>
+                        </div>
+                      )}
 
                       <div className="swipe-name-row">
                         <div className="swipe-name-title">
                           <h2 className="tabular-nums">
-                            {topCard.display_name} {topCard.age}
+                            {feedTag === 'doubledate' && nextCard
+                              ? `${topCard.display_name.split(' ')[0]} ${topCard.age} & ${nextCard.display_name.split(' ')[0]} ${nextCard.age}`
+                              : `${topCard.display_name} ${topCard.age}`}
                           </h2>
                           <VerifiedBadge />
                         </div>
@@ -959,6 +1102,16 @@ function DiscoverContent() {
                             </button>
                           </div>
                         </div>
+                      ) : feedTag === 'doubledate' && nextCard ? (
+                        <>
+                          <div className="double-date-quote">
+                            “We’re down for cocktail bar, chill drinks, happy hour, rooftop drinks &amp; trivia night in {topCard.city}.”
+                          </div>
+                          <div className="swipe-card-chips">
+                            <span className="swipe-card-chip accent">{topCard.city}</span>
+                            <span className="swipe-card-chip">Double Date</span>
+                          </div>
+                        </>
                       ) : cardSlide === 0 ? (
                         <>
                           <div className="swipe-section-block">
@@ -977,19 +1130,35 @@ function DiscoverContent() {
                           </div>
                           <div className="swipe-card-chips">
                             <span className="swipe-card-chip accent">{topCard.city}</span>
-                            <span className="swipe-card-chip">18+ Verified</span>
+                            <span className="swipe-card-chip tabular-nums">
+                              12 {settings.distanceUnit === 'km' ? 'km' : 'miles'} away
+                            </span>
+                            {feedTag === 'astrology' && (
+                              <span className="swipe-card-chip">{zodiacBadge}</span>
+                            )}
+                            <button
+                              type="button"
+                              className="swipe-card-chip"
+                              style={{ border: 0, cursor: 'pointer' }}
+                              onClick={() => setPhotoPromptOpen(true)}
+                            >
+                              + Photo Prompt
+                            </button>
                           </div>
                         </>
                       ) : cardSlide === 1 ? (
                         <>
-                          <div className="swipe-card-chips" style={{ marginTop: 8 }}>
-                            <span className="swipe-card-chip accent">{topCard.city}</span>
-                            <span className="swipe-card-chip">{topCard.gender ?? 'Member'}</span>
-                            <span className="swipe-card-chip">Complete profile</span>
+                          <div className="swipe-section-block">
+                            <span className="swipe-section-kicker">Basics &amp; Lifestyle</span>
                           </div>
-                          <p className="swipe-bio-preview">
-                            {topCard.bio || 'Ready to connect on VELO.'}
-                          </p>
+                          <div className="swipe-card-chips">
+                            <span className="swipe-card-chip">{zodiacBadge}</span>
+                            <span className="swipe-card-chip">Non-smoker</span>
+                            <span className="swipe-card-chip">Big time texter</span>
+                            <span className="swipe-card-chip accent">Soul music</span>
+                            <span className="swipe-card-chip">Travel</span>
+                            <span className="swipe-card-chip">Foodie</span>
+                          </div>
                         </>
                       ) : (
                         <div className="swipe-details-sheet" style={{ marginTop: 8 }}>
@@ -1006,7 +1175,7 @@ function DiscoverContent() {
                       )}
                     </div>
 
-                    <div className="swipe-action-dock" aria-label="Profile decisions">
+                    <div className={`swipe-action-dock${exploreTag ? ' light-dock' : ''}`} aria-label="Profile decisions">
                       <button
                         type="button"
                         className="dock-btn dock-btn-sm dock-btn-rewind"
@@ -1204,9 +1373,11 @@ function DiscoverContent() {
             <div className="impression-inner">
               <div className="impression-top">
                 <div>
-                  <span className="impression-eyebrow">Up to 5x your chances to match</span>
-                  <p className="impression-title">
-                    Stand out with First Impressions. Like {impressionPerson.display_name} &amp; add an opener.
+                  <span className="impression-count-pill tabular-nums">
+                    ✈ {impressionsLeft} First Impressions left · 1/3
+                  </span>
+                  <p className="impression-title" style={{ marginTop: 8 }}>
+                    Up to 5x your chances to match! Send {impressionPerson.display_name} an opener.
                   </p>
                 </div>
                 <button
@@ -1240,6 +1411,7 @@ function DiscoverContent() {
                   event.preventDefault();
                   const target = impressionPerson;
                   const note = impressionDraft.trim();
+                  setImpressionsLeft(current => Math.max(0, current - 1));
                   setImpressionPerson(null);
                   void like(target, note || undefined, 'First Impression');
                 }}
@@ -1261,131 +1433,57 @@ function DiscoverContent() {
         )}
 
         {prefsOpen && (
-          <div className="prefs-sheet-backdrop" role="dialog" aria-modal="true" aria-label="My Preferences">
-            <div className="prefs-sheet-topbar">
-              <button
-                type="button"
-                className="btn-text-action"
-                onClick={() => setPrefsOpen(false)}
-                style={{ color: 'var(--ink)', fontWeight: 700, fontSize: 15 }}
-              >
-                ← My Preferences
-              </button>
-              <button type="button" className="btn-primary" onClick={() => setPrefsOpen(false)}>
-                Done
-              </button>
-            </div>
+          <PreferencesSheet
+            prefs={prefs}
+            distanceUnit={settings.distanceUnit}
+            onChange={updatePrefs}
+            onReset={() => {
+              updatePrefs(DEFAULT_PREFS);
+              setExploreTag(null);
+              setFeedTag('foryou');
+              setPrefsOpen(false);
+            }}
+            onClose={() => setPrefsOpen(false)}
+          />
+        )}
 
-            <div className="prefs-sheet-body">
-              <div className="prefs-sentence-card">
-                Showing{' '}
-                <span className="prefs-inline-pill">
-                  {myProfile?.interested_in?.[0] ?? 'Compatible'}
-                </span>{' '}
-                in{' '}
-                <input
-                  className="prefs-inline-pill"
-                  style={{ width: 140, fontWeight: 700 }}
-                  value={cityFilter}
-                  onChange={event => setCityFilter(event.target.value)}
-                  placeholder="Any city"
-                  aria-label="Filter by city"
-                />
-                <br />
-                sorted by{' '}
-                <select
-                  className="prefs-inline-pill"
-                  value={sortOrder}
-                  onChange={event => setSortOrder(event.target.value)}
-                  aria-label="Sort profiles"
-                >
-                  <option value="recommended">Recommended</option>
-                  <option value="age-youngest">Youngest first</option>
-                  <option value="age-oldest">Oldest first</option>
-                  <option value="name">Name A–Z</option>
-                </select>
-              </div>
+        {hangoutsOpen && (
+          <GroupHangoutsSheet
+            activeTopic={hangoutTopic}
+            onSelectTopic={setHangoutTopic}
+            onTryMode={() => {
+              setFeedTag('hangouts');
+              setViewMode('deck');
+              setHangoutsOpen(false);
+            }}
+            onClose={() => setHangoutsOpen(false)}
+          />
+        )}
 
-              <div className="settings-menu-card">
-                <button
-                  type="button"
-                  className="settings-menu-row"
-                  style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                  onClick={() => setDetailedOnly(current => !current)}
-                >
-                  <div>
-                    <strong>Has a detailed bio</strong>
-                    <span>Only show members with longer intros</span>
-                  </div>
-                  <strong style={{ color: detailedOnly ? 'var(--brand)' : 'var(--ink-muted)' }}>
-                    {detailedOnly ? 'On' : 'Off'}
-                  </strong>
-                </button>
-                <button
-                  type="button"
-                  className="settings-menu-row"
-                  style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                  onClick={() => {
-                    setViewMode(viewMode === 'grid' ? 'deck' : 'grid');
-                    setPrefsOpen(false);
-                  }}
-                >
-                  <div>
-                    <strong>Display mode</strong>
-                    <span>{viewMode === 'grid' ? 'Grid browse' : 'Full-bleed Swipe cards'}</span>
-                  </div>
-                  <span className="settings-chevron">›</span>
-                </button>
-                <Link href="/profile" className="settings-menu-row">
-                  <div>
-                    <strong>Who you’re interested in</strong>
-                    <span>Update matching preferences on your profile</span>
-                  </div>
-                  <span className="settings-chevron">›</span>
-                </Link>
-              </div>
+        {photoPromptOpen && (
+          <PhotoPromptSheet
+            selectedTitle={profileExtras.photoPromptTitle}
+            caption={profileExtras.photoPromptCaption}
+            onSave={(title, caption) => {
+              const next = { ...profileExtras, photoPromptTitle: title, photoPromptCaption: caption };
+              setProfileExtras(next);
+              writeLocalState(PROFILE_EXTRAS_KEY, next);
+              setPhotoPromptOpen(false);
+              setNotice(`Saved photo prompt: "${title}"`);
+            }}
+            onClose={() => setPhotoPromptOpen(false)}
+          />
+        )}
 
-              <div className="surface-card" style={{ gap: 10 }}>
-                <strong style={{ fontSize: 14 }}>How are your recommendations lately?</strong>
-                <p style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                  Your feedback helps tune your discovery feed.
-                </p>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <button
-                    type="button"
-                    className={prefsFeedback === 'bad' ? 'btn-primary' : 'btn-secondary'}
-                    onClick={() => setPrefsFeedback('bad')}
-                  >
-                    ✕ Not good
-                  </button>
-                  <button
-                    type="button"
-                    className={prefsFeedback === 'good' ? 'btn-primary' : 'btn-secondary'}
-                    onClick={() => setPrefsFeedback('good')}
-                  >
-                    ✓ Good
-                  </button>
-                </div>
-              </div>
-
-              {hasFilters && (
-                <button
-                  type="button"
-                  className="btn-dark-pill"
-                  onClick={() => {
-                    setCityFilter('');
-                    setSortOrder('recommended');
-                    setDetailedOnly(false);
-                    setExploreTag(null);
-                    setFeedTag('foryou');
-                    setPrefsOpen(false);
-                  }}
-                >
-                  Reset all preferences
-                </button>
-              )}
-            </div>
-          </div>
+        {boostOpen && (
+          <BoostSheet
+            boostActive={boostActive}
+            onActivate={() => {
+              setBoostActive(true);
+              setNotice('Free Boost activated for 30 minutes!');
+            }}
+            onClose={() => setBoostOpen(false)}
+          />
         )}
 
         {reportingPerson && (

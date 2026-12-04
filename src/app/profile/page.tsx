@@ -7,6 +7,21 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import PushNotificationToggle from '@/components/PushNotificationToggle';
+import SettingsView from '@/components/SettingsView';
+import { PhotoPromptSheet } from '@/components/SwipeExtrasModals';
+import {
+  DEFAULT_PREFS,
+  DEFAULT_PROFILE_EXTRAS,
+  DEFAULT_SETTINGS,
+  PREFS_STORAGE_KEY,
+  PROFILE_EXTRAS_KEY,
+  SETTINGS_STORAGE_KEY,
+  readLocalState,
+  writeLocalState,
+  type VeloPrefsState,
+  type VeloProfileExtras,
+  type VeloSettingsState,
+} from '@/lib/velo-local';
 
 type Profile = {
   id: string;
@@ -71,9 +86,45 @@ export default function ProfilePage() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [extras, setExtras] = useState<VeloProfileExtras>(() =>
+    readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS)
+  );
+  const [prefs, setPrefs] = useState<VeloPrefsState>(() =>
+    readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS)
+  );
+  const [settings, setSettings] = useState<VeloSettingsState>(() =>
+    readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS)
+  );
+  const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
+  const [editingInterest, setEditingInterest] = useState<{
+    key: keyof VeloProfileExtras;
+    label: string;
+    value: string;
+  } | null>(null);
   const maxBirthDate = useMemo(() => eighteenYearsAgo(), []);
   const previewAge = useMemo(() => computeAge(birthDate), [birthDate]);
   const previewObjectUrl = useRef<string | null>(null);
+
+  function saveExtras(next: VeloProfileExtras) {
+    setExtras(next);
+    writeLocalState(PROFILE_EXTRAS_KEY, next);
+  }
+
+  function addExtraPhoto(file?: File) {
+    if (!file) return;
+    if (!PHOTO_TYPES.includes(file.type) || file.size > MAX_PHOTO_SIZE) {
+      setMessage('Choose a JPG, PNG, or WebP photo up to 5 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const nextPhotos = [...extras.extraPhotos, reader.result].slice(0, 5);
+        saveExtras({ ...extras, extraPhotos: nextPhotos });
+      }
+    };
+    reader.readAsDataURL(file);
+  }
 
   useEffect(
     () => () => {
@@ -280,129 +331,27 @@ export default function ProfilePage() {
             {message || 'Could not load your profile.'}
           </p>
         ) : view === 'settings' ? (
-          <>
-            <div className="page-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <button
-                  type="button"
-                  className="icon-circle-btn"
-                  aria-label="Back to profile"
-                  onClick={() => setView('main')}
-                >
-                  ‹
-                </button>
-                <h1>Settings</h1>
-              </div>
-            </div>
-
-            <p className="settings-group-label">Account Settings</p>
-            <div className="settings-menu-card">
-              <div className="settings-menu-row">
-                <div>
-                  <strong>Email</strong>
-                  <span>{userEmail || 'Signed-in account'}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="settings-menu-row"
-                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() => setView('edit')}
-              >
-                <div>
-                  <strong>Profile details &amp; photo</strong>
-                  <span className="tabular-nums">{progressPercent}% complete</span>
-                </div>
-                <span className="settings-chevron" aria-hidden="true">›</span>
-              </button>
-              <Link href="/dashboard" className="settings-menu-row">
-                <div>
-                  <strong>Activity overview</strong>
-                  <span>View matches, likes sent, and alerts summary</span>
-                </div>
-                <span className="settings-chevron" aria-hidden="true">›</span>
-              </Link>
-            </div>
-
-            <p className="settings-group-label">Discovery Settings</p>
-            <div className="settings-menu-card">
-              <button
-                type="button"
-                className="settings-menu-row"
-                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() => setView('edit')}
-              >
-                <div>
-                  <strong>City</strong>
-                  <span>{city.trim() || 'Set your city'}</span>
-                </div>
-                <span className="settings-chevron" aria-hidden="true">›</span>
-              </button>
-              <button
-                type="button"
-                className="settings-menu-row"
-                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() => setView('edit')}
-              >
-                <div>
-                  <strong>Show Me</strong>
-                  <span>{formatInterestedIn(interestedIn)}</span>
-                </div>
-                <span className="settings-chevron" aria-hidden="true">›</span>
-              </button>
-              <Link href="/discover" className="settings-menu-row">
-                <div>
-                  <strong>Swipe Deck</strong>
-                  <span>Open discovery &amp; preferences</span>
-                </div>
-                <span className="settings-chevron" aria-hidden="true">›</span>
-              </Link>
-            </div>
-
-            <p className="settings-group-label">App Settings</p>
-            <div className="settings-menu-card">
-              <div className="settings-menu-row" style={{ flexWrap: 'wrap' }}>
-                <div>
-                  <strong>Push Notifications</strong>
-                  <span>Get alerted for new matches and messages</span>
-                </div>
-                <PushNotificationToggle />
-              </div>
-              <Link href="/notifications" className="settings-menu-row">
-                <div>
-                  <strong>Likes &amp; Alerts</strong>
-                  <span>See everyone who liked you and unread activity</span>
-                </div>
-                <span className="settings-chevron" aria-hidden="true">›</span>
-              </Link>
-            </div>
-
-            {isAdmin && (
-              <>
-                <p className="settings-group-label">Trust &amp; Safety</p>
-                <div className="settings-menu-card">
-                  <Link href="/admin/reports" className="settings-menu-row">
-                    <div>
-                      <strong>Moderation Reports</strong>
-                      <span>Review open member safety reports</span>
-                    </div>
-                    <span className="settings-chevron" aria-hidden="true">›</span>
-                  </Link>
-                </div>
-              </>
-            )}
-
-            <button type="button" className="settings-logout-card" onClick={() => void logout()}>
-              Logout
-            </button>
-
-            <div className="settings-version-foot">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="var(--brand)" aria-hidden="true">
-                <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
-              </svg>
-              <span>VELO · Mutual Dating</span>
-            </div>
-          </>
+          <SettingsView
+            userEmail={userEmail}
+            city={city}
+            interestedInLabel={formatInterestedIn(interestedIn)}
+            prefs={prefs}
+            settings={settings}
+            isAdmin={isAdmin}
+            pushToggle={<PushNotificationToggle />}
+            onBack={() => setView('main')}
+            onEditProfile={() => setView('edit')}
+            onOpenMode={() => router.push('/discover')}
+            onPrefsChange={next => {
+              setPrefs(next);
+              writeLocalState(PREFS_STORAGE_KEY, next);
+            }}
+            onSettingsChange={next => {
+              setSettings(next);
+              writeLocalState(SETTINGS_STORAGE_KEY, next);
+            }}
+            onLogout={() => void logout()}
+          />
         ) : view === 'preview' ? (
           <>
             <div className="page-header">
@@ -567,14 +516,50 @@ export default function ProfilePage() {
             </div>
 
             <div className="profile-chip-rail" aria-label="Profile highlights">
-              <span className="profile-chip">{city.trim() || 'Add city'}</span>
-              <span className="profile-chip">{formatInterestedIn(interestedIn)}</span>
+              <button
+                type="button"
+                className="profile-chip"
+                onClick={() => setView('edit')}
+                style={{ cursor: 'pointer' }}
+              >
+                📍 {city.trim() || 'Add city'}
+              </button>
+              <button
+                type="button"
+                className="profile-chip"
+                onClick={() =>
+                  setEditingInterest({ key: 'height', label: 'Height', value: extras.height })
+                }
+                style={{ cursor: 'pointer' }}
+              >
+                📏 {extras.height || 'Height +'}
+              </button>
+              <button
+                type="button"
+                className="profile-chip"
+                onClick={() =>
+                  setEditingInterest({ key: 'jobTitle', label: 'Role / Career', value: extras.jobTitle })
+                }
+                style={{ cursor: 'pointer' }}
+              >
+                💼 {extras.jobTitle || 'Add role +'}
+              </button>
+              <button
+                type="button"
+                className="profile-chip"
+                onClick={() =>
+                  setEditingInterest({
+                    key: 'relationshipGoal',
+                    label: 'Looking for',
+                    value: extras.relationshipGoal,
+                  })
+                }
+                style={{ cursor: 'pointer' }}
+              >
+                ✨ {extras.relationshipGoal}
+              </button>
+              <span className="profile-chip">💬 {extras.languages.join(', ')}</span>
               <span className="profile-chip tabular-nums">{progressPercent}% complete</span>
-              {profile.is_complete && (
-                <Link href="/discover" className="profile-chip" style={{ color: 'var(--brand)' }}>
-                  Swipe ↗
-                </Link>
-              )}
             </div>
 
             {message && (
@@ -584,13 +569,18 @@ export default function ProfilePage() {
             )}
 
             <section className="profile-photos-card" aria-label="My Photos">
-              <h2>My Photos</h2>
-              <div className="profile-photos-grid">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                <h2 style={{ margin: 0 }}>My Photos</h2>
+                <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-muted)' }}>
+                  {1 + extras.extraPhotos.length}/6
+                </span>
+              </div>
+              <div className="profile-photos-grid-6">
                 <div className="profile-photo-frame">
                   {preview && !previewError ? (
                     <Image
                       src={preview}
-                      alt="Profile photo"
+                      alt="Primary profile photo"
                       fill
                       sizes="180px"
                       unoptimized
@@ -604,45 +594,67 @@ export default function ProfilePage() {
                   )}
                 </div>
 
-                <label htmlFor="profile-photo" className="profile-photo-upload-tile">
-                  <svg
-                    width="22"
-                    height="22"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="var(--brand)"
-                    strokeWidth="2.2"
-                    aria-hidden="true"
-                  >
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M12 8v8M8 12h8" />
-                  </svg>
-                  <strong>{preview ? 'Change photo' : 'Add photo'}</strong>
-                  <span>JPG, PNG or WebP</span>
-                </label>
-
-                <button
-                  type="button"
-                  className="profile-photo-upload-tile"
-                  onClick={() => setView('preview')}
-                  style={{ borderStyle: 'solid' }}
-                >
-                  <svg
-                    width="20"
-                    height="20"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    aria-hidden="true"
-                  >
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                  <strong>Card preview</strong>
-                  <span>See how others see you</span>
-                </button>
+                {[0, 1, 2, 3, 4].map(idx => {
+                  const extraUrl = extras.extraPhotos[idx];
+                  if (extraUrl) {
+                    return (
+                      <div key={idx} className="profile-photo-frame">
+                        <img
+                          src={extraUrl}
+                          alt={`Gallery photo ${idx + 2}`}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }}
+                        />
+                        <button
+                          type="button"
+                          className="profile-photo-remove"
+                          aria-label={`Remove photo ${idx + 2}`}
+                          onClick={() =>
+                            saveExtras({
+                              ...extras,
+                              extraPhotos: extras.extraPhotos.filter((_, i) => i !== idx),
+                            })
+                          }
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  }
+                  if (idx === extras.extraPhotos.length) {
+                    return (
+                      <label key={idx} htmlFor="profile-extra-photo" className="profile-photo-upload-tile">
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="var(--brand)"
+                          strokeWidth="2.4"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="12" r="9" />
+                          <path d="M12 8v8M8 12h8" />
+                        </svg>
+                        <strong>Add photo</strong>
+                      </label>
+                    );
+                  }
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      className="profile-photo-upload-tile"
+                      onClick={() => setPhotoPromptOpen(true)}
+                    >
+                      <span style={{ fontSize: 18 }} aria-hidden="true">
+                        +
+                      </span>
+                      <span>Photo slot</span>
+                    </button>
+                  );
+                })}
               </div>
+
               <input
                 id="profile-photo"
                 className="sr-only-input"
@@ -650,74 +662,99 @@ export default function ProfilePage() {
                 accept="image/jpeg,image/png,image/webp"
                 onChange={event => choosePhoto(event.target.files?.[0])}
               />
+              <input
+                id="profile-extra-photo"
+                className="sr-only-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={event => addExtraPhoto(event.target.files?.[0])}
+              />
               <div className="profile-photos-foot">
-                <p className="tabular-nums">
-                  {photo
-                    ? 'New photo ready to save'
-                    : profile.is_complete
-                      ? 'Visible in discovery'
-                      : `${profileProgress} of 7 details added`}
-                </p>
+                <p>Get up to 2x more Likes with 6 pics.</p>
                 {photo ? (
                   <button
                     type="button"
                     className="btn-dark-pill"
-                    style={{ width: 'auto', minHeight: 38, padding: '8px 18px' }}
+                    style={{ width: 'auto', minHeight: 36, padding: '7px 16px' }}
                     disabled={busy}
                     onClick={() => void saveProfileChanges(false)}
                   >
                     {busy ? 'Saving…' : 'Save Photo'}
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    className="btn-dark-pill"
-                    style={{ width: 'auto', minHeight: 38, padding: '8px 18px' }}
-                    onClick={() => setView(current => (current === 'edit' ? 'main' : 'edit'))}
-                  >
-                    {view === 'edit' ? 'Close Editor' : 'Edit Profile'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <label
+                      htmlFor="profile-photo"
+                      className="btn-secondary"
+                      style={{ minHeight: 36, padding: '7px 12px', fontSize: 12, cursor: 'pointer' }}
+                    >
+                      Main Photo
+                    </label>
+                    <button
+                      type="button"
+                      className="btn-dark-pill"
+                      style={{ width: 'auto', minHeight: 36, padding: '7px 18px' }}
+                      onClick={() => setView(current => (current === 'edit' ? 'main' : 'edit'))}
+                    >
+                      {view === 'edit' ? 'Close' : 'Edit'}
+                    </button>
+                  </div>
                 )}
               </div>
             </section>
 
-            <h2 className="profile-section-heading">My Prompts</h2>
-            <section className="prompts-grid" aria-label="My Prompts">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
+              <h2 className="profile-section-heading" style={{ margin: 0 }}>
+                My Prompts
+              </h2>
               <button
                 type="button"
-                className="prompt-square-card"
-                onClick={() => setView('edit')}
+                className="btn-dark-pill"
+                style={{ width: 32, height: 32, minHeight: 32, padding: 0, borderRadius: '50%' }}
+                aria-label="Add photo prompt"
+                onClick={() => setPhotoPromptOpen(true)}
               >
+                +
+              </button>
+            </div>
+            <section className="prompts-grid" style={{ marginTop: 10 }} aria-label="My Prompts">
+              <button type="button" className="prompt-square-card" onClick={() => setView('edit')}>
                 <div>
                   <small>About me</small>
                   <p>{bio.trim() || 'Write a short bio so people know what you enjoy.'}</p>
                 </div>
                 <span className="prompt-pencil-btn" aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <path d="M12 20h9" />
-                    <path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z" />
-                  </svg>
+                  ✎
+                </span>
+              </button>
+
+              <button type="button" className="prompt-square-card" onClick={() => setPhotoPromptOpen(true)}>
+                <div>
+                  <small>{extras.photoPromptTitle}</small>
+                  <p>{extras.photoPromptCaption || 'Tap to answer a photo prompt.'}</p>
+                </div>
+                <span className="prompt-pencil-btn" aria-hidden="true">
+                  ✎
                 </span>
               </button>
 
               <button
                 type="button"
                 className="prompt-square-card"
-                onClick={() => setView('edit')}
+                onClick={() =>
+                  setEditingInterest({
+                    key: 'prompt3Answer',
+                    label: extras.prompt3Title,
+                    value: extras.prompt3Answer,
+                  })
+                }
               >
                 <div>
-                  <small>Looking for &amp; City</small>
-                  <p>
-                    {interestedIn
-                      ? `${formatInterestedIn(interestedIn)} · ${city.trim() || 'Add city'}`
-                      : 'Choose who you want to meet'}
-                  </p>
+                  <small>{extras.prompt3Title}</small>
+                  <p>{extras.prompt3Answer || 'Select a prompt & write your answer.'}</p>
                 </div>
                 <span className="prompt-pencil-btn" aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <path d="M12 20h9" />
-                    <path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z" />
-                  </svg>
+                  ✎
                 </span>
               </button>
             </section>
@@ -730,7 +767,88 @@ export default function ProfilePage() {
               <span className="velo-free-badge">Included ✓</span>
             </Link>
 
-            <h2 className="profile-section-heading">My Basics</h2>
+            <div className="velo-perks-strip" aria-label="VELO included perks">
+              <div className="velo-perk-stat">
+                <strong>Unlimited</strong>
+                <span>Priority Likes</span>
+              </div>
+              <div className="velo-perk-stat">
+                <strong>Free</strong>
+                <span>Profile Boosts</span>
+              </div>
+              <div className="velo-perk-stat">
+                <strong>∞</strong>
+                <span>Free Rewinds</span>
+              </div>
+            </div>
+
+            <h2 className="profile-section-heading">My Interests</h2>
+            <div className="interests-grid" aria-label="My Interests">
+              {(
+                [
+                  { key: 'currentlyInto', label: 'Currently Into', icon: '⚡' },
+                  { key: 'movieNight', label: 'Movie night', icon: '🎬' },
+                  { key: 'watching', label: 'Watching', icon: '📺' },
+                  { key: 'rootingFor', label: 'Rooting for', icon: '🏆' },
+                  { key: 'playing', label: 'Playing', icon: '🎮' },
+                  { key: 'listening', label: 'Listening', icon: '🎧' },
+                ] as Array<{ key: keyof VeloProfileExtras; label: string; icon: string }>
+              ).map(item => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className="interest-tile"
+                  onClick={() =>
+                    setEditingInterest({
+                      key: item.key,
+                      label: item.label,
+                      value: String(extras[item.key] ?? ''),
+                    })
+                  }
+                >
+                  <div className="interest-tile-top">
+                    <span className="interest-tile-kicker">
+                      {item.icon} {item.label}
+                    </span>
+                    <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>✎</span>
+                  </div>
+                  <p className="interest-tile-val">{String(extras[item.key] ?? '')}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="settings-menu-card" style={{ marginBottom: 16 }}>
+              <button
+                type="button"
+                className="settings-menu-row"
+                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+                onClick={() => saveExtras({ ...extras, spotifyConnected: !extras.spotifyConnected })}
+              >
+                <div>
+                  <strong>🎧 Top artists</strong>
+                  <span>{extras.spotifyConnected ? extras.topArtists : 'Connect Spotify'}</span>
+                </div>
+                <span className="velo-free-badge">
+                  {extras.spotifyConnected ? 'Connected ✓' : 'Connect'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="settings-menu-row"
+                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+                onClick={() => saveExtras({ ...extras, duolingoConnected: !extras.duolingoConnected })}
+              >
+                <div>
+                  <strong>🦉 Connect Duolingo</strong>
+                  <span>{extras.duolingoConnected ? extras.duolingoCourse : 'Add Courses & Streak'}</span>
+                </div>
+                <span className="velo-free-badge">
+                  {extras.duolingoConnected ? 'Connected ✓' : 'Add Courses'}
+                </span>
+              </button>
+            </div>
+
+            <h2 className="profile-section-heading">My Basics &amp; Lifestyle</h2>
             <div className="settings-menu-card" style={{ marginBottom: 16 }}>
               <button
                 type="button"
@@ -743,6 +861,38 @@ export default function ProfilePage() {
                   <span className="tabular-nums">
                     {gender || 'Add gender'}
                     {previewAge ? ` · ${previewAge}` : ''}
+                  </span>
+                </div>
+                <span className="settings-chevron" aria-hidden="true">›</span>
+              </button>
+              <button
+                type="button"
+                className="settings-menu-row"
+                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+                onClick={() =>
+                  setEditingInterest({ key: 'zodiac', label: 'Zodiac', value: extras.zodiac })
+                }
+              >
+                <div>
+                  <strong>Basics</strong>
+                  <span>
+                    {extras.zodiac} · {extras.education} · {extras.familyPlans}
+                  </span>
+                </div>
+                <span className="settings-chevron" aria-hidden="true">›</span>
+              </button>
+              <button
+                type="button"
+                className="settings-menu-row"
+                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+                onClick={() =>
+                  setEditingInterest({ key: 'pets', label: 'Pets & Lifestyle', value: extras.pets })
+                }
+              >
+                <div>
+                  <strong>Lifestyle</strong>
+                  <span>
+                    {extras.pets} · {extras.smoking} · {extras.drinking}
                   </span>
                 </div>
                 <span className="settings-chevron" aria-hidden="true">›</span>
@@ -878,6 +1028,65 @@ export default function ProfilePage() {
               </section>
             )}
           </>
+        )}
+        {photoPromptOpen && (
+          <PhotoPromptSheet
+            selectedTitle={extras.photoPromptTitle}
+            caption={extras.photoPromptCaption}
+            onSave={(title, caption) => {
+              saveExtras({ ...extras, photoPromptTitle: title, photoPromptCaption: caption });
+              setPhotoPromptOpen(false);
+            }}
+            onClose={() => setPhotoPromptOpen(false)}
+          />
+        )}
+
+        {editingInterest && (
+          <div
+            className="report-backdrop"
+            role="presentation"
+            onMouseDown={e => {
+              if (e.target === e.currentTarget) setEditingInterest(null);
+            }}
+          >
+            <section className="report-dialog" role="dialog" aria-modal="true">
+              <button
+                type="button"
+                className="report-close"
+                onClick={() => setEditingInterest(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+              <span className="eyebrow-line">Profile Highlight</span>
+              <h2>Edit {editingInterest.label}</h2>
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  saveExtras({
+                    ...extras,
+                    [editingInterest.key]: editingInterest.value.trim(),
+                  });
+                  setEditingInterest(null);
+                }}
+              >
+                <input
+                  value={editingInterest.value}
+                  onChange={e =>
+                    setEditingInterest(curr => (curr ? { ...curr, value: e.target.value } : null))
+                  }
+                  placeholder={`Enter ${editingInterest.label.toLowerCase()}...`}
+                  maxLength={120}
+                />
+                <div className="report-dialog-foot">
+                  <span />
+                  <button type="submit" className="btn-primary">
+                    Save Highlight
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
         )}
       </main>
     </div>

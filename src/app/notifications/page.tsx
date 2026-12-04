@@ -37,7 +37,7 @@ type MyProfile = {
   interested_in: string[] | null;
 };
 
-type LikesTab = 'all' | 'type' | 'recent' | 'alerts';
+type LikesTab = 'type' | 'all' | 'recent' | 'distance' | 'online' | 'alerts';
 
 function isCompatible(me: MyProfile | null, person: LikedByMember) {
   if (!me?.gender || !me.interested_in?.length) return true;
@@ -282,13 +282,17 @@ export default function NotificationsPage() {
   const unreadCount = items.filter(item => !item.read_at).length;
 
   const visibleLikes = useMemo(() => {
+    const base = [...pendingLikes];
     if (tab === 'type') {
-      return pendingLikes.filter(person => isCompatible(myProfile, person));
+      return base.filter(person => isCompatible(myProfile, person));
     }
-    if (tab === 'recent') {
-      return pendingLikes;
+    if (tab === 'distance') {
+      return base.sort((a, b) => (a.city || '').localeCompare(b.city || ''));
     }
-    return pendingLikes;
+    if (tab === 'online') {
+      return base.sort((a, b) => b.age - a.age);
+    }
+    return base;
   }, [myProfile, pendingLikes, tab]);
 
   return (
@@ -313,15 +317,6 @@ export default function NotificationsPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'all'}
-            className={tab === 'all' ? 'likes-filter-pill active tabular-nums' : 'likes-filter-pill tabular-nums'}
-            onClick={() => setTab('all')}
-          >
-            All Likes{pendingLikes.length > 0 ? ` · ${pendingLikes.length}` : ''}
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-selected={tab === 'type'}
             className={tab === 'type' ? 'likes-filter-pill active' : 'likes-filter-pill'}
             onClick={() => setTab('type')}
@@ -331,11 +326,38 @@ export default function NotificationsPage() {
           <button
             type="button"
             role="tab"
+            aria-selected={tab === 'all'}
+            className={tab === 'all' ? 'likes-filter-pill active tabular-nums' : 'likes-filter-pill tabular-nums'}
+            onClick={() => setTab('all')}
+          >
+            All Likes{pendingLikes.length > 0 ? ` · ${pendingLikes.length}` : ''}
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab === 'recent'}
             className={tab === 'recent' ? 'likes-filter-pill active' : 'likes-filter-pill'}
             onClick={() => setTab('recent')}
           >
             Most Recent
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'distance'}
+            className={tab === 'distance' ? 'likes-filter-pill active' : 'likes-filter-pill'}
+            onClick={() => setTab('distance')}
+          >
+            Distance
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'online'}
+            className={tab === 'online' ? 'likes-filter-pill active' : 'likes-filter-pill'}
+            onClick={() => setTab('online')}
+          >
+            Last Online
           </button>
           <button
             type="button"
