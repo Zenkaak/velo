@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -350,7 +351,7 @@ export default function MatchesPage() {
                     <div key={match.id} className="new-match-tile">
                       <Link href={`/messages/${match.id}`} className="new-match-avatar">
                         {match.person.avatar_url && !brokenImages[match.person.id] ? (
-                          <img
+                          <Image unoptimized width={1200} height={1200}
                             src={match.person.avatar_url}
                             alt={`${match.person.display_name} portrait`}
                             loading="lazy"
@@ -392,7 +393,7 @@ export default function MatchesPage() {
                       <div className="inbox-main-link">
                         <Link href={`/messages/${match.id}`} className="inbox-avatar">
                           {match.person.avatar_url && !brokenImages[match.person.id] ? (
-                            <img
+                            <Image unoptimized width={1200} height={1200}
                               src={match.person.avatar_url}
                               alt={`${match.person.display_name} avatar`}
                               loading="lazy"
