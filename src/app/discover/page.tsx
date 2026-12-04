@@ -122,7 +122,7 @@ export default function DiscoverPage() {
       if (likeError && likeError.code !== '23505') throw likeError;
 
       const { data: reciprocal, error: reciprocalError } = await supabase
-        .from('likes').select('id').eq('from_user', person.id).eq('to_user', user.id).maybeSingle();
+        .from('likes').select('from_user').eq('from_user', person.id).eq('to_user', user.id).maybeSingle();
       if (reciprocalError) throw reciprocalError;
 
       if (reciprocal) {
