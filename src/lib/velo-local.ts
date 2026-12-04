@@ -30,6 +30,7 @@ export type VeloPrefsState = {
 
 export type VeloProfileExtras = {
   extraPhotos: string[];
+  interests: string[];
   height: string;
   jobTitle: string;
   relationshipGoal: string;
@@ -116,6 +117,7 @@ export const DEFAULT_PREFS: VeloPrefsState = {
 
 export const DEFAULT_PROFILE_EXTRAS: VeloProfileExtras = {
   extraPhotos: [],
+  interests: [],
   height: '',
   jobTitle: '',
   relationshipGoal: 'Long-term partner',
