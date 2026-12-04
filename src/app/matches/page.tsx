@@ -28,6 +28,7 @@ export default function MatchesPage() {
   const [busyBlock, setBusyBlock] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
@@ -216,8 +217,17 @@ export default function MatchesPage() {
     setNotice('Your report has been submitted for review.');
   }
 
-  const newMatches = matches.filter(match => !match.latestMessage);
-  const conversations = matches.filter(match => Boolean(match.latestMessage));
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredMatches = normalizedQuery
+    ? matches.filter(
+        match =>
+          match.person.display_name.toLowerCase().includes(normalizedQuery) ||
+          match.person.city.toLowerCase().includes(normalizedQuery) ||
+          (match.latestMessage?.body.toLowerCase().includes(normalizedQuery) ?? false)
+      )
+    : matches;
+  const newMatches = filteredMatches.filter(match => !match.latestMessage);
+  const conversations = filteredMatches.filter(match => Boolean(match.latestMessage));
 
   return (
     <div className="member-shell">
@@ -225,10 +235,10 @@ export default function MatchesPage() {
       <main className="page-main page-main-narrow">
         <div className="page-header">
           <div>
-            <h1>Matches</h1>
+            <h1>Chat</h1>
           </div>
           <Link className="btn-secondary" href="/discover">
-            Discover ↗
+            Swipe ↗
           </Link>
         </div>
 
@@ -247,18 +257,35 @@ export default function MatchesPage() {
           <p className="status-text">Loading matches…</p>
         ) : matches.length === 0 ? (
           <div className="empty-state">
-            <h2>No matches yet.</h2>
-            <p>When someone you like likes you back, they appear here ready to message.</p>
+            <h2>Get swiping.</h2>
+            <p>When you match with other members, they appear here ready to message.</p>
             <Link className="btn-primary" href="/discover">
               Open discovery ↗
             </Link>
           </div>
         ) : (
           <>
+            <div className="matches-search-wrap">
+              <span className="matches-search-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+              </span>
+              <input
+                type="search"
+                aria-label="Search matches"
+                className="matches-search-input"
+                value={searchQuery}
+                onChange={event => setSearchQuery(event.target.value)}
+                placeholder={`Search ${matches.length} ${matches.length === 1 ? 'match' : 'matches'}…`}
+              />
+            </div>
+
             {newMatches.length > 0 && (
               <section aria-label="New matches">
                 <p className="matches-section-label tabular-nums">
-                  New matches · {newMatches.length}
+                  New Matches · {newMatches.length}
                 </p>
                 <div className="new-matches-strip">
                   {newMatches.map(match => (
@@ -390,8 +417,12 @@ export default function MatchesPage() {
                 </div>
               ) : (
                 <div className="surface-card">
-                  <h2>Start a conversation.</h2>
-                  <p>Tap any new match above to send your first message.</p>
+                  <h2>{normalizedQuery ? 'No matching chats.' : 'Start a conversation.'}</h2>
+                  <p>
+                    {normalizedQuery
+                      ? 'Try searching another name, city, or keyword.'
+                      : 'Tap any new match above to send your first message.'}
+                  </p>
                 </div>
               )}
             </section>

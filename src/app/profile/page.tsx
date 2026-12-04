@@ -45,6 +45,7 @@ function computeAge(birthDate: string) {
 export default function ProfilePage() {
   const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [tab, setTab] = useState<'edit' | 'preview'>('edit');
   const [name, setName] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [gender, setGender] = useState('');
@@ -227,16 +228,38 @@ export default function ProfilePage() {
   return (
     <div className="member-shell">
       <MemberNav />
-      <main className="page-main">
+      <main className="page-main page-main-narrow">
         <div className="page-header">
           <div>
-            <h1>Your profile</h1>
+            <h1>Profile</h1>
           </div>
-          {profile?.is_complete && (
-            <Link className="btn-primary" href="/discover">
-              Open discovery ↗
-            </Link>
-          )}
+          <div className="discover-controls-row">
+            <div className="view-mode-switch" role="tablist" aria-label="Profile mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'edit'}
+                className={tab === 'edit' ? 'selected' : ''}
+                onClick={() => setTab('edit')}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'preview'}
+                className={tab === 'preview' ? 'selected' : ''}
+                onClick={() => setTab('preview')}
+              >
+                Preview
+              </button>
+            </div>
+            {profile?.is_complete && (
+              <Link className="btn-primary" href="/discover">
+                Swipe ↗
+              </Link>
+            )}
+          </div>
         </div>
 
         {loading ? (
@@ -246,44 +269,123 @@ export default function ProfilePage() {
             {message || 'Could not load your profile.'}
           </p>
         ) : (
-          <div className="profile-layout">
-            <aside className="profile-sidebar">
-              <div className="deck-card">
-                <div className="deck-photo">
+          <>
+            <div className="profile-top-card">
+              <div className="profile-identity">
+                <div className="profile-avatar-ring">
                   {preview && !previewError ? (
                     <Image
                       src={preview}
-                      alt="Live preview of your discovery card"
+                      alt={name.trim() || 'Your avatar'}
                       fill
-                      sizes="340px"
+                      sizes="60px"
                       unoptimized
                       style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                       onError={() => setPreviewError(true)}
                     />
                   ) : (
-                    <span className="member-monogram">
+                    <span>{(name.trim().slice(0, 1) || 'V').toUpperCase()}</span>
+                  )}
+                </div>
+                <div>
+                  <h2 className="tabular-nums">
+                    {name.trim() || 'Your name'}
+                    {previewAge ? `, ${previewAge}` : ''}
+                  </h2>
+                  <p className="tabular-nums">
+                    {city.trim() || 'Add city'} · {progressPercent}% complete
+                  </p>
+                </div>
+              </div>
+              <Link className="text-anchor" href="/dashboard">
+                Overview &amp; Settings ›
+              </Link>
+            </div>
+
+            {tab === 'preview' ? (
+              <div className="profile-preview-wrap">
+                <article className="swipe-card">
+                  {preview && !previewError ? (
+                    <Image
+                      src={preview}
+                      alt="Live preview of your discovery card"
+                      fill
+                      sizes="390px"
+                      unoptimized
+                      style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                      onError={() => setPreviewError(true)}
+                    />
+                  ) : (
+                    <span className="swipe-card-monogram">
                       {(name.trim().slice(0, 1) || 'V').toUpperCase()}
                     </span>
                   )}
-                </div>
-                <div className="deck-body">
-                  <div className="deck-body-top">
-                    <div>
-                      <h2 className="tabular-nums">
-                        {name.trim() || 'Your name'}
-                        {previewAge ? `, ${previewAge}` : ''}
-                      </h2>
-                      <div className="member-meta-line">
-                        <span>{city.trim() || 'Your city'}</span>
-                        <span aria-hidden="true"> · </span>
-                        <span>Card preview</span>
+                  <div className="swipe-card-bars" aria-hidden="true">
+                    <span className="active" />
+                    <span />
+                    <span />
+                  </div>
+                  <div className="swipe-card-scrim" />
+                  <div className="swipe-card-overlay">
+                    <div className="swipe-active-meta">
+                      <span className="swipe-active-dot" aria-hidden="true" />
+                      <span>Active · {city.trim() || 'Your city'}</span>
+                    </div>
+                    <div className="swipe-name-row">
+                      <div className="swipe-name-title">
+                        <h2 className="tabular-nums">
+                          {name.trim() || 'Your name'}
+                          {previewAge ? ` ${previewAge}` : ''}
+                        </h2>
                       </div>
                     </div>
+                    <p className="swipe-bio-preview">
+                      {bio.trim() || 'Your bio appears here when people discover you.'}
+                    </p>
                   </div>
-                  <p className="member-bio" style={{ marginBottom: 0 }}>
-                    {bio.trim() || 'Your bio appears here in discovery.'}
-                  </p>
-                  <div className="profile-photo-control">
+                </article>
+              </div>
+            ) : (
+              <div className="profile-layout">
+                <aside className="profile-sidebar">
+                  <div className="profile-photo-card">
+                    <h3>My Photo</h3>
+                    <div className="profile-photo-slots">
+                      <div className="profile-photo-frame">
+                        {preview && !previewError ? (
+                          <Image
+                            src={preview}
+                            alt="Profile photo"
+                            fill
+                            sizes="180px"
+                            unoptimized
+                            style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                            onError={() => setPreviewError(true)}
+                          />
+                        ) : (
+                          <span className="member-monogram" style={{ fontSize: 38 }}>
+                            {(name.trim().slice(0, 1) || 'V').toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+
+                      <label htmlFor="profile-photo" className="profile-photo-upload-tile">
+                        <svg
+                          width="22"
+                          height="22"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="var(--brand)"
+                          strokeWidth="2.2"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="12" r="9" />
+                          <path d="M12 8v8M8 12h8" />
+                        </svg>
+                        <strong>{preview ? 'Change photo' : 'Add photo'}</strong>
+                        <span>JPG, PNG or WebP · 5 MB</span>
+                      </label>
+                    </div>
                     <input
                       id="profile-photo"
                       className="sr-only-input"
@@ -291,137 +393,137 @@ export default function ProfilePage() {
                       accept="image/jpeg,image/png,image/webp"
                       onChange={event => choosePhoto(event.target.files?.[0])}
                     />
-                    <div className="photo-upload-row">
-                      <label htmlFor="profile-photo" className="btn-secondary">
-                        {preview ? 'Change photo' : 'Upload photo'}
+                  </div>
+                </aside>
+
+                <section className="profile-form-card">
+                  <div className="profile-progress-band">
+                    <div className="progress-header">
+                      <div>
+                        <span className="eyebrow-line">Profile completion</span>
+                        <div className="progress-caption tabular-nums" style={{ marginTop: 2 }}>
+                          <span>
+                            {progressPercent === 100
+                              ? 'Visible in discovery'
+                              : `${profileProgress} of 7 details added`}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="progress-pct tabular-nums">{progressPercent}%</span>
+                    </div>
+                    <div className="progress-track">
+                      <span style={{ width: `${progressPercent}%` }} />
+                    </div>
+                  </div>
+
+                  <form className="profile-form-grid" onSubmit={save}>
+                    <div className="field-group">
+                      <label htmlFor="profile-name">Display name</label>
+                      <input
+                        id="profile-name"
+                        required
+                        maxLength={60}
+                        value={name}
+                        onChange={event => setName(event.target.value)}
+                        placeholder="How should people call you?"
+                      />
+                    </div>
+
+                    <div className="field-group">
+                      <label htmlFor="profile-birth">Date of birth (18+)</label>
+                      <input
+                        id="profile-birth"
+                        required
+                        type="date"
+                        min="1900-01-01"
+                        max={maxBirthDate}
+                        value={birthDate}
+                        onChange={event => setBirthDate(event.target.value)}
+                      />
+                    </div>
+
+                    <div className="field-group">
+                      <label htmlFor="profile-gender">Gender</label>
+                      <select
+                        id="profile-gender"
+                        required
+                        value={gender}
+                        onChange={event => setGender(event.target.value)}
+                      >
+                        <option value="">Select your gender</option>
+                        <option value="woman">Woman</option>
+                        <option value="man">Man</option>
+                        <option value="non-binary">Non-binary</option>
+                        <option value="prefer-not-to-say">Prefer not to say</option>
+                      </select>
+                    </div>
+
+                    <div className="field-group">
+                      <label htmlFor="profile-interested">Interested in</label>
+                      <select
+                        id="profile-interested"
+                        required
+                        value={interestedIn}
+                        onChange={event => setInterestedIn(event.target.value)}
+                      >
+                        <option value="">Choose who you’re interested in</option>
+                        <option value="men">Men</option>
+                        <option value="women">Women</option>
+                        <option value="non-binary">Non-binary people</option>
+                        <option value="everyone">Everyone</option>
+                      </select>
+                    </div>
+
+                    <div className="field-group profile-form-full">
+                      <label htmlFor="profile-city">City</label>
+                      <input
+                        id="profile-city"
+                        required
+                        maxLength={80}
+                        value={city}
+                        onChange={event => setCity(event.target.value)}
+                        placeholder="e.g. Nairobi"
+                      />
+                    </div>
+
+                    <div className="field-group profile-form-full">
+                      <label htmlFor="profile-bio">
+                        About me <span className="field-optional tabular-nums">({bio.length}/500)</span>
                       </label>
-                      <span>JPG, PNG or WebP · 5 MB max</span>
+                      <textarea
+                        id="profile-bio"
+                        required
+                        rows={4}
+                        maxLength={500}
+                        value={bio}
+                        onChange={event => setBio(event.target.value)}
+                        placeholder="What makes you, you?"
+                      />
                     </div>
-                  </div>
-                </div>
-              </div>
-            </aside>
 
-            <section className="profile-form-card">
-              <div className="profile-progress-band">
-                <div className="progress-header">
-                  <div>
-                    <span className="eyebrow-line">Profile completion</span>
-                    <div className="progress-caption tabular-nums" style={{ marginTop: 2 }}>
-                      <span>
-                        {progressPercent === 100
-                          ? 'Visible in discovery'
-                          : `${profileProgress} of 7 details added`}
-                      </span>
+                    <div className="profile-form-full card-action-row" style={{ marginTop: 4 }}>
+                      <button className="btn-primary" disabled={busy}>
+                        {busy ? 'Saving…' : 'Save profile ↗'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => setTab('preview')}
+                      >
+                        Preview card
+                      </button>
                     </div>
-                  </div>
-                  <span className="progress-pct tabular-nums">{progressPercent}%</span>
-                </div>
-                <div className="progress-track">
-                  <span style={{ width: `${progressPercent}%` }} />
-                </div>
+                  </form>
+
+                  {message && (
+                    <p className="banner-notice" role="status" style={{ marginTop: 16, marginBottom: 0 }}>
+                      {message}
+                    </p>
+                  )}
+                </section>
               </div>
-
-              <form className="profile-form-grid" onSubmit={save}>
-                <div className="field-group">
-                  <label htmlFor="profile-name">Display name</label>
-                  <input
-                    id="profile-name"
-                    required
-                    maxLength={60}
-                    value={name}
-                    onChange={event => setName(event.target.value)}
-                    placeholder="How should people call you?"
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label htmlFor="profile-birth">Date of birth (18+)</label>
-                  <input
-                    id="profile-birth"
-                    required
-                    type="date"
-                    min="1900-01-01"
-                    max={maxBirthDate}
-                    value={birthDate}
-                    onChange={event => setBirthDate(event.target.value)}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label htmlFor="profile-gender">Gender</label>
-                  <select
-                    id="profile-gender"
-                    required
-                    value={gender}
-                    onChange={event => setGender(event.target.value)}
-                  >
-                    <option value="">Select your gender</option>
-                    <option value="woman">Woman</option>
-                    <option value="man">Man</option>
-                    <option value="non-binary">Non-binary</option>
-                    <option value="prefer-not-to-say">Prefer not to say</option>
-                  </select>
-                </div>
-
-                <div className="field-group">
-                  <label htmlFor="profile-interested">Interested in</label>
-                  <select
-                    id="profile-interested"
-                    required
-                    value={interestedIn}
-                    onChange={event => setInterestedIn(event.target.value)}
-                  >
-                    <option value="">Choose who you’re interested in</option>
-                    <option value="men">Men</option>
-                    <option value="women">Women</option>
-                    <option value="non-binary">Non-binary people</option>
-                    <option value="everyone">Everyone</option>
-                  </select>
-                </div>
-
-                <div className="field-group profile-form-full">
-                  <label htmlFor="profile-city">City</label>
-                  <input
-                    id="profile-city"
-                    required
-                    maxLength={80}
-                    value={city}
-                    onChange={event => setCity(event.target.value)}
-                    placeholder="e.g. Nairobi"
-                  />
-                </div>
-
-                <div className="field-group profile-form-full">
-                  <label htmlFor="profile-bio">Bio</label>
-                  <textarea
-                    id="profile-bio"
-                    required
-                    rows={4}
-                    maxLength={500}
-                    value={bio}
-                    onChange={event => setBio(event.target.value)}
-                    placeholder="What makes you, you?"
-                  />
-                </div>
-
-                <div className="profile-form-full card-action-row" style={{ marginTop: 4 }}>
-                  <button className="btn-primary" disabled={busy}>
-                    {busy ? 'Saving…' : 'Save profile ↗'}
-                  </button>
-                  <Link className="text-anchor" href="/dashboard">
-                    Overview
-                  </Link>
-                </div>
-              </form>
-
-              {message && (
-                <p className="banner-notice" role="status" style={{ marginTop: 16, marginBottom: 0 }}>
-                  {message}
-                </p>
-              )}
-            </section>
-          </div>
+            )}
+          </>
         )}
       </main>
     </div>

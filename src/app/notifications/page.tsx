@@ -22,6 +22,7 @@ export default function NotificationsPage() {
   const [actors, setActors] = useState<Record<string, Actor>>({});
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -110,6 +111,7 @@ export default function NotificationsPage() {
   }
 
   const unreadCount = items.filter(item => !item.read_at).length;
+  const visibleItems = filter === 'unread' ? items.filter(item => !item.read_at) : items;
 
   return (
     <div className="member-shell">
@@ -119,11 +121,33 @@ export default function NotificationsPage() {
           <div>
             <h1>Alerts</h1>
           </div>
-          {unreadCount > 0 && (
-            <button type="button" className="btn-secondary" onClick={markAllRead}>
-              Mark all read
-            </button>
-          )}
+          <div className="discover-controls-row">
+            <div className="view-mode-switch" role="tablist" aria-label="Filter alerts">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filter === 'all'}
+                className={filter === 'all' ? 'selected' : ''}
+                onClick={() => setFilter('all')}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filter === 'unread'}
+                className={filter === 'unread' ? 'selected' : ''}
+                onClick={() => setFilter('unread')}
+              >
+                Unread · {unreadCount}
+              </button>
+            </div>
+            {unreadCount > 0 && (
+              <button type="button" className="btn-secondary" onClick={markAllRead}>
+                Mark read
+              </button>
+            )}
+          </div>
         </div>
 
         {error && (
@@ -134,9 +158,9 @@ export default function NotificationsPage() {
 
         {loading ? (
           <p className="status-text">Checking your updates…</p>
-        ) : items.length ? (
+        ) : visibleItems.length ? (
           <div className="notification-list">
-            {items.map(item => {
+            {visibleItems.map(item => {
               const actor = actors[item.actor_id];
               return (
                 <Link
@@ -193,11 +217,21 @@ export default function NotificationsPage() {
           </div>
         ) : (
           <div className="empty-state">
-            <h2>All quiet for now.</h2>
-            <p>When you match with someone or receive a message, you’ll find an alert here.</p>
-            <Link className="btn-primary" href="/matches">
-              View matches ↗
-            </Link>
+            <h2>{filter === 'unread' && items.length > 0 ? 'You’re all caught up.' : 'All quiet for now.'}</h2>
+            <p>
+              {filter === 'unread' && items.length > 0
+                ? 'Every alert has been read.'
+                : 'When you match with someone or receive a message, you’ll find an alert here.'}
+            </p>
+            {filter === 'unread' && items.length > 0 ? (
+              <button type="button" className="btn-primary" onClick={() => setFilter('all')}>
+                Show all alerts
+              </button>
+            ) : (
+              <Link className="btn-primary" href="/matches">
+                View matches ↗
+              </Link>
+            )}
           </div>
         )}
       </main>

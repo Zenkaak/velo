@@ -72,7 +72,7 @@ export default function DashboardPage() {
           setUnreadAlerts(alertsRes.count ?? 0);
         }
       } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : 'Could not load your dashboard.');
+        if (active) setError(e instanceof Error ? e.message : 'Could not load your overview.');
       } finally {
         if (active) setLoading(false);
       }
@@ -115,7 +115,7 @@ export default function DashboardPage() {
             {email && <p className="page-lead">{email}</p>}
           </div>
           <Link className="btn-primary" href={ready ? '/discover' : '/profile'}>
-            {ready ? 'Open discovery ↗' : 'Complete profile ↗'}
+            {ready ? 'Swipe now ↗' : 'Complete profile ↗'}
           </Link>
         </div>
 
@@ -127,55 +127,70 @@ export default function DashboardPage() {
           </p>
         ) : (
           <div className="dash-stack">
-            <div className="dash-metrics-row">
-              <Link href="/matches" className="dash-metric-card">
+            <div className="kpi-strip-card">
+              <Link href="/matches" className="kpi-strip-item">
                 <strong className="tabular-nums">{matchCount}</strong>
                 <span>Matches</span>
               </Link>
-              <Link href="/discover" className="dash-metric-card">
+              <Link href="/discover" className="kpi-strip-item">
                 <strong className="tabular-nums">{likesCount}</strong>
                 <span>Likes sent</span>
               </Link>
-              <Link href="/notifications" className="dash-metric-card">
+              <Link href="/notifications" className="kpi-strip-item">
                 <strong className="tabular-nums">{unreadAlerts}</strong>
                 <span>Unread alerts</span>
               </Link>
             </div>
 
             <div className="dashboard-grid">
+              <div className="settings-menu-card">
+                <Link href="/profile" className="settings-menu-row">
+                  <div>
+                    <strong>Edit profile &amp; photo</strong>
+                    <span className="tabular-nums">
+                      {ready ? '100% complete · Visible in discovery' : `${progress}% complete`}
+                    </span>
+                  </div>
+                  <span className="settings-chevron" aria-hidden="true">›</span>
+                </Link>
+                <Link href="/discover" className="settings-menu-row">
+                  <div>
+                    <strong>Discovery preferences</strong>
+                    <span>
+                      {profile?.interested_in?.[0]
+                        ? `Showing ${profile.interested_in[0]} · ${profile.city ?? 'All cities'}`
+                        : 'Set who you want to meet'}
+                    </span>
+                  </div>
+                  <span className="settings-chevron" aria-hidden="true">›</span>
+                </Link>
+                <Link href="/matches" className="settings-menu-row">
+                  <div>
+                    <strong>Matches &amp; conversations</strong>
+                    <span className="tabular-nums">{matchCount} active mutual matches</span>
+                  </div>
+                  <span className="settings-chevron" aria-hidden="true">›</span>
+                </Link>
+                <Link href="/notifications" className="settings-menu-row">
+                  <div>
+                    <strong>Alerts inbox</strong>
+                    <span className="tabular-nums">{unreadAlerts} unread updates</span>
+                  </div>
+                  <span className="settings-chevron" aria-hidden="true">›</span>
+                </Link>
+              </div>
+
               <article className="surface-card">
                 <div className="progress-header">
-                  <h2>Profile</h2>
+                  <h2>Push alerts</h2>
                   <span className="progress-pct tabular-nums">{progress}%</span>
                 </div>
-                <p>
-                  {ready
-                    ? 'Your profile is complete and visible in discovery.'
-                    : `Complete ${7 - completed} remaining detail${7 - completed === 1 ? '' : 's'} to appear in discovery.`}
-                </p>
+                <p>Get notified on this device when someone matches or messages you.</p>
                 <div className="progress-track">
                   <span style={{ width: `${progress}%` }} />
                 </div>
-                <div className="card-action-row">
-                  <Link className="btn-secondary" href="/profile">
-                    {profile ? 'Edit profile' : 'Create profile'}
-                  </Link>
-                  <Link className="text-anchor" href="/matches">
-                    View matches →
-                  </Link>
-                </div>
-              </article>
-
-              <article className="surface-card">
-                <h2>Notifications</h2>
-                <p>Get alerted on this device when a match messages you.</p>
-                <div style={{ marginTop: 14 }}>
+                <div style={{ marginTop: 16 }}>
                   <PushNotificationToggle />
-                </div>
-                <div className="card-action-row">
-                  <Link className="text-anchor" href="/notifications">
-                    Open alerts inbox →
-                  </Link>
                 </div>
               </article>
             </div>

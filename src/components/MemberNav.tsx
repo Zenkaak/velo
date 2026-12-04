@@ -7,12 +7,13 @@ import { createClient } from '@/lib/supabase/client';
 
 type MemberNavProps = {
   isAdmin?: boolean;
+  variant?: 'light' | 'dark';
 };
 
 function TabIcon({ name }: { name: 'discover' | 'matches' | 'alerts' | 'overview' | 'profile' }) {
   const props = {
-    width: 19,
-    height: 19,
+    width: 20,
+    height: 20,
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
@@ -24,8 +25,7 @@ function TabIcon({ name }: { name: 'discover' | 'matches' | 'alerts' | 'overview
   if (name === 'discover') {
     return (
       <svg {...props}>
-        <rect x="4" y="3" width="16" height="18" rx="3" />
-        <path d="M9 11l3 3 3-3" />
+        <path d="M12 2c.7 3.6-1.4 5.4-3.3 7.1A5.8 5.8 0 0 0 6.5 13.5a5.5 5.5 0 1 0 11 0c0-3.2-1.9-5.8-4.2-8.2-.4-.4-.9-1.8-1.3-3.3z" />
       </svg>
     );
   }
@@ -39,8 +39,7 @@ function TabIcon({ name }: { name: 'discover' | 'matches' | 'alerts' | 'overview
   if (name === 'alerts') {
     return (
       <svg {...props}>
-        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
       </svg>
     );
   }
@@ -62,7 +61,7 @@ function TabIcon({ name }: { name: 'discover' | 'matches' | 'alerts' | 'overview
   );
 }
 
-export default function MemberNav({ isAdmin = false }: MemberNavProps) {
+export default function MemberNav({ isAdmin = false, variant = 'light' }: MemberNavProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [unreadCount, setUnreadCount] = useState(0);
@@ -125,13 +124,8 @@ export default function MemberNav({ isAdmin = false }: MemberNavProps) {
     active: boolean;
     badge?: number;
   }> = [
-    { href: '/discover', label: 'Discover', icon: 'discover', active: pathname === '/discover' },
-    {
-      href: '/matches',
-      label: 'Matches',
-      icon: 'matches',
-      active: pathname.startsWith('/matches') || pathname.startsWith('/messages'),
-    },
+    { href: '/discover', label: 'Swipe', icon: 'discover', active: pathname === '/discover' },
+    { href: '/dashboard', label: 'Overview', icon: 'overview', active: pathname === '/dashboard' },
     {
       href: '/notifications',
       label: 'Alerts',
@@ -139,13 +133,20 @@ export default function MemberNav({ isAdmin = false }: MemberNavProps) {
       active: pathname === '/notifications',
       badge: unreadCount,
     },
-    { href: '/dashboard', label: 'Overview', icon: 'overview', active: pathname === '/dashboard' },
+    {
+      href: '/matches',
+      label: 'Chat',
+      icon: 'matches',
+      active: pathname.startsWith('/matches') || pathname.startsWith('/messages'),
+    },
     { href: '/profile', label: 'Profile', icon: 'profile', active: pathname === '/profile' },
   ];
 
+  const darkClass = variant === 'dark' ? ' is-dark' : '';
+
   return (
     <>
-      <header className="member-topbar">
+      <header className={`member-topbar${darkClass}`}>
         <div className="member-topbar-inner">
           <Link className="brand" href="/discover">
             VELO<span>.</span>
@@ -180,7 +181,7 @@ export default function MemberNav({ isAdmin = false }: MemberNavProps) {
         </div>
       </header>
 
-      <nav className="mobile-tabbar" aria-label="Mobile navigation">
+      <nav className={`mobile-tabbar${darkClass}`} aria-label="Mobile navigation">
         {navItems.map(item => (
           <Link
             key={item.href}
