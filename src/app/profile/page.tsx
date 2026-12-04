@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import PushNotificationToggle from '@/components/PushNotificationToggle';
+import { cleanProfileExtras, loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 import SettingsView from '@/components/SettingsView';
 import { PhotoPromptSheet } from '@/components/SwipeExtrasModals';
 import {
@@ -90,11 +91,6 @@ export default function ProfilePage() {
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
 
-  useEffect(() => {
-    setExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
-    setPrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
-    setSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
-  }, []);
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [editingInterest, setEditingInterest] = useState<{
     key: keyof VeloProfileExtras;
@@ -108,6 +104,10 @@ export default function ProfilePage() {
   function saveExtras(next: VeloProfileExtras) {
     setExtras(next);
     writeLocalState(PROFILE_EXTRAS_KEY, next);
+    if (profile?.id) {
+      void saveMemberSettings(createClient(), profile.id, { profile_extras: cleanProfileExtras(next) })
+        .catch(error => setMessage(error instanceof Error ? error.message : 'Could not save profile extras.'));
+    }
   }
 
   function addExtraPhoto(file?: File) {
@@ -147,11 +147,14 @@ export default function ProfilePage() {
           router.replace('/auth');
           return;
         }
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('id, display_name, birth_date, gender, interested_in, city, bio, avatar_url, is_complete')
-          .eq('id', user.id)
-          .maybeSingle();
+        const [{ data, error }, memberSettings] = await Promise.all([
+          supabase
+            .from('profiles')
+            .select('id, display_name, birth_date, gender, interested_in, city, bio, avatar_url, is_complete')
+            .eq('id', user.id)
+            .maybeSingle(),
+          loadMemberSettings(supabase, user.id),
+        ]);
         if (error) throw error;
         if (!active) return;
         const current = (data as Profile | null) ?? {
@@ -175,6 +178,23 @@ export default function ProfilePage() {
         setCity(current.city ?? '');
         setBio(current.bio ?? '');
         setPreview(current.avatar_url ?? '');
+        const storedPrefs = memberSettings?.preferences;
+        const storedSettings = memberSettings?.settings;
+        const storedExtras = memberSettings?.profile_extras;
+        const initialPrefs = storedPrefs ? { ...DEFAULT_PREFS, ...storedPrefs } : readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
+        const initialSettings = storedSettings ? { ...DEFAULT_SETTINGS, ...storedSettings } : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+        const initialExtras = storedExtras ? { ...DEFAULT_PROFILE_EXTRAS, ...storedExtras, extraPhotos: [] } : readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS);
+        setPrefs(initialPrefs);
+        setSettings(initialSettings);
+        setExtras(initialExtras);
+        if (!memberSettings) {
+          await saveMemberSettings(supabase, user.id, {
+            preferences: initialPrefs,
+            settings: initialSettings,
+            profile_extras: cleanProfileExtras(initialExtras),
+            double_date_friends: [],
+          });
+        }
         setPreviewError(false);
         if (!current.is_complete) {
           setView('edit');
@@ -345,10 +365,12 @@ export default function ProfilePage() {
             onPrefsChange={next => {
               setPrefs(next);
               writeLocalState(PREFS_STORAGE_KEY, next);
+              if (profile?.id) void saveMemberSettings(createClient(), profile.id, { preferences: next }).catch(error => setMessage(error instanceof Error ? error.message : 'Could not save preferences.'));
             }}
             onSettingsChange={next => {
               setSettings(next);
               writeLocalState(SETTINGS_STORAGE_KEY, next);
+              if (profile?.id) void saveMemberSettings(createClient(), profile.id, { settings: next }).catch(error => setMessage(error instanceof Error ? error.message : 'Could not save settings.'));
             }}
             onLogout={() => void logout()}
           />
