@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: 'VELO — Meet with intention',
   description: 'Meet with intention. Discover meaningful connections in a thoughtful, welcoming dating community.',
   manifest: '/manifest.json',
+  icons: { icon: '/icon.svg', apple: '/icon.svg' },
 };
 
 export const viewport = { themeColor: '#100b18' };
