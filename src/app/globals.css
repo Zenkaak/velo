@@ -4944,7 +4944,7 @@ h2 em {
 
   .swipe-card {
     aspect-ratio: auto;
-    height: clamp(460px, calc(100dvh - 124px), 660px);
+    height: clamp(440px, calc(100dvh - 320px), 600px);
     max-height: none;
     border-radius: 18px;
   }
