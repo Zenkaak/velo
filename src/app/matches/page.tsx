@@ -30,6 +30,7 @@ export default function MatchesPage() {
   const [notice, setNotice] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [safetyOpen, setSafetyOpen] = useState(false);
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
 
@@ -237,9 +238,44 @@ export default function MatchesPage() {
           <div>
             <h1>Chat</h1>
           </div>
-          <Link className="btn-secondary" href="/discover">
-            Swipe ↗
-          </Link>
+          <div className="matches-header-actions">
+            <button
+              type="button"
+              className="icon-circle-btn"
+              aria-label="Safety Center"
+              onClick={() => setSafetyOpen(true)}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+              </svg>
+            </button>
+            <Link className="icon-circle-btn" href="/dashboard" aria-label="Account overview">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <path d="M8 9h8M8 13h5" />
+              </svg>
+            </Link>
+          </div>
         </div>
 
         {error && (
@@ -257,10 +293,19 @@ export default function MatchesPage() {
           <p className="status-text">Loading matches…</p>
         ) : matches.length === 0 ? (
           <div className="empty-state">
-            <h2>Get swiping.</h2>
-            <p>When you match with other members, they appear here ready to message.</p>
-            <Link className="btn-primary" href="/discover">
-              Open discovery ↗
+            <div style={{ margin: '0 auto 14px', width: 64, height: 64, display: 'grid', placeItems: 'center' }} aria-hidden="true">
+              <svg width="54" height="54" viewBox="0 0 56 56" fill="none">
+                <rect x="10" y="10" width="26" height="36" rx="6" transform="rotate(-8 10 10)" fill="#f3f4f6" stroke="#d1d5db" strokeWidth="2" />
+                <rect x="19" y="8" width="26" height="36" rx="6" transform="rotate(6 19 8)" fill="#fff1f5" stroke="#ff2e63" strokeWidth="2" />
+                <path d="M32 23c1.6-2 4.6-1.7 5.8.4 1.1 1.9.3 4.3-1.4 5.9L32 33l-4.4-3.7c-1.7-1.6-2.5-4-1.4-5.9 1.2-2.1 4.2-2.4 5.8-.4Z" fill="#ff2e63" />
+              </svg>
+            </div>
+            <h2>Get Swiping</h2>
+            <p>
+              When you match with other members, your new matches and live conversations appear right here.
+            </p>
+            <Link className="btn-dark-pill" href="/discover" style={{ maxWidth: 240, marginInline: 'auto' }}>
+              Start Swiping
             </Link>
           </div>
         ) : (
@@ -485,6 +530,56 @@ export default function MatchesPage() {
                     {busyBlock ? 'Blocking…' : 'Block member'}
                   </button>
                 </div>
+              </div>
+            </section>
+          </div>
+        )}
+        {safetyOpen && (
+          <div
+            className="report-backdrop"
+            role="presentation"
+            onMouseDown={event => {
+              if (event.target === event.currentTarget) setSafetyOpen(false);
+            }}
+          >
+            <section
+              className="report-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="safety-center-title"
+            >
+              <button
+                className="report-close"
+                type="button"
+                onClick={() => setSafetyOpen(false)}
+                aria-label="Close Safety Center"
+              >
+                ×
+              </button>
+              <span className="eyebrow-line">VELO Safety Center</span>
+              <h2 id="safety-center-title">Your conversations stay mutual</h2>
+              <p className="report-lead">
+                Only people you mutually match with can message you. Use the menu on any thread to report or block immediately.
+              </p>
+              <div className="settings-menu-card" style={{ marginBottom: 16 }}>
+                <div className="settings-menu-row">
+                  <div>
+                    <strong>Instant Block</strong>
+                    <span>Removes the match and stops all future messages immediately.</span>
+                  </div>
+                </div>
+                <div className="settings-menu-row">
+                  <div>
+                    <strong>Moderation Review</strong>
+                    <span>Every safety report is logged for human review.</span>
+                  </div>
+                </div>
+              </div>
+              <div className="report-dialog-foot">
+                <span />
+                <button type="button" className="btn-dark-pill" onClick={() => setSafetyOpen(false)}>
+                  Got it
+                </button>
               </div>
             </section>
           </div>

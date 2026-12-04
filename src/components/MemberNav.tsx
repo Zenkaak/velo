@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
 type MemberNavProps = {
@@ -10,59 +10,66 @@ type MemberNavProps = {
   variant?: 'light' | 'dark';
 };
 
-function TabIcon({ name }: { name: 'discover' | 'matches' | 'alerts' | 'overview' | 'profile' }) {
+function TabIcon({
+  name,
+  filled = false,
+}: {
+  name: 'swipe' | 'explore' | 'likes' | 'chat' | 'profile';
+  filled?: boolean;
+}) {
   const props = {
-    width: 20,
-    height: 20,
+    width: 22,
+    height: 22,
     viewBox: '0 0 24 24',
-    fill: 'none',
+    fill: filled ? 'currentColor' : 'none',
     stroke: 'currentColor',
-    strokeWidth: 2,
+    strokeWidth: filled ? 1.5 : 2,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true,
   };
-  if (name === 'discover') {
+  if (name === 'swipe') {
     return (
       <svg {...props}>
-        <path d="M12 2c.7 3.6-1.4 5.4-3.3 7.1A5.8 5.8 0 0 0 6.5 13.5a5.5 5.5 0 1 0 11 0c0-3.2-1.9-5.8-4.2-8.2-.4-.4-.9-1.8-1.3-3.3z" />
+        <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
       </svg>
     );
   }
-  if (name === 'matches') {
+  if (name === 'explore') {
     return (
       <svg {...props}>
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        <rect x="3" y="3" width="7.5" height="7.5" rx="2" />
+        <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" />
+        <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" />
+        <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" />
       </svg>
     );
   }
-  if (name === 'alerts') {
+  if (name === 'likes') {
     return (
       <svg {...props}>
         <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
       </svg>
     );
   }
-  if (name === 'overview') {
+  if (name === 'chat') {
     return (
       <svg {...props}>
-        <rect x="3" y="3" width="7" height="7" rx="1.5" />
-        <rect x="14" y="3" width="7" height="7" rx="1.5" />
-        <rect x="3" y="14" width="7" height="7" rx="1.5" />
-        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        <path d="M21 14.5a2.5 2.5 0 0 1-2.5 2.5H8l-5 4V5.5A2.5 2.5 0 0 1 5.5 3h13A2.5 2.5 0 0 1 21 5.5z" />
       </svg>
     );
   }
   return (
     <svg {...props}>
       <circle cx="12" cy="8" r="4" />
-      <path d="M4 20a8 8 0 0 1 16 0" />
+      <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
     </svg>
   );
 }
 
-export default function MemberNav({ isAdmin = false, variant = 'light' }: MemberNavProps) {
+function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const [unreadCount, setUnreadCount] = useState(0);
   const [adminFlag, setAdminFlag] = useState(isAdmin);
@@ -117,29 +124,46 @@ export default function MemberNav({ isAdmin = false, variant = 'light' }: Member
     router.replace('/');
   }
 
+  const isExploreTab = pathname === '/discover' && searchParams.get('tab') === 'explore';
+
   const navItems: Array<{
     href: string;
     label: string;
-    icon: 'discover' | 'matches' | 'alerts' | 'overview' | 'profile';
+    icon: 'swipe' | 'explore' | 'likes' | 'chat' | 'profile';
     active: boolean;
     badge?: number;
   }> = [
-    { href: '/discover', label: 'Swipe', icon: 'discover', active: pathname === '/discover' },
-    { href: '/dashboard', label: 'Overview', icon: 'overview', active: pathname === '/dashboard' },
+    {
+      href: '/discover',
+      label: 'Swipe',
+      icon: 'swipe',
+      active: pathname === '/discover' && !isExploreTab,
+    },
+    {
+      href: '/discover?tab=explore',
+      label: 'Explore',
+      icon: 'explore',
+      active: isExploreTab,
+    },
     {
       href: '/notifications',
-      label: 'Alerts',
-      icon: 'alerts',
+      label: 'Likes',
+      icon: 'likes',
       active: pathname === '/notifications',
       badge: unreadCount,
     },
     {
       href: '/matches',
       label: 'Chat',
-      icon: 'matches',
+      icon: 'chat',
       active: pathname.startsWith('/matches') || pathname.startsWith('/messages'),
     },
-    { href: '/profile', label: 'Profile', icon: 'profile', active: pathname === '/profile' },
+    {
+      href: '/profile',
+      label: 'Profile',
+      icon: 'profile',
+      active: pathname === '/profile' || pathname === '/dashboard',
+    },
   ];
 
   const darkClass = variant === 'dark' ? ' is-dark' : '';
@@ -189,7 +213,7 @@ export default function MemberNav({ isAdmin = false, variant = 'light' }: Member
             className={item.active ? 'mobile-tab active' : 'mobile-tab'}
           >
             <span className="mobile-tab-icon">
-              <TabIcon name={item.icon} />
+              <TabIcon name={item.icon} filled={item.active} />
               {item.badge && item.badge > 0 ? (
                 <span className="mobile-tab-count tabular-nums">
                   {item.badge > 99 ? '99+' : item.badge}
@@ -201,5 +225,13 @@ export default function MemberNav({ isAdmin = false, variant = 'light' }: Member
         ))}
       </nav>
     </>
+  );
+}
+
+export default function MemberNav(props: MemberNavProps) {
+  return (
+    <Suspense fallback={null}>
+      <MemberNavInner {...props} />
+    </Suspense>
   );
 }

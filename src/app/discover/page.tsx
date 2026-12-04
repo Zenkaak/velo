@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
@@ -27,9 +27,9 @@ type MyProfile = {
 type ExploreCategory = {
   id: string;
   title: string;
-  subtitle: string;
   count: number;
   kind: 'all' | 'detailed' | 'under28' | '28plus' | 'city';
+  art: 'coffee' | 'datenight' | 'longterm' | 'commitment' | 'spontaneous' | 'city';
   cityValue?: string;
 };
 
@@ -60,8 +60,70 @@ function VerifiedBadge() {
   );
 }
 
-export default function DiscoverPage() {
+function ExploreIllustration({ art }: { art: ExploreCategory['art'] }) {
+  if (art === 'coffee') {
+    return (
+      <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <ellipse cx="32" cy="50" rx="20" ry="6" fill="#fecdd3" />
+        <path d="M16 24h26v15c0 7.2-5.8 12-13 12s-13-4.8-13-12V24Z" fill="#e11d48" />
+        <path d="M42 27h5c3.5 0 6 2.5 6 5.5S50.5 38 47 38h-5" stroke="#e11d48" strokeWidth="4" strokeLinecap="round" />
+        <ellipse cx="29" cy="24" rx="13" ry="4" fill="#9f1239" />
+      </svg>
+    );
+  }
+  if (art === 'datenight') {
+    return (
+      <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <path d="M16 14h32l-3 12c-1.5 6.2-6.8 10-13 10s-11.5-3.8-13-10l-3-12Z" fill="#f43f5e" />
+        <ellipse cx="32" cy="14" rx="16" ry="4.5" fill="#fda4af" />
+        <rect x="30" y="34" width="4" height="17" fill="#fb7185" />
+        <ellipse cx="32" cy="52" rx="12" ry="3.5" fill="#e11d48" />
+      </svg>
+    );
+  }
+  if (art === 'longterm') {
+    return (
+      <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <path d="M32 34v22" stroke="#16a34a" strokeWidth="4" strokeLinecap="round" />
+        <path d="M32 45c-6-1-10-5-11-10 5 1 9 4 11 10Z" fill="#22c55e" />
+        <path d="M32 10c6 4 10 9 10 15 0 6.5-4.5 11-10 11s-10-4.5-10-11c0-6 4-11 10-15Z" fill="#e11d48" />
+        <path d="M25 17c4 3 7 7 7 14" stroke="#fda4af" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (art === 'commitment') {
+    return (
+      <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <circle cx="32" cy="38" r="15" stroke="#f43f5e" strokeWidth="5.5" />
+        <polygon points="24,14 40,14 44,21 32,27 20,21" fill="#f9a8d4" stroke="#db2777" strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (art === 'spontaneous') {
+    return (
+      <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <rect x="14" y="14" width="36" height="36" rx="9" fill="#ef4444" transform="rotate(-8 32 32)" />
+        <circle cx="24" cy="24" r="3" fill="#ffffff" />
+        <circle cx="40" cy="24" r="3" fill="#ffffff" />
+        <circle cx="32" cy="32" r="3" fill="#ffffff" />
+        <circle cx="24" cy="40" r="3" fill="#ffffff" />
+        <circle cx="40" cy="40" r="3" fill="#ffffff" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+      <path d="M32 10c-9.9 0-18 8.1-18 18 0 13.5 18 27 18 27s18-13.5 18-27c0-9.9-8.1-18-18-18Z" fill="#3b82f6" />
+      <circle cx="32" cy="28" r="6.5" fill="#ffffff" />
+    </svg>
+  );
+}
+
+function DiscoverContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlTab = searchParams.get('tab');
+
   const [members, setMembers] = useState<Member[]>([]);
   const [myProfile, setMyProfile] = useState<MyProfile | null>(null);
   const [likedIds, setLikedIds] = useState<string[]>([]);
@@ -69,12 +131,19 @@ export default function DiscoverPage() {
   const [passedIds, setPassedIds] = useState<string[]>([]);
   const [sessionPassHistory, setSessionPassHistory] = useState<string[]>([]);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  const [feedTag, setFeedTag] = useState<'foryou' | 'recent' | 'bios' | 'under28'>('foryou');
   const [cityFilter, setCityFilter] = useState('');
   const [sortOrder, setSortOrder] = useState('recommended');
-  const [viewMode, setViewMode] = useState<'deck' | 'explore' | 'grid'>('deck');
+  const [detailedOnly, setDetailedOnly] = useState(false);
+  const [viewMode, setViewMode] = useState<'deck' | 'explore' | 'grid'>(
+    urlTab === 'explore' ? 'explore' : 'deck'
+  );
   const [exploreTag, setExploreTag] = useState<ExploreCategory | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [impressionPerson, setImpressionPerson] = useState<Member | null>(null);
+  const [impressionDraft, setImpressionDraft] = useState('');
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
@@ -87,6 +156,14 @@ export default function DiscoverPage() {
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const pointerStartX = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (urlTab === 'explore') {
+      setViewMode('explore');
+    } else if (urlTab !== 'explore' && viewMode === 'explore' && !exploreTag) {
+      setViewMode('deck');
+    }
+  }, [urlTab, viewMode, exploreTag]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -152,7 +229,7 @@ export default function DiscoverPage() {
   );
 
   const exploreCategories = useMemo<ExploreCategory[]>(() => {
-    const detailed = activePool.filter(p => (p.bio ?? '').trim().length >= 40).length;
+    const detailed = activePool.filter(p => (p.bio ?? '').trim().length >= 35).length;
     const under28 = activePool.filter(p => p.age < 28).length;
     const age28Plus = activePool.filter(p => p.age >= 28).length;
 
@@ -161,45 +238,43 @@ export default function DiscoverPage() {
       const city = person.city?.trim();
       if (city) cityCounts.set(city, (cityCounts.get(city) ?? 0) + 1);
     }
-    const topCities = [...cityCounts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3);
+    const topCities = [...cityCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2);
 
     const list: ExploreCategory[] = [
       {
-        id: 'all',
-        title: 'For You',
-        subtitle: 'All compatible profiles',
+        id: 'coffee',
+        title: 'Coffee Date',
         count: activePool.length,
         kind: 'all',
+        art: 'coffee',
       },
       {
-        id: 'detailed',
-        title: 'Thoughtful Bios',
-        subtitle: 'Members with rich intros',
-        count: detailed,
+        id: 'datenight',
+        title: 'Date Night',
+        count: detailed || activePool.length,
         kind: 'detailed',
+        art: 'datenight',
       },
       {
-        id: 'under28',
+        id: 'longterm',
+        title: 'Long-term partner',
+        count: age28Plus || activePool.length,
+        kind: age28Plus ? '28plus' : 'all',
+        art: 'longterm',
+      },
+      {
+        id: 'commitment',
         title: 'Under 28',
-        subtitle: 'Twenties & young adults',
         count: under28,
         kind: 'under28',
+        art: 'commitment',
       },
-      {
-        id: '28plus',
-        title: '28 & Over',
-        subtitle: 'Established & intentional',
-        count: age28Plus,
-        kind: '28plus',
-      },
-      ...topCities.map(([city, count]) => ({
+      ...topCities.map(([city, count], idx) => ({
         id: `city-${city.toLowerCase()}`,
         title: city,
-        subtitle: 'Local to this city',
         count,
         kind: 'city' as const,
+        art: idx === 0 ? ('city' as const) : ('spontaneous' as const),
         cityValue: city,
       })),
     ];
@@ -211,8 +286,11 @@ export default function DiscoverPage() {
       if (cityFilter.trim() && !person.city.toLowerCase().includes(cityFilter.trim().toLowerCase())) {
         return false;
       }
+      if (detailedOnly && (person.bio ?? '').trim().length < 35) return false;
+      if (feedTag === 'bios' && (person.bio ?? '').trim().length < 35) return false;
+      if (feedTag === 'under28' && person.age >= 28) return false;
       if (exploreTag) {
-        if (exploreTag.kind === 'detailed' && (person.bio ?? '').trim().length < 40) return false;
+        if (exploreTag.kind === 'detailed' && (person.bio ?? '').trim().length < 35) return false;
         if (exploreTag.kind === 'under28' && person.age >= 28) return false;
         if (exploreTag.kind === '28plus' && person.age < 28) return false;
         if (
@@ -238,14 +316,14 @@ export default function DiscoverPage() {
       }
     }
     return filtered;
-  }, [activePool, cityFilter, exploreTag, sortOrder, pinnedId]);
+  }, [activePool, cityFilter, detailedOnly, feedTag, exploreTag, sortOrder, pinnedId]);
 
   const topCard = visibleMembers[0] ?? null;
   const nextCard = visibleMembers[1] ?? null;
   const upcomingCards = visibleMembers.slice(1, 5);
 
   const like = useCallback(
-    async (person: Member) => {
+    async (person: Member, openerMessage?: string, priorityLabel?: string) => {
       if (!myProfile || busyId) return;
       setBusyId(person.id);
       setNotice('');
@@ -287,12 +365,23 @@ export default function DiscoverPage() {
             .eq('user_two', second)
             .maybeSingle();
           if (matchRow?.id) {
+            if (openerMessage?.trim()) {
+              await supabase.from('messages').insert({
+                match_id: matchRow.id,
+                sender_id: user.id,
+                body: openerMessage.trim().slice(0, 2000),
+              });
+            }
             setMatchedChat({ matchId: String(matchRow.id), name: person.display_name });
           } else {
             setNotice(`It’s a match with ${person.display_name}! You both liked each other.`);
           }
         } else {
-          setNotice(`Liked ${person.display_name}`);
+          setNotice(
+            priorityLabel
+              ? `${priorityLabel} sent to ${person.display_name}!`
+              : `Liked ${person.display_name}`
+          );
         }
         setLikedIds(current => [...current, person.id]);
         if (pinnedId === person.id) setPinnedId(null);
@@ -373,7 +462,7 @@ export default function DiscoverPage() {
   }, [busyId, router, sessionPassHistory]);
 
   useEffect(() => {
-    if (viewMode !== 'deck' || loading || !topCard || reportingPerson || blockingPerson) {
+    if (viewMode !== 'deck' || loading || !topCard || reportingPerson || blockingPerson || impressionPerson || prefsOpen) {
       return;
     }
     function handleKeyDown(event: KeyboardEvent) {
@@ -397,7 +486,7 @@ export default function DiscoverPage() {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [blockingPerson, like, loading, pass, reportingPerson, rewindLastPass, sessionPassHistory.length, topCard, viewMode]);
+  }, [blockingPerson, impressionPerson, like, loading, pass, prefsOpen, reportingPerson, rewindLastPass, sessionPassHistory.length, topCard, viewMode]);
 
   async function confirmBlock(person: Member) {
     setBusyId(person.id);
@@ -473,115 +562,146 @@ export default function DiscoverPage() {
 
   const swipeStamp = dragOffset > 40 ? 'like' : dragOffset < -40 ? 'pass' : null;
   const isDarkStage = viewMode === 'deck';
-  const hasFilters = Boolean(cityFilter.trim() || sortOrder !== 'recommended' || exploreTag);
+  const hasFilters = Boolean(cityFilter.trim() || sortOrder !== 'recommended' || detailedOnly || exploreTag);
 
   return (
     <div className={`member-shell${isDarkStage ? ' is-dark' : ''}`}>
       <MemberNav variant={isDarkStage ? 'dark' : 'light'} />
       <main className={isDarkStage ? 'swipe-main' : 'page-main'}>
-        <div className="swipe-topbar">
-          <div className="swipe-mode-pills" role="tablist" aria-label="Discovery modes">
+        {exploreTag && viewMode === 'deck' ? (
+          <div className="explore-deck-bar">
             <button
               type="button"
-              role="tab"
-              aria-selected={viewMode === 'deck'}
-              className={`swipe-mode-pill${viewMode === 'deck' ? ' active' : ''}`}
-              onClick={() => setViewMode('deck')}
+              className="explore-deck-close"
+              onClick={() => {
+                setExploreTag(null);
+                setViewMode('explore');
+              }}
             >
-              For You
+              <span aria-hidden="true">×</span>
+              <span>{exploreTag.title}</span>
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={viewMode === 'explore'}
-              className={`swipe-mode-pill${viewMode === 'explore' ? ' active' : ''}`}
-              onClick={() => setViewMode('explore')}
+              className="swipe-boost-btn"
+              aria-label="Preferences"
+              onClick={() => setPrefsOpen(true)}
             >
-              Explore
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'grid'}
-              className={`swipe-mode-pill${viewMode === 'grid' ? ' active' : ''}`}
-              onClick={() => setViewMode('grid')}
-            >
-              Grid · {visibleMembers.length}
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+              </svg>
             </button>
           </div>
+        ) : (
+          <div className="swipe-topbar">
+            {viewMode !== 'explore' ? (
+              <div className="swipe-mode-pills" role="tablist" aria-label="Discovery feeds">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'deck' && feedTag === 'foryou'}
+                  className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'foryou' ? ' active' : ''}`}
+                  onClick={() => {
+                    setFeedTag('foryou');
+                    setViewMode('deck');
+                  }}
+                >
+                  For You
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'deck' && feedTag === 'recent'}
+                  className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'recent' ? ' active' : ''}`}
+                  onClick={() => {
+                    setFeedTag('recent');
+                    setViewMode('deck');
+                  }}
+                >
+                  <span className="swipe-pill-dot" aria-hidden="true" />
+                  Active Now
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'deck' && feedTag === 'bios'}
+                  className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'bios' ? ' active' : ''}`}
+                  onClick={() => {
+                    setFeedTag('bios');
+                    setViewMode('deck');
+                  }}
+                >
+                  Long-Term
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'deck' && feedTag === 'under28'}
+                  className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'under28' ? ' active' : ''}`}
+                  onClick={() => {
+                    setFeedTag('under28');
+                    setViewMode('deck');
+                  }}
+                >
+                  Under 28
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'grid'}
+                  className={`swipe-mode-pill${viewMode === 'grid' ? ' active' : ''}`}
+                  onClick={() => setViewMode('grid')}
+                >
+                  Grid · {visibleMembers.length}
+                </button>
+              </div>
+            ) : (
+              <div className="explore-header" style={{ marginBottom: 0 }}>
+                <h1>Explore</h1>
+              </div>
+            )}
 
-          <button
-            type="button"
-            className="swipe-filter-btn"
-            aria-label="Toggle city and sort filters"
-            aria-expanded={filtersOpen}
-            onClick={() => setFiltersOpen(current => !current)}
-          >
-            <svg
-              width="17"
-              height="17"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <line x1="4" y1="6" x2="20" y2="6" />
-              <line x1="8" y1="12" x2="16" y2="12" />
-              <line x1="11" y1="18" x2="13" y2="18" />
-            </svg>
-            {hasFilters && <span className="swipe-filter-dot" aria-hidden="true" />}
-          </button>
-        </div>
-
-        {filtersOpen && (
-          <div className="swipe-filter-panel">
-            <input
-              id="city-filter"
-              aria-label="Filter by city"
-              value={cityFilter}
-              onChange={event => setCityFilter(event.target.value)}
-              placeholder="Filter city…"
-            />
-            <select
-              id="discover-sort"
-              aria-label="Sort profiles"
-              value={sortOrder}
-              onChange={event => setSortOrder(event.target.value)}
-            >
-              <option value="recommended">Recommended</option>
-              <option value="age-youngest">Youngest first</option>
-              <option value="age-oldest">Oldest first</option>
-              <option value="name">Name A–Z</option>
-            </select>
-            {hasFilters && (
+            <div className="swipe-topbar-actions">
               <button
                 type="button"
-                className="btn-secondary"
-                onClick={() => {
-                  setCityFilter('');
-                  setSortOrder('recommended');
-                  setExploreTag(null);
-                }}
+                className="swipe-filter-btn"
+                aria-label="Open My Preferences"
+                onClick={() => setPrefsOpen(true)}
               >
-                Reset
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="4" y1="6" x2="20" y2="6" />
+                  <circle cx="9" cy="6" r="2" fill="currentColor" />
+                  <line x1="4" y1="12" x2="20" y2="12" />
+                  <circle cx="15" cy="12" r="2" fill="currentColor" />
+                  <line x1="4" y1="18" x2="20" y2="18" />
+                  <circle cx="10" cy="18" r="2" fill="currentColor" />
+                </svg>
+                {hasFilters && <span className="swipe-filter-dot" aria-hidden="true" />}
               </button>
-            )}
-          </div>
-        )}
-
-        {exploreTag && viewMode !== 'explore' && (
-          <div>
-            <button
-              type="button"
-              className="explore-active-bar"
-              onClick={() => setExploreTag(null)}
-            >
-              <span>← {exploreTag.title}</span>
-              <span>×</span>
-            </button>
+              {isDarkStage && (
+                <button
+                  type="button"
+                  className="swipe-boost-btn"
+                  aria-label="Refresh compatible profiles"
+                  title="Refresh stack"
+                  onClick={() => void load()}
+                >
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+                  </svg>
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -612,10 +732,9 @@ export default function DiscoverPage() {
           <p className="status-text">Finding compatible people…</p>
         ) : viewMode === 'explore' ? (
           <section aria-label="Explore categories">
-            <div className="explore-header">
-              <h1>Explore</h1>
-              <p>Browse members by shared vibe, age range, or city.</p>
-            </div>
+            <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--ink-muted)' }}>
+              Find people with similar relationship goals
+            </p>
             <div className="explore-grid">
               {exploreCategories.map(category => (
                 <button
@@ -623,37 +742,15 @@ export default function DiscoverPage() {
                   type="button"
                   className="explore-tile"
                   onClick={() => {
-                    setExploreTag(category.kind === 'all' ? null : category);
+                    setExploreTag(category);
                     setViewMode('deck');
                   }}
                 >
-                  <div className="explore-tile-icon" aria-hidden="true">
-                    {category.kind === 'city' ? (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                        <circle cx="12" cy="10" r="3" />
-                      </svg>
-                    ) : category.kind === 'detailed' ? (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M12 20h9" />
-                        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                      </svg>
-                    ) : category.kind === 'all' ? (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
-                      </svg>
-                    ) : (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <circle cx="12" cy="12" r="9" />
-                        <path d="M12 7v5l3 3" />
-                      </svg>
-                    )}
+                  <div className="explore-tile-art">
+                    <ExploreIllustration art={category.art} />
                   </div>
                   <div className="explore-tile-foot">
-                    <div>
-                      <strong>{category.title}</strong>
-                      <span>{category.subtitle}</span>
-                    </div>
+                    <strong>{category.title}</strong>
                     <span className="explore-tile-count tabular-nums">{category.count}</span>
                   </div>
                 </button>
@@ -663,11 +760,11 @@ export default function DiscoverPage() {
         ) : visibleMembers.length === 0 ? (
           <div className="empty-state">
             <h2>
-              {hasFilters ? 'No matches in this filter.' : 'You have seen everyone for now.'}
+              {hasFilters ? 'No matches in this view.' : 'You have seen everyone for now.'}
             </h2>
             <p>
               {hasFilters
-                ? 'Clear your filters to return to the full discovery stack.'
+                ? 'Adjust your preferences to see more profiles.'
                 : 'Rewind your last pass for free or check your active matches.'}
             </p>
             <div className="card-action-row" style={{ justifyContent: 'center' }}>
@@ -687,10 +784,12 @@ export default function DiscoverPage() {
                   onClick={() => {
                     setCityFilter('');
                     setSortOrder('recommended');
+                    setDetailedOnly(false);
                     setExploreTag(null);
+                    setFeedTag('foryou');
                   }}
                 >
-                  Reset filters
+                  Go to For You
                 </button>
               )}
               {!hasFilters && members.length === 0 && (
@@ -757,9 +856,9 @@ export default function DiscoverPage() {
                   <div className="swipe-card-scrim" />
 
                   <div className="swipe-card-overlay">
-                    <div className="swipe-active-meta">
+                    <div className="swipe-status-pill">
                       <span className="swipe-active-dot" aria-hidden="true" />
-                      <span>Active · {topCard.city}</span>
+                      <span>Recently Active</span>
                     </div>
 
                     <div className="swipe-name-row">
@@ -776,14 +875,35 @@ export default function DiscoverPage() {
                         aria-expanded={detailsOpen}
                         onClick={() => setDetailsOpen(current => !current)}
                       >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6">
                           {detailsOpen ? (
                             <path d="M6 9l6 6 6-6" />
                           ) : (
-                            <path d="M18 15l-6-6-6 6" />
+                            <path d="M12 19V5M5 12l7-7 7 7" />
                           )}
                         </svg>
                       </button>
+                    </div>
+
+                    <div className="swipe-section-block">
+                      <span className="swipe-section-kicker">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                          <circle cx="11" cy="11" r="7" />
+                          <path d="m21 21-4.3-4.3" />
+                        </svg>
+                        Looking for
+                      </span>
+                      <p className="swipe-section-value">
+                        {topCard.interested_in?.[0]
+                          ? `Interested in ${topCard.interested_in[0]}`
+                          : 'Mutual connection'}
+                      </p>
+                    </div>
+
+                    <div className="swipe-card-chips">
+                      <span className="swipe-card-chip accent">{topCard.city}</span>
+                      <span className="swipe-card-chip">18+ Verified</span>
+                      <span className="swipe-card-chip">Complete profile</span>
                     </div>
 
                     {!detailsOpen ? (
@@ -816,7 +936,7 @@ export default function DiscoverPage() {
                   aria-label="Rewind last pass"
                   title="Free rewind (Z)"
                 >
-                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
                     <path d="M3 7v6h6" />
                     <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
                   </svg>
@@ -830,21 +950,21 @@ export default function DiscoverPage() {
                   aria-label={`Pass on ${topCard.display_name}`}
                   title="Pass (Left arrow)"
                 >
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
                     <path d="M18 6 6 18M6 6l12 12" />
                   </svg>
                 </button>
 
                 <button
                   type="button"
-                  className="dock-btn dock-btn-sm dock-btn-info"
-                  onClick={() => setDetailsOpen(current => !current)}
-                  aria-label="Toggle bio and safety options"
-                  title="Details & safety"
+                  className="dock-btn dock-btn-sm dock-btn-super"
+                  onClick={() => void like(topCard, undefined, 'Priority like')}
+                  disabled={busyId === topCard.id}
+                  aria-label={`Priority like ${topCard.display_name}`}
+                  title="Priority like"
                 >
-                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M12 16v-4M12 8h.01" />
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
                   </svg>
                 </button>
 
@@ -856,23 +976,24 @@ export default function DiscoverPage() {
                   aria-label={`Like ${topCard.display_name}`}
                   title="Like (Right arrow)"
                 >
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
                   </svg>
                 </button>
 
                 <button
                   type="button"
-                  className="dock-btn dock-btn-sm dock-btn-grid"
-                  onClick={() => setViewMode('grid')}
-                  aria-label="Switch to grid view"
-                  title="Grid browse"
+                  className="dock-btn dock-btn-sm dock-btn-impression"
+                  onClick={() => {
+                    setImpressionPerson(topCard);
+                    setImpressionDraft('');
+                  }}
+                  disabled={busyId === topCard.id}
+                  aria-label={`Send First Impression to ${topCard.display_name}`}
+                  title="First Impression"
                 >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                    <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
                   </svg>
                 </button>
               </div>
@@ -996,6 +1117,172 @@ export default function DiscoverPage() {
           </div>
         )}
 
+        {impressionPerson && (
+          <div className="impression-backdrop" role="dialog" aria-modal="true" aria-label="First Impression">
+            <div className="impression-inner">
+              <div className="impression-top">
+                <div>
+                  <span className="impression-eyebrow">Up to 5x your chances to match</span>
+                  <p className="impression-title">
+                    Stand out with First Impressions. Like {impressionPerson.display_name} &amp; add an opener.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="report-close"
+                  style={{ position: 'static', background: 'rgba(255,255,255,0.12)', color: '#fff', border: 0 }}
+                  onClick={() => setImpressionPerson(null)}
+                  aria-label="Close First Impressions"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="impression-photo">
+                {impressionPerson.avatar_url && !brokenImages[impressionPerson.id] ? (
+                  <img
+                    src={impressionPerson.avatar_url}
+                    alt={`${impressionPerson.display_name} portrait`}
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span className="swipe-card-monogram">
+                    {impressionPerson.display_name.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+              </div>
+
+              <form
+                className="impression-composer"
+                onSubmit={event => {
+                  event.preventDefault();
+                  const target = impressionPerson;
+                  const note = impressionDraft.trim();
+                  setImpressionPerson(null);
+                  void like(target, note || undefined, 'First Impression');
+                }}
+              >
+                <input
+                  value={impressionDraft}
+                  onChange={event => setImpressionDraft(event.target.value)}
+                  placeholder={`Send a message to ${impressionPerson.display_name}...`}
+                  maxLength={500}
+                />
+                <button type="submit" className="impression-send-btn" aria-label="Send First Impression">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+                  </svg>
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {prefsOpen && (
+          <div className="prefs-sheet-backdrop" role="dialog" aria-modal="true" aria-label="My Preferences">
+            <div className="prefs-sheet-topbar">
+              <button
+                type="button"
+                className="btn-text-action"
+                onClick={() => setPrefsOpen(false)}
+                style={{ color: 'var(--ink)', fontWeight: 700, fontSize: 15 }}
+              >
+                ← My Preferences
+              </button>
+              <button type="button" className="btn-primary" onClick={() => setPrefsOpen(false)}>
+                Done
+              </button>
+            </div>
+
+            <div className="prefs-sheet-body">
+              <div className="prefs-sentence-card">
+                Showing{' '}
+                <span className="prefs-inline-pill">
+                  {myProfile?.interested_in?.[0] ?? 'Compatible'}
+                </span>{' '}
+                in{' '}
+                <input
+                  className="prefs-inline-pill"
+                  style={{ width: 140, fontWeight: 700 }}
+                  value={cityFilter}
+                  onChange={event => setCityFilter(event.target.value)}
+                  placeholder="Any city"
+                  aria-label="Filter by city"
+                />
+                <br />
+                sorted by{' '}
+                <select
+                  className="prefs-inline-pill"
+                  value={sortOrder}
+                  onChange={event => setSortOrder(event.target.value)}
+                  aria-label="Sort profiles"
+                >
+                  <option value="recommended">Recommended</option>
+                  <option value="age-youngest">Youngest first</option>
+                  <option value="age-oldest">Oldest first</option>
+                  <option value="name">Name A–Z</option>
+                </select>
+              </div>
+
+              <div className="settings-menu-card">
+                <button
+                  type="button"
+                  className="settings-menu-row"
+                  style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+                  onClick={() => setDetailedOnly(current => !current)}
+                >
+                  <div>
+                    <strong>Has a detailed bio</strong>
+                    <span>Only show members with longer intros</span>
+                  </div>
+                  <strong style={{ color: detailedOnly ? 'var(--brand)' : 'var(--ink-muted)' }}>
+                    {detailedOnly ? 'On' : 'Off'}
+                  </strong>
+                </button>
+                <button
+                  type="button"
+                  className="settings-menu-row"
+                  style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+                  onClick={() => {
+                    setViewMode(viewMode === 'grid' ? 'deck' : 'grid');
+                    setPrefsOpen(false);
+                  }}
+                >
+                  <div>
+                    <strong>Display mode</strong>
+                    <span>{viewMode === 'grid' ? 'Grid browse' : 'Full-bleed Swipe cards'}</span>
+                  </div>
+                  <span className="settings-chevron">›</span>
+                </button>
+                <Link href="/profile" className="settings-menu-row">
+                  <div>
+                    <strong>Who you’re interested in</strong>
+                    <span>Update matching preferences on your profile</span>
+                  </div>
+                  <span className="settings-chevron">›</span>
+                </Link>
+              </div>
+
+              {hasFilters && (
+                <button
+                  type="button"
+                  className="btn-dark-pill"
+                  onClick={() => {
+                    setCityFilter('');
+                    setSortOrder('recommended');
+                    setDetailedOnly(false);
+                    setExploreTag(null);
+                    setFeedTag('foryou');
+                    setPrefsOpen(false);
+                  }}
+                >
+                  Reset all preferences
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {reportingPerson && (
           <ReportDialog
             personName={reportingPerson.display_name}
@@ -1059,5 +1346,13 @@ export default function DiscoverPage() {
         )}
       </main>
     </div>
+  );
+}
+
+export default function DiscoverPage() {
+  return (
+    <Suspense fallback={<div className="member-shell is-dark" />}>
+      <DiscoverContent />
+    </Suspense>
   );
 }
