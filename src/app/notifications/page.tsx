@@ -295,13 +295,12 @@ export default function NotificationsPage() {
     <div className="member-shell">
       <MemberNav />
       <main className="page-main page-main-narrow">
-        <div className="page-header">
-          <div>
-            <h1 className="tabular-nums">
-              {tab === 'alerts'
-                ? `Alerts${unreadCount > 0 ? ` · ${unreadCount}` : ''}`
-                : `${pendingLikes.length} ${pendingLikes.length === 1 ? 'Like' : 'Likes'}`}
-            </h1>
+        <div className="page-header" style={{ borderBottom: 0, paddingBottom: 4, marginBottom: 12 }}>
+          <div className="likes-title-row">
+            <h1>{tab === 'alerts' ? 'Alerts' : 'Likes'}</h1>
+            <span className="likes-count-pill tabular-nums">
+              {tab === 'alerts' ? unreadCount : pendingLikes.length}
+            </span>
           </div>
           {tab === 'alerts' && unreadCount > 0 && (
             <button type="button" className="btn-secondary" onClick={markAllRead}>

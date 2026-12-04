@@ -396,7 +396,12 @@ export default function ProfilePage() {
               Logout
             </button>
 
-            <p className="settings-version-foot">VELO · Mutual Dating</p>
+            <div className="settings-version-foot">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="var(--brand)" aria-hidden="true">
+                <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
+              </svg>
+              <span>VELO · Mutual Dating</span>
+            </div>
           </>
         ) : view === 'preview' ? (
           <>
@@ -676,6 +681,7 @@ export default function ProfilePage() {
               </div>
             </section>
 
+            <h2 className="profile-section-heading">My Prompts</h2>
             <section className="prompts-grid" aria-label="My Prompts">
               <button
                 type="button"
@@ -715,6 +721,40 @@ export default function ProfilePage() {
                 </span>
               </button>
             </section>
+
+            <Link href="/notifications" className="velo-free-banner">
+              <div>
+                <span className="velo-free-banner-tag">VELO FREE · ALL ACCESS</span>
+                <p>See who likes you, free rewinds, and unlimited mutual chat.</p>
+              </div>
+              <span className="velo-free-badge">Included ✓</span>
+            </Link>
+
+            <h2 className="profile-section-heading">My Basics</h2>
+            <div className="settings-menu-card" style={{ marginBottom: 16 }}>
+              <button
+                type="button"
+                className="settings-menu-row"
+                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+                onClick={() => setView('edit')}
+              >
+                <div>
+                  <strong>Gender &amp; Age</strong>
+                  <span className="tabular-nums">
+                    {gender || 'Add gender'}
+                    {previewAge ? ` · ${previewAge}` : ''}
+                  </span>
+                </div>
+                <span className="settings-chevron" aria-hidden="true">›</span>
+              </button>
+              <Link href="/dashboard" className="settings-menu-row">
+                <div>
+                  <strong>More Profile Controls</strong>
+                  <span>Activity stats, push alerts &amp; discovery preferences</span>
+                </div>
+                <span className="settings-chevron" aria-hidden="true">›</span>
+              </Link>
+            </div>
 
             {view === 'edit' && (
               <section className="profile-form-card" aria-label="Edit profile details">

@@ -1920,11 +1920,11 @@ h2 em {
   position: relative;
   z-index: 2;
   width: 100%;
-  aspect-ratio: 3 / 4.35;
-  max-height: 610px;
-  border-radius: 22px;
+  aspect-ratio: 3 / 4.65;
+  max-height: 650px;
+  border-radius: 20px;
   overflow: hidden;
-  background: #1a1d24;
+  background: #14161c;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
   cursor: grab;
   user-select: none;
@@ -1944,6 +1944,21 @@ h2 em {
   display: block;
 }
 
+.swipe-card-tap-zones {
+  position: absolute;
+  inset: 0 0 185px;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.swipe-card-tap-zones button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
 .swipe-card-monogram {
   position: absolute;
   inset: 0;
@@ -1960,16 +1975,16 @@ h2 em {
   top: 10px;
   left: 12px;
   right: 12px;
-  z-index: 4;
+  z-index: 5;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
 }
 
 .swipe-card-bars span {
-  height: 3px;
+  height: 3.5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.32);
 }
 
 .swipe-card-bars span.active {
@@ -1978,23 +1993,29 @@ h2 em {
 
 .swipe-card-scrim {
   position: absolute;
-  inset: 40% 0 0;
+  inset: 34% 0 0;
   z-index: 3;
   background: linear-gradient(
     to top,
-    rgba(10, 12, 16, 0.96) 0%,
-    rgba(10, 12, 16, 0.72) 45%,
+    rgba(6, 7, 10, 0.96) 0%,
+    rgba(6, 7, 10, 0.84) 36%,
+    rgba(6, 7, 10, 0.36) 68%,
     transparent 100%
   );
   pointer-events: none;
 }
 
-.swipe-card-overlay {
+.swipe-card-bottom {
   position: absolute;
-  left: 18px;
-  right: 18px;
-  bottom: 18px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 4;
+  padding: 14px 16px 14px;
+  color: #ffffff;
+}
+
+.swipe-card-overlay {
   color: #ffffff;
 }
 
@@ -2154,20 +2175,19 @@ h2 em {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  max-width: 340px;
-  margin: 12px auto 0;
   width: 100%;
+  padding-top: 12px;
 }
 
 .dock-btn {
   border-radius: 50%;
-  border: 0;
-  background: #181a20;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(22, 24, 30, 0.92);
   display: inline-grid;
   place-items: center;
   cursor: pointer;
   flex-shrink: 0;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.48);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
 }
 
 .dock-btn:hover:not(:disabled) {
@@ -2427,11 +2447,11 @@ h2 em {
 
 .explore-tile {
   position: relative;
-  min-height: 174px;
+  min-height: 178px;
   padding: 16px;
   border-radius: 18px;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: linear-gradient(180deg, #f8f9fb 0%, #ffffff 100%);
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
@@ -2490,15 +2510,41 @@ h2 em {
   gap: 10px;
   border: 0;
   background: transparent;
-  color: #ffffff;
+  color: var(--ink);
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   cursor: pointer;
   padding: 4px 0;
 }
 
+.member-shell.is-dark .explore-deck-close {
+  color: #ffffff;
+}
+
 /* Likes Screen 2-Column Portrait Grid (Video 1 0:04-0:08) */
+.likes-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.likes-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .likes-filter-row {
   display: flex;
   align-items: center;
@@ -2539,7 +2585,7 @@ h2 em {
 
 .likes-portrait-card {
   position: relative;
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 3 / 4.25;
   border-radius: 18px;
   overflow: hidden;
   background: #181a20;
@@ -2635,6 +2681,23 @@ h2 em {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.icon-plain-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.icon-plain-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--ink);
 }
 
 .icon-circle-btn {
@@ -3572,6 +3635,54 @@ h2 em {
   margin-inline: auto;
 }
 
+.velo-free-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 18px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fff4d6 0%, #ffe6a3 100%);
+  border: 1px solid #f5d073;
+  margin-bottom: 16px;
+}
+
+.velo-free-banner-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #7c4d00;
+}
+
+.velo-free-banner p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: #5c3a00;
+}
+
+.velo-free-badge {
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #111318;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+}
+
+.profile-section-heading {
+  margin: 14px 2px 10px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .settings-group-label {
   margin: 18px 4px 8px;
   font-size: 13px;
@@ -3604,6 +3715,10 @@ h2 em {
   text-align: center;
   font-size: 12px;
   color: var(--ink-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Notifications */
@@ -4034,7 +4149,7 @@ h2 em {
   }
 
   .member-topbar {
-    height: 48px;
+    display: none;
   }
 
   .member-links {
@@ -4107,27 +4222,30 @@ h2 em {
   }
 
   .swipe-main {
-    padding-block: 8px 14px;
+    width: calc(100% - 14px);
+    padding-block: 8px 10px;
   }
 
   .swipe-card {
     aspect-ratio: auto;
-    height: clamp(390px, calc(100dvh - 242px), 540px);
+    height: clamp(460px, calc(100dvh - 124px), 660px);
+    max-height: none;
+    border-radius: 18px;
   }
 
   .swipe-action-dock {
-    gap: 10px;
-    margin-top: 12px;
+    gap: 8px;
+    padding-top: 10px;
   }
 
   .dock-btn-sm {
-    width: 44px;
-    height: 44px;
+    width: 46px;
+    height: 46px;
   }
 
   .dock-btn-lg {
-    width: 54px;
-    height: 54px;
+    width: 58px;
+    height: 58px;
   }
 
   .page-header {

@@ -63,58 +63,89 @@ function VerifiedBadge() {
 function ExploreIllustration({ art }: { art: ExploreCategory['art'] }) {
   if (art === 'coffee') {
     return (
-      <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-        <ellipse cx="32" cy="50" rx="20" ry="6" fill="#fecdd3" />
-        <path d="M16 24h26v15c0 7.2-5.8 12-13 12s-13-4.8-13-12V24Z" fill="#e11d48" />
-        <path d="M42 27h5c3.5 0 6 2.5 6 5.5S50.5 38 47 38h-5" stroke="#e11d48" strokeWidth="4" strokeLinecap="round" />
-        <ellipse cx="29" cy="24" rx="13" ry="4" fill="#9f1239" />
+      <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+        <defs>
+          <radialGradient id="cup-saucer" cx="45%" cy="40%" r="60%">
+            <stop offset="0%" stopColor="#ff7aa2" />
+            <stop offset="100%" stopColor="#e11d48" />
+          </radialGradient>
+          <linearGradient id="cup-body" x1="20" y1="26" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#ff477e" />
+            <stop offset="55%" stopColor="#e11d48" />
+            <stop offset="100%" stopColor="#9f1239" />
+          </linearGradient>
+        </defs>
+        <ellipse cx="38" cy="59" rx="26" ry="8" fill="url(#cup-saucer)" />
+        <ellipse cx="38" cy="58" rx="18" ry="4.5" fill="#be123c" opacity="0.45" />
+        <path d="M53 34h7c4.5 0 8 3.2 8 7.2S64.5 48.5 60 48.5h-7" stroke="#e11d48" strokeWidth="5.5" strokeLinecap="round" />
+        <path d="M18 28h38v16c0 9.5-8.2 16-19 16s-19-6.5-19-16V28Z" fill="url(#cup-body)" />
+        <ellipse cx="37" cy="28" rx="19" ry="5.5" fill="#fda4af" />
+        <ellipse cx="37" cy="28.5" rx="14" ry="3.5" fill="#7f1d1d" />
+        <path d="M23 35c1 8 4 14 10 18" stroke="#ffffff" strokeOpacity="0.32" strokeWidth="3" strokeLinecap="round" />
       </svg>
     );
   }
   if (art === 'datenight') {
     return (
-      <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-        <path d="M16 14h32l-3 12c-1.5 6.2-6.8 10-13 10s-11.5-3.8-13-10l-3-12Z" fill="#f43f5e" />
-        <ellipse cx="32" cy="14" rx="16" ry="4.5" fill="#fda4af" />
-        <rect x="30" y="34" width="4" height="17" fill="#fb7185" />
-        <ellipse cx="32" cy="52" rx="12" ry="3.5" fill="#e11d48" />
+      <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="glass-bowl" x1="20" y1="16" x2="60" y2="48" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#fb7185" />
+            <stop offset="50%" stopColor="#f43f5e" />
+            <stop offset="100%" stopColor="#be123c" />
+          </linearGradient>
+        </defs>
+        <ellipse cx="40" cy="65" rx="15" ry="4.5" fill="#f43f5e" />
+        <rect x="37.5" y="42" width="5" height="22" rx="2.5" fill="#fb7185" />
+        <path d="M19 18h42l-3.5 14c-2 7.8-8.8 13-17.5 13s-15.5-5.2-17.5-13L19 18Z" fill="url(#glass-bowl)" />
+        <ellipse cx="40" cy="18" rx="21" ry="5.5" fill="#fda4af" />
+        <ellipse cx="40" cy="18.5" rx="17" ry="3.5" fill="#fb923c" opacity="0.7" />
+        <path d="M25 23c1.5 7 4.5 12 9 15" stroke="#ffffff" strokeOpacity="0.4" strokeWidth="2.8" strokeLinecap="round" />
       </svg>
     );
   }
   if (art === 'longterm') {
     return (
-      <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-        <path d="M32 34v22" stroke="#16a34a" strokeWidth="4" strokeLinecap="round" />
-        <path d="M32 45c-6-1-10-5-11-10 5 1 9 4 11 10Z" fill="#22c55e" />
-        <path d="M32 10c6 4 10 9 10 15 0 6.5-4.5 11-10 11s-10-4.5-10-11c0-6 4-11 10-15Z" fill="#e11d48" />
-        <path d="M25 17c4 3 7 7 7 14" stroke="#fda4af" strokeWidth="2.5" strokeLinecap="round" />
+      <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+        <path d="M40 40v30" stroke="#16a34a" strokeWidth="5" strokeLinecap="round" />
+        <path d="M40 56c-8-1-14-6-15-13 7 1 12 5 15 13Z" fill="#22c55e" />
+        <path d="M40 60c7-1 12-5 13-11-6 1-10 4-13 11Z" fill="#15803d" />
+        <path d="M40 12c8 5 13 11 13 19 0 8-5.5 14-13 14s-13-6-13-14c0-8 5-14 13-19Z" fill="#e11d48" />
+        <path d="M40 12c-5 5-8 11-8 19 0 6 3 11 8 14 5-3 8-8 8-14 0-8-3-14-8-19Z" fill="#f43f5e" />
+        <path d="M32 21c3 4 5 9 5 16" stroke="#fda4af" strokeOpacity="0.7" strokeWidth="2.6" strokeLinecap="round" />
       </svg>
     );
   }
   if (art === 'commitment') {
     return (
-      <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-        <circle cx="32" cy="38" r="15" stroke="#f43f5e" strokeWidth="5.5" />
-        <polygon points="24,14 40,14 44,21 32,27 20,21" fill="#f9a8d4" stroke="#db2777" strokeWidth="2" />
+      <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+        <circle cx="40" cy="48" r="19" stroke="#f43f5e" strokeWidth="6.5" />
+        <circle cx="40" cy="48" r="19" stroke="#fda4af" strokeWidth="2" strokeDasharray="16 90" strokeLinecap="round" />
+        <polygon points="28,15 52,15 58,24 40,33 22,24" fill="#f472b6" stroke="#db2777" strokeWidth="2" />
+        <polygon points="33,15 47,15 40,33" fill="#fbcfe8" opacity="0.75" />
       </svg>
     );
   }
   if (art === 'spontaneous') {
     return (
-      <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-        <rect x="14" y="14" width="36" height="36" rx="9" fill="#ef4444" transform="rotate(-8 32 32)" />
-        <circle cx="24" cy="24" r="3" fill="#ffffff" />
-        <circle cx="40" cy="24" r="3" fill="#ffffff" />
-        <circle cx="32" cy="32" r="3" fill="#ffffff" />
-        <circle cx="24" cy="40" r="3" fill="#ffffff" />
-        <circle cx="40" cy="40" r="3" fill="#ffffff" />
+      <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+        <g transform="rotate(-10 40 40)">
+          <rect x="17" y="17" width="46" height="46" rx="12" fill="#ef4444" />
+          <rect x="17" y="17" width="46" height="46" rx="12" stroke="#fca5a5" strokeOpacity="0.45" strokeWidth="2" />
+          <circle cx="29" cy="29" r="3.5" fill="#ffffff" />
+          <circle cx="51" cy="29" r="3.5" fill="#ffffff" />
+          <circle cx="40" cy="40" r="3.8" fill="#ffffff" />
+          <circle cx="29" cy="51" r="3.5" fill="#ffffff" />
+          <circle cx="51" cy="51" r="3.5" fill="#ffffff" />
+        </g>
       </svg>
     );
   }
   return (
-    <svg width="68" height="68" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <path d="M32 10c-9.9 0-18 8.1-18 18 0 13.5 18 27 18 27s18-13.5 18-27c0-9.9-8.1-18-18-18Z" fill="#3b82f6" />
-      <circle cx="32" cy="28" r="6.5" fill="#ffffff" />
+    <svg width="78" height="78" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+      <path d="M40 12c-12 0-22 9.8-22 22 0 16.5 22 33 22 33s22-16.5 22-33c0-12.2-10-22-22-22Z" fill="#2563eb" />
+      <circle cx="40" cy="34" r="8" fill="#ffffff" />
+      <path d="M27 24c3-5 8-8 13-8" stroke="#93c5fd" strokeWidth="2.8" strokeLinecap="round" />
     </svg>
   );
 }
@@ -141,7 +172,9 @@ function DiscoverContent() {
   );
   const [exploreTag, setExploreTag] = useState<ExploreCategory | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [prefsFeedback, setPrefsFeedback] = useState<'good' | 'bad' | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [cardSlide, setCardSlide] = useState<0 | 1 | 2>(0);
   const [impressionPerson, setImpressionPerson] = useState<Member | null>(null);
   const [impressionDraft, setImpressionDraft] = useState('');
   const [pinnedId, setPinnedId] = useState<string | null>(null);
@@ -321,6 +354,11 @@ function DiscoverContent() {
   const topCard = visibleMembers[0] ?? null;
   const nextCard = visibleMembers[1] ?? null;
   const upcomingCards = visibleMembers.slice(1, 5);
+
+  useEffect(() => {
+    setCardSlide(0);
+    setDetailsOpen(false);
+  }, [topCard?.id]);
 
   const like = useCallback(
     async (person: Member, openerMessage?: string, priorityLabel?: string) => {
@@ -561,13 +599,13 @@ function DiscoverContent() {
   }
 
   const swipeStamp = dragOffset > 40 ? 'like' : dragOffset < -40 ? 'pass' : null;
-  const isDarkStage = viewMode === 'deck';
+  const isDarkStage = viewMode === 'deck' && !exploreTag;
   const hasFilters = Boolean(cityFilter.trim() || sortOrder !== 'recommended' || detailedOnly || exploreTag);
 
   return (
     <div className={`member-shell${isDarkStage ? ' is-dark' : ''}`}>
       <MemberNav variant={isDarkStage ? 'dark' : 'light'} />
-      <main className={isDarkStage ? 'swipe-main' : 'page-main'}>
+      <main className={viewMode === 'deck' ? 'swipe-main' : 'page-main'}>
         {exploreTag && viewMode === 'deck' ? (
           <div className="explore-deck-bar">
             <button
@@ -581,16 +619,26 @@ function DiscoverContent() {
               <span aria-hidden="true">×</span>
               <span>{exploreTag.title}</span>
             </button>
-            <button
-              type="button"
-              className="swipe-boost-btn"
-              aria-label="Preferences"
-              onClick={() => setPrefsOpen(true)}
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
-              </svg>
-            </button>
+            <div className="swipe-topbar-actions">
+              <button
+                type="button"
+                className="swipe-boost-btn"
+                aria-label="Refresh profiles"
+                onClick={() => void load()}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="icon-plain-btn"
+                aria-label="Open My Preferences"
+                onClick={() => setPrefsOpen(true)}
+              >
+                ⋯
+              </button>
+            </div>
           </div>
         ) : (
           <div className="swipe-topbar">
@@ -841,9 +889,22 @@ function DiscoverContent() {
                   )}
 
                   <div className="swipe-card-bars" aria-hidden="true">
-                    <span className="active" />
-                    <span />
-                    <span />
+                    <span className={cardSlide === 0 ? 'active' : ''} />
+                    <span className={cardSlide === 1 ? 'active' : ''} />
+                    <span className={cardSlide === 2 ? 'active' : ''} />
+                  </div>
+
+                  <div className="swipe-card-tap-zones" aria-label="Cycle profile highlights">
+                    <button
+                      type="button"
+                      aria-label="Previous highlight"
+                      onClick={() => setCardSlide(prev => (prev === 0 ? 0 : ((prev - 1) as 0 | 1 | 2)))}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Next highlight"
+                      onClick={() => setCardSlide(prev => ((prev + 1) % 3) as 0 | 1 | 2)}
+                    />
                   </div>
 
                   {swipeStamp === 'like' && (
@@ -855,147 +916,168 @@ function DiscoverContent() {
 
                   <div className="swipe-card-scrim" />
 
-                  <div className="swipe-card-overlay">
-                    <div className="swipe-status-pill">
-                      <span className="swipe-active-dot" aria-hidden="true" />
-                      <span>Recently Active</span>
+                  <div className="swipe-card-bottom">
+                    <div className="swipe-card-overlay">
+                      <div className="swipe-status-pill">
+                        <span className="swipe-active-dot" aria-hidden="true" />
+                        <span>Recently Active</span>
+                      </div>
+
+                      <div className="swipe-name-row">
+                        <div className="swipe-name-title">
+                          <h2 className="tabular-nums">
+                            {topCard.display_name} {topCard.age}
+                          </h2>
+                          <VerifiedBadge />
+                        </div>
+                        <button
+                          type="button"
+                          className="swipe-info-btn"
+                          aria-label={detailsOpen ? 'Hide profile details' : 'Show profile details'}
+                          aria-expanded={detailsOpen}
+                          onClick={() => setDetailsOpen(current => !current)}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6">
+                            {detailsOpen ? (
+                              <path d="M6 9l6 6 6-6" />
+                            ) : (
+                              <path d="M12 19V5M5 12l7-7 7 7" />
+                            )}
+                          </svg>
+                        </button>
+                      </div>
+
+                      {detailsOpen ? (
+                        <div className="swipe-details-sheet">
+                          <p>{topCard.bio || 'Still writing their introduction.'}</p>
+                          <div className="swipe-details-actions">
+                            <button type="button" onClick={() => setReportingPerson(topCard)}>
+                              Report member
+                            </button>
+                            <button type="button" onClick={() => setBlockingPerson(topCard)}>
+                              Block member
+                            </button>
+                          </div>
+                        </div>
+                      ) : cardSlide === 0 ? (
+                        <>
+                          <div className="swipe-section-block">
+                            <span className="swipe-section-kicker">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                                <circle cx="11" cy="11" r="7" />
+                                <path d="m21 21-4.3-4.3" />
+                              </svg>
+                              Looking for
+                            </span>
+                            <p className="swipe-section-value">
+                              {topCard.interested_in?.[0]
+                                ? `Interested in ${topCard.interested_in[0]}`
+                                : 'Mutual connection'}
+                            </p>
+                          </div>
+                          <div className="swipe-card-chips">
+                            <span className="swipe-card-chip accent">{topCard.city}</span>
+                            <span className="swipe-card-chip">18+ Verified</span>
+                          </div>
+                        </>
+                      ) : cardSlide === 1 ? (
+                        <>
+                          <div className="swipe-card-chips" style={{ marginTop: 8 }}>
+                            <span className="swipe-card-chip accent">{topCard.city}</span>
+                            <span className="swipe-card-chip">{topCard.gender ?? 'Member'}</span>
+                            <span className="swipe-card-chip">Complete profile</span>
+                          </div>
+                          <p className="swipe-bio-preview">
+                            {topCard.bio || 'Ready to connect on VELO.'}
+                          </p>
+                        </>
+                      ) : (
+                        <div className="swipe-details-sheet" style={{ marginTop: 8 }}>
+                          <p>{topCard.bio || 'Still writing their introduction.'}</p>
+                          <div className="swipe-details-actions">
+                            <button type="button" onClick={() => setReportingPerson(topCard)}>
+                              Report member
+                            </button>
+                            <button type="button" onClick={() => setBlockingPerson(topCard)}>
+                              Block member
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="swipe-name-row">
-                      <div className="swipe-name-title">
-                        <h2 className="tabular-nums">
-                          {topCard.display_name} {topCard.age}
-                        </h2>
-                        <VerifiedBadge />
-                      </div>
+                    <div className="swipe-action-dock" aria-label="Profile decisions">
                       <button
                         type="button"
-                        className="swipe-info-btn"
-                        aria-label={detailsOpen ? 'Hide profile details' : 'Show profile details'}
-                        aria-expanded={detailsOpen}
-                        onClick={() => setDetailsOpen(current => !current)}
+                        className="dock-btn dock-btn-sm dock-btn-rewind"
+                        onClick={() => void rewindLastPass()}
+                        disabled={!sessionPassHistory.length || Boolean(busyId)}
+                        aria-label="Rewind last pass"
+                        title="Free rewind (Z)"
                       >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6">
-                          {detailsOpen ? (
-                            <path d="M6 9l6 6 6-6" />
-                          ) : (
-                            <path d="M12 19V5M5 12l7-7 7 7" />
-                          )}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                          <path d="M3 7v6h6" />
+                          <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                        </svg>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="dock-btn dock-btn-lg dock-btn-pass"
+                        onClick={() => void pass(topCard.id)}
+                        disabled={busyId === topCard.id}
+                        aria-label={`Pass on ${topCard.display_name}`}
+                        title="Pass (Left arrow)"
+                      >
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
+                          <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="dock-btn dock-btn-sm dock-btn-super"
+                        onClick={() => void like(topCard, undefined, 'Priority like')}
+                        disabled={busyId === topCard.id}
+                        aria-label={`Priority like ${topCard.display_name}`}
+                        title="Priority like"
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                        </svg>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="dock-btn dock-btn-lg dock-btn-like"
+                        onClick={() => void like(topCard)}
+                        disabled={busyId === topCard.id}
+                        aria-label={`Like ${topCard.display_name}`}
+                        title="Like (Right arrow)"
+                      >
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                        </svg>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="dock-btn dock-btn-sm dock-btn-impression"
+                        onClick={() => {
+                          setImpressionPerson(topCard);
+                          setImpressionDraft('');
+                        }}
+                        disabled={busyId === topCard.id}
+                        aria-label={`Send First Impression to ${topCard.display_name}`}
+                        title="First Impression"
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
                         </svg>
                       </button>
                     </div>
-
-                    <div className="swipe-section-block">
-                      <span className="swipe-section-kicker">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                          <circle cx="11" cy="11" r="7" />
-                          <path d="m21 21-4.3-4.3" />
-                        </svg>
-                        Looking for
-                      </span>
-                      <p className="swipe-section-value">
-                        {topCard.interested_in?.[0]
-                          ? `Interested in ${topCard.interested_in[0]}`
-                          : 'Mutual connection'}
-                      </p>
-                    </div>
-
-                    <div className="swipe-card-chips">
-                      <span className="swipe-card-chip accent">{topCard.city}</span>
-                      <span className="swipe-card-chip">18+ Verified</span>
-                      <span className="swipe-card-chip">Complete profile</span>
-                    </div>
-
-                    {!detailsOpen ? (
-                      <p className="swipe-bio-preview">
-                        {topCard.bio || 'Ready to connect on VELO.'}
-                      </p>
-                    ) : (
-                      <div className="swipe-details-sheet">
-                        <p>{topCard.bio || 'Still writing their introduction.'}</p>
-                        <div className="swipe-details-actions">
-                          <button type="button" onClick={() => setReportingPerson(topCard)}>
-                            Report member
-                          </button>
-                          <button type="button" onClick={() => setBlockingPerson(topCard)}>
-                            Block member
-                          </button>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 </article>
-              </div>
-
-              <div className="swipe-action-dock" aria-label="Profile decisions">
-                <button
-                  type="button"
-                  className="dock-btn dock-btn-sm dock-btn-rewind"
-                  onClick={() => void rewindLastPass()}
-                  disabled={!sessionPassHistory.length || Boolean(busyId)}
-                  aria-label="Rewind last pass"
-                  title="Free rewind (Z)"
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                    <path d="M3 7v6h6" />
-                    <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
-                  </svg>
-                </button>
-
-                <button
-                  type="button"
-                  className="dock-btn dock-btn-lg dock-btn-pass"
-                  onClick={() => void pass(topCard.id)}
-                  disabled={busyId === topCard.id}
-                  aria-label={`Pass on ${topCard.display_name}`}
-                  title="Pass (Left arrow)"
-                >
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
-                    <path d="M18 6 6 18M6 6l12 12" />
-                  </svg>
-                </button>
-
-                <button
-                  type="button"
-                  className="dock-btn dock-btn-sm dock-btn-super"
-                  onClick={() => void like(topCard, undefined, 'Priority like')}
-                  disabled={busyId === topCard.id}
-                  aria-label={`Priority like ${topCard.display_name}`}
-                  title="Priority like"
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                  </svg>
-                </button>
-
-                <button
-                  type="button"
-                  className="dock-btn dock-btn-lg dock-btn-like"
-                  onClick={() => void like(topCard)}
-                  disabled={busyId === topCard.id}
-                  aria-label={`Like ${topCard.display_name}`}
-                  title="Like (Right arrow)"
-                >
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                  </svg>
-                </button>
-
-                <button
-                  type="button"
-                  className="dock-btn dock-btn-sm dock-btn-impression"
-                  onClick={() => {
-                    setImpressionPerson(topCard);
-                    setImpressionDraft('');
-                  }}
-                  disabled={busyId === topCard.id}
-                  aria-label={`Send First Impression to ${topCard.display_name}`}
-                  title="First Impression"
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
-                  </svg>
-                </button>
               </div>
             </div>
 
@@ -1261,6 +1343,29 @@ function DiscoverContent() {
                   </div>
                   <span className="settings-chevron">›</span>
                 </Link>
+              </div>
+
+              <div className="surface-card" style={{ gap: 10 }}>
+                <strong style={{ fontSize: 14 }}>How are your recommendations lately?</strong>
+                <p style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                  Your feedback helps tune your discovery feed.
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <button
+                    type="button"
+                    className={prefsFeedback === 'bad' ? 'btn-primary' : 'btn-secondary'}
+                    onClick={() => setPrefsFeedback('bad')}
+                  >
+                    ✕ Not good
+                  </button>
+                  <button
+                    type="button"
+                    className={prefsFeedback === 'good' ? 'btn-primary' : 'btn-secondary'}
+                    onClick={() => setPrefsFeedback('good')}
+                  >
+                    ✓ Good
+                  </button>
+                </div>
               </div>
 
               {hasFilters && (
