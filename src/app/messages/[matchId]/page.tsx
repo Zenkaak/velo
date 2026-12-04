@@ -5,15 +5,17 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
+import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
 
 type Message = { id: string; match_id: string; sender_id: string; body: string; created_at: string };
-type Person = { display_name: string; avatar_url: string | null; city: string };
+type Person = MemberProfileModalData & { city: string };
 
 export default function ConversationPage() {
   const { matchId } = useParams<{ matchId: string }>();
   const router = useRouter();
   const [userId, setUserId] = useState('');
   const [person, setPerson] = useState<Person | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
@@ -37,37 +39,22 @@ export default function ConversationPage() {
       }
       setUserId(user.id);
 
-      const { data: match, error: matchError } = await supabase
-        .from('matches')
-        .select('id, user_one, user_two')
-        .eq('id', matchId)
-        .maybeSingle();
-      if (matchError) throw matchError;
-      if (!match || (match.user_one !== user.id && match.user_two !== user.id)) {
+      const { data: bundle, error: bundleError } = await supabase.rpc('get_conversation_bundle', {
+        p_match_id: matchId,
+      });
+      if (bundleError) throw bundleError;
+      if (!bundle) {
         setError('This conversation is not available to your account.');
         return;
       }
 
-      const otherId = match.user_one === user.id ? match.user_two : match.user_one;
-      const [{ data: profile, error: profileError }, { data: rows, error: messagesError }] =
-        await Promise.all([
-          supabase
-            .from('discover_profiles')
-            .select('display_name, avatar_url, city')
-            .eq('id', otherId)
-            .maybeSingle(),
-          supabase
-            .from('messages')
-            .select('id, match_id, sender_id, body, created_at')
-            .eq('match_id', matchId)
-            .order('created_at', { ascending: true }),
-        ]);
-      if (profileError) throw profileError;
-      if (messagesError) throw messagesError;
-      if (!profile) throw new Error('This member profile is unavailable.');
-      setPerson(profile as Person);
+      const payload = bundle as { person?: Person; messages?: Message[] };
+      if (!payload.person) throw new Error('This member profile is unavailable.');
+
+      setPerson(payload.person);
       setAvatarBroken(false);
-      setMessages((rows ?? []) as Message[]);
+      setMessages(payload.messages ?? []);
+
       const { error: readError } = await supabase.from('conversation_reads').upsert(
         {
           match_id: matchId,
@@ -201,7 +188,13 @@ export default function ConversationPage() {
         ) : person ? (
           <div className="chat-shell">
             <div className="chat-header">
-              <div className="chat-avatar">
+              <button
+                type="button"
+                className="chat-avatar"
+                aria-label={`View ${person.display_name}'s full profile`}
+                onClick={() => setDetailOpen(true)}
+                style={{ border: 0, cursor: 'pointer', padding: 0 }}
+              >
                 {person.avatar_url && !avatarBroken ? (
                   <img
                     src={person.avatar_url}
@@ -212,10 +205,19 @@ export default function ConversationPage() {
                 ) : (
                   person.display_name.slice(0, 1).toUpperCase()
                 )}
-              </div>
+              </button>
               <div>
-                <h1>{person.display_name}</h1>
-                <p>{person.city} · Mutual match</p>
+                <h1>
+                  <button
+                    type="button"
+                    className="name-detail-btn"
+                    onClick={() => setDetailOpen(true)}
+                  >
+                    {person.display_name}
+                    {person.age ? `, ${person.age}` : ''}
+                  </button>
+                </h1>
+                <p>{person.city} · Mutual match · Tap name for full profile</p>
               </div>
               <span className="chat-live-status" title="Realtime messaging active">
                 <span className="chat-live-dot" aria-hidden="true" />
@@ -300,6 +302,13 @@ export default function ConversationPage() {
             </p>
           </div>
         ) : null}
+
+        {detailOpen && person && (
+          <MemberProfileModal
+            member={person}
+            onClose={() => setDetailOpen(false)}
+          />
+        )}
       </main>
     </div>
   );

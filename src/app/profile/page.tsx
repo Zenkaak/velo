@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -105,10 +106,18 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (view !== 'edit') return;
-    const previousOverflow = document.body.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setView('main');
+    }
+    window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
     };
   }, [view]);
 
@@ -911,28 +920,40 @@ export default function ProfilePage() {
                 type="button"
                 className="settings-menu-row"
                 style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() => saveExtras({ ...extras, spotifyConnected: !extras.spotifyConnected })}
+                onClick={() =>
+                  setEditingInterest({
+                    key: 'topArtists',
+                    label: 'Top artists (Spotify)',
+                    value: extras.topArtists,
+                  })
+                }
               >
                 <div>
                   <strong>🎧 Top artists</strong>
-                  <span>{extras.spotifyConnected ? extras.topArtists : 'Connect Spotify'}</span>
+                  <span>{extras.topArtists ? extras.topArtists : 'Add favorite artists'}</span>
                 </div>
                 <span className="velo-free-badge">
-                  {extras.spotifyConnected ? 'Connected ✓' : 'Connect'}
+                  {extras.topArtists ? 'Edit' : 'Connect'}
                 </span>
               </button>
               <button
                 type="button"
                 className="settings-menu-row"
                 style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() => saveExtras({ ...extras, duolingoConnected: !extras.duolingoConnected })}
+                onClick={() =>
+                  setEditingInterest({
+                    key: 'duolingoCourse',
+                    label: 'Duolingo Course & Streak',
+                    value: extras.duolingoCourse,
+                  })
+                }
               >
                 <div>
                   <strong>🦉 Connect Duolingo</strong>
-                  <span>{extras.duolingoConnected ? extras.duolingoCourse : 'Add Courses & Streak'}</span>
+                  <span>{extras.duolingoCourse ? extras.duolingoCourse : 'Add Courses & Streak'}</span>
                 </div>
                 <span className="velo-free-badge">
-                  {extras.duolingoConnected ? 'Connected ✓' : 'Add Courses'}
+                  {extras.duolingoCourse ? 'Edit' : 'Add Courses'}
                 </span>
               </button>
             </div>
@@ -968,7 +989,7 @@ export default function ProfilePage() {
                 <span className="settings-chevron" aria-hidden="true">›</span>
               </Link>
             </div>
-            {view === 'edit' && (
+            {view === 'edit' && typeof document !== 'undefined' && createPortal(
               <div
                 className="profile-editor-backdrop"
                 role="presentation"
@@ -1104,7 +1125,8 @@ export default function ProfilePage() {
                   </div>
                 </form>
               </section>
-              </div>
+              </div>,
+              document.body
             )}
           </>
         )}
@@ -1203,9 +1225,13 @@ export default function ProfilePage() {
               <form
                 onSubmit={e => {
                   e.preventDefault();
-                  saveExtras({
+                  const trimmed = editingInterest.value.trim();
+                  const patch: Partial<VeloProfileExtras> = { [editingInterest.key]: trimmed };
+                  if (editingInterest.key === 'topArtists') patch.spotifyConnected = Boolean(trimmed);
+                  if (editingInterest.key === 'duolingoCourse') patch.duolingoConnected = Boolean(trimmed);
+                  void saveExtras({
                     ...extras,
-                    [editingInterest.key]: editingInterest.value.trim(),
+                    ...patch,
                   });
                   setEditingInterest(null);
                 }}

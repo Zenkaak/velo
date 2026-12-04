@@ -14,7 +14,7 @@ export function cleanProfileExtras(extras: VeloProfileExtras): VeloProfileExtras
   return {
     ...extras,
     // Data URLs are device-local photo payloads, not durable profile assets.
-    extraPhotos: extras.extraPhotos.filter(url => /^https?:\/\//i.test(url)),
+    extraPhotos: extras.extraPhotos.filter(url => /^(\/|https?:\/\/)/i.test(url)),
   };
 }
 

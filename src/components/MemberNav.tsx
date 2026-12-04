@@ -96,26 +96,34 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
 
   useEffect(() => {
     void refresh();
-    const supabase = createClient();
-    let channel: ReturnType<typeof supabase.channel> | undefined;
+    let supabase: ReturnType<typeof createClient> | undefined;
+    let channel: ReturnType<ReturnType<typeof createClient>['channel']> | undefined;
     let cancelled = false;
-    void supabase.auth.getSession().then(({ data: { session } }) => {
-      const user = session?.user;
-      if (!user || cancelled) return;
-      channel = supabase
-        .channel('member-nav-notifications')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${user.id}` },
-          () => {
-            void refresh();
-          }
-        )
-        .subscribe();
-    });
+    try {
+      supabase = createClient();
+      void supabase.auth
+        .getSession()
+        .then(({ data: { session } }) => {
+          const user = session?.user;
+          if (!user || cancelled || !supabase) return;
+          channel = supabase
+            .channel('member-nav-notifications')
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${user.id}` },
+              () => {
+                void refresh();
+              }
+            )
+            .subscribe();
+        })
+        .catch(() => undefined);
+    } catch {
+      // Ignore missing backend configuration
+    }
     return () => {
       cancelled = true;
-      if (channel) void supabase.removeChannel(channel);
+      if (channel && supabase) void supabase.removeChannel(channel);
     };
   }, [refresh]);
 

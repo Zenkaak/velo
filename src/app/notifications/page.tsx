@@ -5,6 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
+import MemberProfileModal, {
+  formatRelativeActive,
+  type MemberProfileModalData,
+} from '@/components/MemberProfileModal';
 
 type NotificationRow = {
   id: string;
@@ -21,18 +25,12 @@ type Actor = {
   avatar_url: string | null;
 };
 
-type LikedByMember = {
-  id: string;
-  display_name: string;
+type LikedByMember = MemberProfileModalData & {
   age: number;
   gender: string;
   interested_in: string[] | null;
   city: string;
-  bio: string | null;
-  avatar_url: string | null;
   liked_at: string;
-  is_priority?: boolean;
-  first_impression?: string | null;
 };
 
 type MyProfile = {
@@ -70,6 +68,7 @@ export default function NotificationsPage() {
   const [items, setItems] = useState<NotificationRow[]>([]);
   const [actors, setActors] = useState<Record<string, Actor>>({});
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [detailMember, setDetailMember] = useState<LikedByMember | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
   const [matchedBanner, setMatchedBanner] = useState<{ matchId: string; name: string } | null>(null);
@@ -90,8 +89,6 @@ export default function NotificationsPage() {
         return;
       }
 
-      // One authenticated RPC returns compatible pending likes and recent alerts,
-      // including their safe public actor fields.
       const { data, error: feedError } = await supabase.rpc('get_likes_alerts_feed');
       if (feedError) throw feedError;
       if (!data) throw new Error('Your likes and alerts are unavailable. Please try again.');
@@ -181,6 +178,7 @@ export default function NotificationsPage() {
         .maybeSingle();
 
       setPendingLikes(current => current.filter(item => item.id !== person.id));
+      setDetailMember(curr => (curr?.id === person.id ? null : curr));
       if (matchRow?.id) {
         setMatchedBanner({ matchId: String(matchRow.id), name: person.display_name });
       }
@@ -211,6 +209,7 @@ export default function NotificationsPage() {
         );
       if (passError) throw passError;
       setPendingLikes(current => current.filter(item => item.id !== personId));
+      setDetailMember(curr => (curr?.id === personId ? null : curr));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update your choice.');
     } finally {
@@ -352,6 +351,8 @@ export default function NotificationsPage() {
                         <img
                           src={actor.avatar_url}
                           alt=""
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           onError={() =>
                             setBrokenImages(current => ({ ...current, [item.actor_id]: true }))
@@ -402,31 +403,36 @@ export default function NotificationsPage() {
                     <img
                       src={person.avatar_url}
                       alt={`${person.display_name}, ${person.age}`}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setDetailMember(person)}
                       onError={() =>
                         setBrokenImages(current => ({ ...current, [person.id]: true }))
                       }
                     />
                   ) : (
-                    <span className="swipe-card-monogram">
+                    <span className="swipe-card-monogram" onClick={() => setDetailMember(person)} style={{ cursor: 'pointer' }}>
                       {person.display_name.slice(0, 1).toUpperCase()}
                     </span>
                   )}
-                  <div className="likes-portrait-scrim" />
+                  <div className="likes-portrait-scrim" style={{ pointerEvents: 'none' }} />
                   <div className="likes-portrait-overlay">
                     <div className="swipe-status-pill" style={{ marginBottom: 6 }}>
                       <span className="swipe-active-dot" aria-hidden="true" />
-                      <span>Recently Active</span>
+                      <span>{formatRelativeActive(person.last_active_at)}</span>
                     </div>
-                    <strong className="tabular-nums">
-                      {person.display_name.split(' ')[0]}, {person.age}
-                    </strong>
+                    <button
+                      type="button"
+                      className="name-detail-btn"
+                      onClick={() => setDetailMember(person)}
+                    >
+                      <strong className="tabular-nums">
+                        {person.display_name.split(' ')[0]}, {person.age}
+                      </strong>
+                    </button>
                     <span>{person.city || 'Nearby'}</span>
-                    {person.is_priority && (
-                      <span style={{ display: 'inline-flex', marginTop: 6, padding: '4px 8px', borderRadius: 999, background: 'rgba(250,204,21,0.22)', color: '#fef08a', fontSize: 11, fontWeight: 700 }}>
-                        ★ Priority Like
-                      </span>
-                    )}
                     {person.first_impression && (
                       <span style={{ display: 'block', marginTop: 6, padding: '7px 9px', borderRadius: 10, background: 'rgba(255,255,255,0.16)', fontSize: 12, lineHeight: 1.35 }}>
                         “{person.first_impression}”
@@ -474,6 +480,17 @@ export default function NotificationsPage() {
               Discover More Profiles
             </Link>
           </div>
+        )}
+
+        {detailMember && (
+          <MemberProfileModal
+            member={detailMember}
+            busy={Boolean(busyId)}
+            likeLabel="Match ♥"
+            onClose={() => setDetailMember(null)}
+            onLike={() => void matchBack(detailMember)}
+            onPass={() => void passLike(detailMember.id)}
+          />
         )}
       </main>
     </div>

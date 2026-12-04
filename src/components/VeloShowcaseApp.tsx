@@ -1,17 +1,20 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import Image, { type StaticImageData } from 'next/image';
+import { createPortal } from 'react-dom';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import PreferencesSheet from '@/components/PreferencesSheet';
 import SettingsView from '@/components/SettingsView';
+import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
 import {
   BoostSheet,
   FriendsSheet,
   GroupHangoutsSheet,
   PhotoPromptSheet,
+  type HangoutEventCard,
 } from '@/components/SwipeExtrasModals';
 import {
   DEFAULT_PREFS,
@@ -29,11 +32,6 @@ import {
   type VeloProfileExtras,
   type VeloSettingsState,
 } from '@/lib/velo-local';
-import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
-import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
-import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
-import heroPortrait from '@/assets/images/hero_editorial_portrait_1796375634119.jpg';
-import couplePortrait from '@/assets/images/auth_editorial_couple_1796375634920.jpg';
 
 type TabKey = 'swipe' | 'explore' | 'likes' | 'chat' | 'profile';
 type ExploreCategoryId =
@@ -52,104 +50,268 @@ type ShowcaseProfile = {
   distanceMiles: number;
   zodiac: string;
   lookingFor: string;
+  height: string;
+  jobTitle: string;
+  listening: string;
+  topArtists: string;
   chips: string[];
   lifestyle: string[];
   bio: string;
-  image: StaticImageData;
+  images: string[];
   category: ExploreCategoryId;
+  activeMinutesAgo: number;
   likedYou?: boolean;
 };
 
 const SHOWCASE_PROFILES: ShowcaseProfile[] = [
   {
     id: 'amara',
-    name: 'Amara',
+    name: 'Amara K.',
     age: 26,
-    city: 'Nairobi',
-    distanceMiles: 4,
+    city: 'Westlands',
+    distanceMiles: 3,
     zodiac: 'Scorpio ♏',
     lookingFor: 'Long-term partner',
-    chips: ['Nairobi', 'Soul music', 'Art Galleries', 'Travel'],
-    lifestyle: ['Non-smoker', 'Socially', 'Big time texter', 'In College'],
-    bio: 'Contemporary art curator who values warmth, curiosity, and unhurried Sunday mornings.',
-    image: amaraPortrait,
+    height: '5’6"',
+    jobTitle: 'Art Curator',
+    listening: 'Afro-soul & Neo-Soul',
+    topArtists: 'Sauti Sol, Tems, Cleo Sol',
+    chips: ['Westlands', 'Soul music', 'Art Galleries', 'Travel'],
+    lifestyle: ['Non-smoker', 'Socially', 'Big time texter', 'Masters'],
+    bio: 'Contemporary art curator who values warmth, curiosity, and unhurried Sunday mornings over great espresso.',
+    images: ['/portraits/lady-1.jpg', '/portraits/lady-2.jpg', '/portraits/lady-3.jpg', '/portraits/lady-7.jpg'],
     category: 'longterm',
+    activeMinutesAgo: 4,
     likedYou: true,
   },
   {
     id: 'zuri',
-    name: 'Zuri',
+    name: 'Zuri M.',
     age: 25,
-    city: 'Kisumu',
-    distanceMiles: 12,
+    city: 'Kilimani',
+    distanceMiles: 5,
     zodiac: 'Leo ♌',
-    lookingFor: 'Spontaneous dates & deep talks',
-    chips: ['Kisumu', 'Foodie', 'Vinyl Records', 'Road Trips'],
+    lookingFor: 'Date Night & romance',
+    height: '5’5"',
+    jobTitle: 'Product Designer',
+    listening: 'Live Jazz & R&B',
+    topArtists: 'H.E.R., Jazmine Sullivan, Sade',
+    chips: ['Kilimani', 'Foodie', 'Live Jazz', 'Vinyl Records'],
     lifestyle: ['Dog', 'Often', 'Quality time', 'Non-smoker'],
-    bio: 'Vinyl collector and foodie ready to skip small talk and actually meet someone genuine.',
-    image: zuriPortrait,
+    bio: 'Vinyl collector and product designer ready to skip small talk and meet at a rooftop bistro.',
+    images: ['/portraits/lady-2.jpg', '/portraits/lady-5.jpg', '/portraits/lady-8.jpg', '/portraits/lady-1.jpg'],
     category: 'datenight',
-    likedYou: true,
-  },
-  {
-    id: 'ethan',
-    name: 'Ethan',
-    age: 29,
-    city: 'Mombasa',
-    distanceMiles: 9,
-    zodiac: 'Libra ♎',
-    lookingFor: 'Serious commitment',
-    chips: ['Mombasa', 'Architecture', 'Coastal Food', 'Cinema'],
-    lifestyle: ['Non-smoker', 'Never', 'Thoughtful gestures', 'Bachelors'],
-    bio: 'Coastal architect who loves ocean air, good design, and cooking dinner from scratch.',
-    image: ethanPortrait,
-    category: 'commitment',
+    activeMinutesAgo: 11,
     likedYou: true,
   },
   {
     id: 'nadia',
-    name: 'Nadia',
+    name: 'Nadia W.',
     age: 24,
     city: 'Nairobi',
     distanceMiles: 6,
     zodiac: 'Pisces ♓',
-    lookingFor: 'Coffee dates & creative energy',
+    lookingFor: 'Coffee Date & good conversation',
+    height: '5’4"',
+    jobTitle: 'Editorial Photographer',
+    listening: 'Indie & Acoustic',
+    topArtists: 'Khruangbin, Leon Bridges, Lianne La Havas',
     chips: ['Nairobi', 'Coffee', 'Photography', 'Pilates'],
     lifestyle: ['Cat', 'Socially', 'Big time texter', 'Everyday'],
-    bio: 'Editorial photographer always looking for great espresso spots and honest conversation.',
-    image: heroPortrait,
+    bio: 'Editorial photographer always scouting sunlit espresso bars, gallery openings, and honest conversation.',
+    images: ['/portraits/lady-3.jpg', '/portraits/lady-6.jpg', '/portraits/lady-9.jpg', '/portraits/lady-4.jpg'],
     category: 'coffee',
+    activeMinutesAgo: 28,
+    likedYou: true,
+  },
+  {
+    id: 'wanjiku',
+    name: 'Wanjiku N.',
+    age: 28,
+    city: 'Karen',
+    distanceMiles: 9,
+    zodiac: 'Libra ♎',
+    lookingFor: 'Serious commitment',
+    height: '5’7"',
+    jobTitle: 'Architect',
+    listening: 'Classic Soul & Vinyl',
+    topArtists: 'Alicia Keys, Frank Ocean, Lauryn Hill',
+    chips: ['Karen', 'Architecture', 'Hiking', 'Cinema'],
+    lifestyle: ['Non-smoker', 'Never', 'Thoughtful gestures', 'Bachelors'],
+    bio: 'Architect who loves sunlit spaces, weekend forest hikes, and cooking dinner from scratch.',
+    images: ['/portraits/lady-4.jpg', '/portraits/lady-1.jpg', '/portraits/lady-6.jpg', '/portraits/lady-7.jpg'],
+    category: 'commitment',
+    activeMinutesAgo: 55,
+    likedYou: true,
+  },
+  {
+    id: 'makena',
+    name: 'Makena O.',
+    age: 27,
+    city: 'Lavington',
+    distanceMiles: 7,
+    zodiac: 'Aries ♈',
+    lookingFor: 'Spontaneous adventures',
+    height: '5’8"',
+    jobTitle: 'Brand Strategist',
+    listening: 'Amapiano & House',
+    topArtists: 'Black Coffee, Uncle Waffles, Wizkid',
+    chips: ['Lavington', 'Festivals', 'Travel', 'Foodie'],
+    lifestyle: ['Socially', 'Better in person', 'Often', 'Non-smoker'],
+    bio: 'Big believer in first-date chemistry over endless texting—say hello if you love live concerts and road trips.',
+    images: ['/portraits/lady-5.jpg', '/portraits/lady-2.jpg', '/portraits/lady-9.jpg', '/portraits/lady-3.jpg'],
+    category: 'spontaneous',
+    activeMinutesAgo: 18,
     likedYou: false,
   },
   {
-    id: 'claire',
-    name: 'Claire & Sam',
-    age: 27,
+    id: 'imani',
+    name: 'Imani A.',
+    age: 26,
+    city: 'Kileleshwa',
+    distanceMiles: 4,
+    zodiac: 'Taurus ♉',
+    lookingFor: 'Nature & Outdoors',
+    height: '5’5"',
+    jobTitle: 'Sustainability Lead',
+    listening: 'Afro-soul & Neo-Soul',
+    topArtists: 'Burna Boy, Nikita Kering, Tems',
+    chips: ['Kileleshwa', 'Outdoors', 'Coffee', 'Reading'],
+    lifestyle: ['Dog', 'Often', 'Quality time', 'Everyday'],
+    bio: 'Karura morning walks, farmers market flowers, and thoughtful conversation.',
+    images: ['/portraits/lady-6.jpg', '/portraits/lady-4.jpg', '/portraits/lady-8.jpg', '/portraits/lady-2.jpg'],
+    category: 'outdoors',
+    activeMinutesAgo: 190,
+    likedYou: true,
+  },
+  {
+    id: 'sasha',
+    name: 'Sasha B.',
+    age: 25,
     city: 'Westlands',
-    distanceMiles: 7,
-    zodiac: 'Aries ♈',
-    lookingFor: 'Date Night',
-    chips: ['Westlands', 'Bistro Nights', 'Live Jazz'],
-    lifestyle: ['Bird', 'Socially', 'Better in person'],
-    bio: 'Big believer in first-date chemistry over endless texting—say hello if you love jazz.',
-    image: couplePortrait,
-    category: 'spontaneous',
+    distanceMiles: 3,
+    zodiac: 'Virgo ♍',
+    lookingFor: 'Coffee Date & good conversation',
+    height: '5’6"',
+    jobTitle: 'Culinary Creative',
+    listening: 'Live Jazz & R&B',
+    topArtists: 'Cleo Sol, Giveon, Summer Walker',
+    chips: ['Westlands', 'Coffee', 'Cooking', 'Live Jazz'],
+    lifestyle: ['Socially', 'Quality time', 'Non-smoker', 'Masters'],
+    bio: 'Pastry nerd & supper club host. Always down for an espresso walk or rooftop trivia.',
+    images: ['/portraits/lady-7.jpg', '/portraits/lady-3.jpg', '/portraits/lady-5.jpg', '/portraits/lady-9.jpg'],
+    category: 'coffee',
+    activeMinutesAgo: 7,
     likedYou: false,
+  },
+  {
+    id: 'tamara',
+    name: 'Tamara L.',
+    age: 29,
+    city: 'Runda',
+    distanceMiles: 11,
+    zodiac: 'Sagittarius ♐',
+    lookingFor: 'Long-term partner',
+    height: '5’8"',
+    jobTitle: 'Documentary Producer',
+    listening: 'Indie & Acoustic',
+    topArtists: 'Sade, Norah Jones, Nina Simone',
+    chips: ['Runda', 'Cinema', 'Travel', 'Art Galleries'],
+    lifestyle: ['Non-smoker', 'Rarely', 'Words of affirmation', 'Masters'],
+    bio: 'Telling stories around East Africa and searching for someone grounded, witty, and kind.',
+    images: ['/portraits/lady-8.jpg', '/portraits/lady-1.jpg', '/portraits/lady-4.jpg', '/portraits/lady-6.jpg'],
+    category: 'longterm',
+    activeMinutesAgo: 320,
+    likedYou: false,
+  },
+  {
+    id: 'laila',
+    name: 'Laila R.',
+    age: 24,
+    city: 'Nyali, Mombasa',
+    distanceMiles: 14,
+    zodiac: 'Gemini ♊',
+    lookingFor: 'Date Night & romance',
+    height: '5’4"',
+    jobTitle: 'Fashion Stylist',
+    listening: 'Afro-soul & Neo-Soul',
+    topArtists: 'Tems, Ayra Starr, Amaarae',
+    chips: ['Mombasa', 'Fashion', 'Beach walks', 'Afro-soul'],
+    lifestyle: ['Socially', 'Big time texter', 'Cat', 'Non-smoker'],
+    bio: 'Ocean air, golden hour dinners, and music festivals. Bring good energy.',
+    images: ['/portraits/lady-9.jpg', '/portraits/lady-5.jpg', '/portraits/lady-7.jpg', '/portraits/lady-2.jpg'],
+    category: 'datenight',
+    activeMinutesAgo: 15,
+    likedYou: true,
   },
 ];
 
-const EXPLORE_CARDS: Array<{
-  id: ExploreCategoryId;
-  title: string;
-  count: string;
-}> = [
-  { id: 'coffee', title: 'Coffee Date', count: '76' },
-  { id: 'datenight', title: 'Date Night', count: '139' },
-  { id: 'longterm', title: 'Long-term partner', count: '1K' },
-  { id: 'commitment', title: 'Serious commitment', count: '366' },
-  { id: 'spontaneous', title: 'Spontaneous', count: '214' },
-  { id: 'outdoors', title: 'Nature & Outdoors', count: '482' },
+const INITIAL_HANGOUTS: HangoutEventCard[] = [
+  {
+    id: 'h1',
+    title: 'Sunset Rooftop Trivia',
+    topic: 'Trivia Night',
+    city: 'Westlands',
+    starts_at: new Date(Date.now() + 28 * 3600 * 1000).toISOString(),
+    details: 'Mixed teams of 4 at rooftop terrace. Come solo or bring a friend!',
+  },
+  {
+    id: 'h2',
+    title: 'Espresso & Art Gallery Walk',
+    topic: 'Coffee & Gallery',
+    city: 'Kilimani',
+    starts_at: new Date(Date.now() + 52 * 3600 * 1000).toISOString(),
+    details: 'Iced lattes followed by a curated contemporary exhibit.',
+  },
+  {
+    id: 'h3',
+    title: 'Live Neo-Soul Vinyl Night',
+    topic: 'Live Music',
+    city: 'Lavington',
+    starts_at: new Date(Date.now() + 74 * 3600 * 1000).toISOString(),
+    details: 'Acoustic set + classic vinyl records.',
+  },
 ];
+
+const ZODIAC_FILTERS = ['All Signs', 'Scorpio', 'Leo', 'Pisces', 'Libra', 'Aries', 'Taurus', 'Virgo', 'Sagittarius', 'Gemini'];
+
+function toModalData(person: ShowcaseProfile): MemberProfileModalData {
+  const activeIso = new Date(Date.now() - person.activeMinutesAgo * 60000).toISOString();
+  return {
+    id: person.id,
+    display_name: person.name,
+    age: person.age,
+    gender: 'woman',
+    interested_in: ['men'],
+    city: person.city,
+    bio: person.bio,
+    avatar_url: person.images[0],
+    extra_photos: person.images.slice(1),
+    interests: person.chips,
+    last_active_at: activeIso,
+    distance_km: Math.round(person.distanceMiles * 1.6),
+    profile_extras: {
+      height: person.height,
+      jobTitle: person.jobTitle,
+      relationshipGoal: person.lookingFor,
+      zodiac: person.zodiac,
+      listening: person.listening,
+      topArtists: person.topArtists,
+      languages: ['English', 'Swahili'],
+      education: person.lifestyle[3] ?? 'Bachelors',
+      communicationStyle: person.lifestyle[2] ?? 'Better in person',
+      drinking: person.lifestyle[1] ?? 'Socially',
+      smoking: person.lifestyle[0] ?? 'Non-smoker',
+    },
+  };
+}
+
+function formatShowcaseActive(mins: number) {
+  if (mins <= 15) return 'Active now';
+  if (mins < 60) return `Active ${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  return `Active ${hrs}h ago`;
+}
 
 function VerifiedIcon({ size = 20 }: { size?: number }) {
   return (
@@ -278,21 +440,37 @@ export default function VeloShowcaseApp() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabKey>('swipe');
   const [feedMode, setFeedMode] = useState<
-    'foryou' | 'doubledate' | 'hangouts' | 'music' | 'astrology' | 'active'
+    'foryou' | 'doubledate' | 'hangouts' | 'music' | 'astrology' | 'active' | 'grid'
   >('foryou');
+  const [zodiacFilter, setZodiacFilter] = useState('All Signs');
   const [exploreFilter, setExploreFilter] = useState<ExploreCategoryId | null>(null);
   const [decidedIds, setDecidedIds] = useState<string[]>([]);
   const [passHistory, setPassHistory] = useState<string[]>([]);
-  const [matchedIds, setMatchedIds] = useState<string[]>([]);
-  const [likesFilter, setLikesFilter] = useState<'yourtype' | 'all' | 'recent' | 'distance' | 'online'>('yourtype');
-  const [cardSlide, setCardSlide] = useState<0 | 1 | 2>(0);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [matchedIds, setMatchedIds] = useState<string[]>(['amara']);
+  const [likesFilter, setLikesFilter] = useState<'yourtype' | 'all' | 'recent' | 'distance' | 'online'>('all');
+  const [cardSlide, setCardSlide] = useState(0);
+  const [detailPerson, setDetailPerson] = useState<ShowcaseProfile | null>(null);
 
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [extras, setExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [friends, setFriends] = useState<VeloFriend[]>([]);
   const [chatSearch, setChatSearch] = useState('');
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [chatHistory, setChatHistory] = useState<Record<string, Array<{ fromMe: boolean; text: string; time: string }>>>({
+    amara: [{ fromMe: false, text: 'Hey! Spotted your gallery picks—what have you been enjoying lately?', time: 'Just now' }],
+  });
+  const [chatDraft, setChatDraft] = useState('');
+
+  // Guest local profile fields for immediate Edit Profile modal
+  const [guestName, setGuestName] = useState('Guest Member');
+  const [guestAge, setGuestAge] = useState(26);
+  const [guestCity, setGuestCity] = useState('Nairobi');
+  const [guestBio, setGuestBio] = useState('Coffee lover, live music fan, and always curious to meet kind people.');
+  const [guestEditOpen, setGuestEditOpen] = useState(false);
+
+  const [hangouts, setHangouts] = useState<HangoutEventCard[]>(INITIAL_HANGOUTS);
+  const [joinedHangoutIds, setJoinedHangoutIds] = useState<string[]>([]);
 
   useEffect(() => {
     setPrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
@@ -300,6 +478,23 @@ export default function VeloShowcaseApp() {
     setSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
     setFriends(readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
   }, []);
+
+  useEffect(() => {
+    if (!guestEditOpen) return;
+    const prevBody = document.body.style.overflow;
+    const prevHtml = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setGuestEditOpen(false);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevBody;
+      document.documentElement.style.overflow = prevHtml;
+    };
+  }, [guestEditOpen]);
 
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [hangoutsOpen, setHangoutsOpen] = useState(false);
@@ -325,14 +520,18 @@ export default function VeloShowcaseApp() {
 
   useEffect(() => {
     let active = true;
-    void createClient()
-      .auth.getSession()
-      .then(({ data: { session } }) => {
-        if (active && session?.user) {
-          router.replace('/discover');
-        }
-      })
-      .catch(() => undefined);
+    try {
+      void createClient()
+        .auth.getSession()
+        .then(({ data: { session } }) => {
+          if (active && session?.user) {
+            router.replace('/discover');
+          }
+        })
+        .catch(() => undefined);
+    } catch {
+      // Backend env vars not configured yet; showcase continues in preview mode
+    }
     return () => {
       active = false;
     };
@@ -368,26 +567,21 @@ export default function VeloShowcaseApp() {
         )
       );
     }
-    const lifestyleFilters = [
-      prefs.education,
-      prefs.communicationStyle,
-      prefs.loveStyle,
-      prefs.pets,
-      prefs.drinking,
-      prefs.smoking,
-      prefs.workout,
-      prefs.socialMedia,
-    ].filter(Boolean);
-    if (lifestyleFilters.length > 0) {
-      remaining = remaining.filter(p =>
-        lifestyleFilters.every(val =>
-          p.lifestyle.some(item => item.toLowerCase() === val.toLowerCase())
-        )
+    if (feedMode === 'music') {
+      remaining = remaining.filter(p => Boolean(p.listening || p.topArtists));
+    }
+    if (feedMode === 'astrology') {
+      remaining = remaining.filter(
+        p => zodiacFilter === 'All Signs' || p.zodiac.toLowerCase().includes(zodiacFilter.toLowerCase())
       );
     }
+    if (feedMode === 'active') {
+      remaining = [...remaining]
+        .filter(p => p.activeMinutesAgo <= 120)
+        .sort((a, b) => a.activeMinutesAgo - b.activeMinutesAgo);
+    }
     if (exploreFilter) {
-      const cat = remaining.filter(p => p.category === exploreFilter);
-      if (cat.length) remaining = cat;
+      remaining = remaining.filter(p => p.category === exploreFilter);
     }
     if (prefs.sortOrder === 'age-youngest') remaining = [...remaining].sort((a, b) => a.age - b.age);
     if (prefs.sortOrder === 'age-oldest') remaining = [...remaining].sort((a, b) => b.age - a.age);
@@ -396,39 +590,49 @@ export default function VeloShowcaseApp() {
   }, [
     decidedIds,
     exploreFilter,
+    feedMode,
     prefs.ageMax,
     prefs.ageMin,
     prefs.ageOnlyInRange,
     prefs.cityFilter,
-    prefs.communicationStyle,
     prefs.distanceOnlyInRange,
-    prefs.drinking,
-    prefs.education,
     prefs.hasBioOnly,
     prefs.lookingForGoal,
-    prefs.loveStyle,
     prefs.maxDistance,
-    prefs.pets,
     prefs.selectedInterests,
-    prefs.smoking,
-    prefs.socialMedia,
     prefs.sortOrder,
-    prefs.workout,
     prefs.zodiac,
+    zodiacFilter,
   ]);
 
   const topCard = swipePool[0] ?? null;
   const nextCard = swipePool[1] ?? null;
-  const upcomingCards = swipePool.slice(1, 4);
+
+  const exploreCards = useMemo(() => {
+    const labels: Array<{ id: ExploreCategoryId; title: string }> = [
+      { id: 'coffee', title: 'Coffee Date' },
+      { id: 'datenight', title: 'Date Night' },
+      { id: 'longterm', title: 'Long-term partner' },
+      { id: 'commitment', title: 'Serious commitment' },
+      { id: 'spontaneous', title: 'Spontaneous' },
+      { id: 'outdoors', title: 'Nature & Outdoors' },
+    ];
+    return labels.map(item => ({
+      ...item,
+      count: SHOWCASE_PROFILES.filter(p => p.category === item.id).length,
+    }));
+  }, []);
 
   const pendingLikes = useMemo(() => {
     const base = SHOWCASE_PROFILES.filter(
       p => p.likedYou && !matchedIds.includes(p.id) && !decidedIds.includes(p.id)
     );
+    if (likesFilter === 'yourtype') return base.filter(p => p.distanceMiles <= prefs.maxDistance);
+    if (likesFilter === 'recent') return [...base].sort((a, b) => a.activeMinutesAgo - b.activeMinutesAgo);
     if (likesFilter === 'distance') return [...base].sort((a, b) => a.distanceMiles - b.distanceMiles);
-    if (likesFilter === 'online') return [...base].sort((a, b) => b.age - a.age);
+    if (likesFilter === 'online') return [...base].sort((a, b) => a.activeMinutesAgo - b.activeMinutesAgo);
     return base;
-  }, [decidedIds, likesFilter, matchedIds]);
+  }, [decidedIds, likesFilter, matchedIds, prefs.maxDistance]);
 
   const matchedProfiles = useMemo(
     () => SHOWCASE_PROFILES.filter(p => matchedIds.includes(p.id)),
@@ -443,21 +647,28 @@ export default function VeloShowcaseApp() {
     );
   }, [chatSearch, matchedProfiles]);
 
+  const activeChatPerson = useMemo(
+    () => matchedProfiles.find(p => p.id === activeChatId) ?? null,
+    [activeChatId, matchedProfiles]
+  );
+
   function actOnCard(person: ShowcaseProfile, action: 'like' | 'pass' | 'super', opener?: string) {
     setDragOffset(0);
-    setDetailsOpen(false);
     setCardSlide(0);
     setDecidedIds(prev => (prev.includes(person.id) ? prev : [...prev, person.id]));
+    setDetailPerson(curr => (curr?.id === person.id ? null : curr));
     if (action === 'pass') {
       setPassHistory(prev => [...prev, person.id]);
       setToast('');
     } else if (person.likedYou) {
       setMatchedIds(prev => (prev.includes(person.id) ? prev : [...prev, person.id]));
-      setToast(
-        opener
-          ? `It’s a match with ${person.name}! Opener ready—create your free account to chat.`
-          : `It’s a match with ${person.name}! Create a free account to message live.`
-      );
+      if (opener) {
+        setChatHistory(prev => ({
+          ...prev,
+          [person.id]: [...(prev[person.id] ?? []), { fromMe: true, text: opener, time: 'Just now' }],
+        }));
+      }
+      setToast(`It’s a match with ${person.name}! Open the Chat tab to say hello.`);
     } else {
       setToast(
         action === 'super'
@@ -501,7 +712,7 @@ export default function VeloShowcaseApp() {
     }
   }
 
-  const isDarkStage = activeTab === 'swipe' && !exploreFilter;
+  const isDarkStage = activeTab === 'swipe' && feedMode !== 'grid' && !exploreFilter;
   const darkClass = isDarkStage ? ' is-dark' : '';
   const swipeStamp = dragOffset > 40 ? 'like' : dragOffset < -40 ? 'pass' : null;
   const distanceLabel = (miles: number) =>
@@ -549,7 +760,7 @@ export default function VeloShowcaseApp() {
       </header>
 
       {activeTab === 'swipe' ? (
-        <main className="swipe-main">
+        <main className={feedMode === 'grid' ? 'page-main' : 'swipe-main'}>
           {exploreFilter ? (
             <div className="explore-deck-bar">
               <button
@@ -561,7 +772,7 @@ export default function VeloShowcaseApp() {
                 }}
               >
                 <span aria-hidden="true">×</span>
-                <span>{EXPLORE_CARDS.find(c => c.id === exploreFilter)?.title ?? 'Explore'}</span>
+                <span>{exploreCards.find(c => c.id === exploreFilter)?.title ?? 'Explore'}</span>
               </button>
               <div className="swipe-topbar-actions">
                 <button
@@ -612,72 +823,83 @@ export default function VeloShowcaseApp() {
                 </svg>
               </button>
               <div className="swipe-mode-pills" role="tablist" aria-label="Discovery feeds">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={feedMode === 'foryou'}
-                  className={`swipe-mode-pill${feedMode === 'foryou' ? ' active' : ''}`}
-                  onClick={() => setFeedMode('foryou')}
-                >
-                  For You
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={feedMode === 'doubledate'}
-                  className={`swipe-mode-pill${feedMode === 'doubledate' ? ' active' : ''}`}
-                  onClick={() => setFeedMode('doubledate')}
-                >
-                  Double Date
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={feedMode === 'hangouts'}
-                  className={`swipe-mode-pill${feedMode === 'hangouts' ? ' active' : ''}`}
-                  onClick={() => setHangoutsOpen(true)}
-                >
-                  Group Hangouts
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={feedMode === 'music'}
-                  className={`swipe-mode-pill${feedMode === 'music' ? ' active' : ''}`}
-                  onClick={() => setFeedMode('music')}
-                >
-                  Music
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={feedMode === 'astrology'}
-                  className={`swipe-mode-pill${feedMode === 'astrology' ? ' active' : ''}`}
-                  onClick={() => setFeedMode('astrology')}
-                >
-                  Astrology
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={feedMode === 'active'}
-                  className={`swipe-mode-pill${feedMode === 'active' ? ' active' : ''}`}
-                  onClick={() => setFeedMode('active')}
-                >
-                  <span className="swipe-pill-dot" aria-hidden="true" />
-                  Active Now
-                </button>
+                {(
+                  [
+                    { id: 'foryou', label: 'For You' },
+                    { id: 'doubledate', label: 'Double Date' },
+                    { id: 'hangouts', label: 'Group Hangouts' },
+                    { id: 'music', label: 'Music' },
+                    { id: 'astrology', label: 'Astrology' },
+                    { id: 'active', label: 'Active Now', dot: true },
+                    { id: 'grid', label: `Grid · ${swipePool.length}` },
+                  ] as const
+                ).map(item => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={feedMode === item.id}
+                    className={`swipe-mode-pill${feedMode === item.id ? ' active' : ''}`}
+                    onClick={() => setFeedMode(item.id)}
+                  >
+                    {'dot' in item && item.dot && <span className="swipe-pill-dot" aria-hidden="true" />}
+                    {item.label}
+                  </button>
+                ))}
               </div>
-              <button
-                type="button"
-                className="swipe-boost-btn"
-                aria-label="Boost profile spotlight"
-                onClick={() => setBoostOpen(true)}
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
-                </svg>
+              {isDarkStage && (
+                <button
+                  type="button"
+                  className="swipe-boost-btn"
+                  aria-label="Boost profile spotlight"
+                  onClick={() => setBoostOpen(true)}
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          )}
+
+          {feedMode === 'astrology' && !exploreFilter && (
+            <div className="mode-context-bar" role="group" aria-label="Filter by zodiac sign">
+              {ZODIAC_FILTERS.map(sign => (
+                <button
+                  key={sign}
+                  type="button"
+                  className={`mode-context-pill${zodiacFilter === sign ? ' active' : ''}`}
+                  onClick={() => setZodiacFilter(sign)}
+                >
+                  {sign}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {feedMode === 'doubledate' && !exploreFilter && (
+            <div className="mode-context-bar" role="group" aria-label="Double Date crew">
+              <button type="button" className="mode-context-pill active" onClick={() => setFriendsOpen(true)}>
+                🥂 Your Crew ({friends.length}/3) · Manage
               </button>
+              {friends.map(f => (
+                <span key={f.id} className="mode-context-pill">
+                  {f.name} · {f.vibe}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {feedMode === 'hangouts' && !exploreFilter && (
+            <div className="mode-context-bar" role="group" aria-label="Group Hangouts">
+              <button type="button" className="mode-context-pill active" onClick={() => setHangoutsOpen(true)}>
+                + Host / View All ({hangouts.length})
+              </button>
+              {hangouts.map(ev => (
+                <button key={ev.id} type="button" className="mode-context-pill" onClick={() => setHangoutsOpen(true)}>
+                  {ev.title} · {ev.city} {joinedHangoutIds.includes(ev.id) ? '✓' : ''}
+                </button>
+              ))}
             </div>
           )}
 
@@ -692,13 +914,62 @@ export default function VeloShowcaseApp() {
             </div>
           )}
 
-          {topCard ? (
-            <div className={upcomingCards.length ? 'swipe-stage-layout' : 'swipe-stage-layout single-column'}>
+          {feedMode === 'grid' && !exploreFilter ? (
+            swipePool.length > 0 ? (
+              <div className="member-grid">
+                {swipePool.map(person => (
+                  <article className="member-card" key={person.id}>
+                    <div className="member-photo" style={{ cursor: 'pointer' }} onClick={() => setDetailPerson(person)}>
+                      <img src={person.images[0]} alt={`${person.name}, ${person.age}`} loading="lazy" decoding="async" />
+                    </div>
+                    <div className="member-body">
+                      <div className="member-card-head">
+                        <h2 className="tabular-nums">
+                          <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(person)}>
+                            {person.name}, {person.age}
+                          </button>
+                        </h2>
+                        <div className="member-meta-line">
+                          <span>{person.city}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{formatShowcaseActive(person.activeMinutesAgo)}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{person.images.length} photos</span>
+                        </div>
+                      </div>
+                      <p className="member-bio">{person.bio}</p>
+                      <div className="member-actions">
+                        <div className="member-actions-left">
+                          <button type="button" className="btn-secondary" onClick={() => actOnCard(person, 'pass')}>
+                            Pass
+                          </button>
+                          <button type="button" className="btn-text-action" onClick={() => setDetailPerson(person)}>
+                            View profile
+                          </button>
+                        </div>
+                        <button type="button" className="btn-primary" onClick={() => actOnCard(person, 'like')}>
+                          Like ♥
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <h2>No matches in this filter</h2>
+                <button type="button" className="btn-secondary" onClick={() => setDecidedIds([])}>
+                  Reset stack
+                </button>
+              </div>
+            )
+          ) : topCard ? (
+            <div className="swipe-stage-layout single-column">
               <div className="swipe-deck-column">
                 <div className="swipe-card-stack">
                   {nextCard && (
                     <div className="swipe-card-behind" aria-hidden="true">
-                      <Image src={nextCard.image} alt="" fill sizes="420px" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
+                      <img src={nextCard.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
                     </div>
                   )}
 
@@ -720,40 +991,36 @@ export default function VeloShowcaseApp() {
                     {feedMode === 'doubledate' && nextCard ? (
                       <div className="double-date-split">
                         <div className="double-date-pane">
-                          <Image src={topCard.image} alt={topCard.name} fill sizes="210px" draggable={false} />
+                          <img src={topCard.images[0]} alt={topCard.name} draggable={false} />
                         </div>
                         <div className="double-date-pane">
-                          <Image src={nextCard.image} alt={nextCard.name} fill sizes="210px" draggable={false} />
+                          <img src={nextCard.images[0]} alt={nextCard.name} draggable={false} />
                         </div>
                       </div>
                     ) : (
-                      <Image
-                        src={topCard.image}
+                      <img
+                        src={topCard.images[cardSlide % topCard.images.length]}
                         alt={`${topCard.name}, ${topCard.age}`}
-                        fill
-                        priority
                         draggable={false}
-                        sizes="(max-width: 720px) 100vw, 420px"
-                        style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                       />
                     )}
 
                     <div className="swipe-card-bars" aria-hidden="true">
-                      <span className={cardSlide === 0 ? 'active' : ''} />
-                      <span className={cardSlide === 1 ? 'active' : ''} />
-                      <span className={cardSlide === 2 ? 'active' : ''} />
+                      {topCard.images.map((url, idx) => (
+                        <span key={url} className={cardSlide % topCard.images.length === idx ? 'active' : ''} />
+                      ))}
                     </div>
 
-                    <div className="swipe-card-tap-zones" aria-label="Cycle profile highlights">
+                    <div className="swipe-card-tap-zones" aria-label="Cycle profile photos">
                       <button
                         type="button"
-                        aria-label="Previous highlight"
-                        onClick={() => setCardSlide(prev => (prev === 0 ? 0 : ((prev - 1) as 0 | 1 | 2)))}
+                        aria-label="Previous photo"
+                        onClick={() => setCardSlide(prev => (prev === 0 ? 0 : prev - 1))}
                       />
                       <button
                         type="button"
-                        aria-label="Next highlight"
-                        onClick={() => setCardSlide(prev => ((prev + 1) % 3) as 0 | 1 | 2)}
+                        aria-label="Next photo"
+                        onClick={() => setCardSlide(prev => (prev + 1) % topCard.images.length)}
                       />
                     </div>
 
@@ -785,56 +1052,63 @@ export default function VeloShowcaseApp() {
                             className="double-date-banner-pill"
                             style={{ borderColor: '#4ade80', color: '#bbf7d0', background: 'rgba(20,83,45,0.55)' }}
                           >
-                            🎵 Music Mode · {topCard.chips[1] || 'Soul music'}
+                            🎵 {topCard.listening} · {topCard.topArtists.split(',')[0]}
                           </span>
                         ) : (
                           <div className="swipe-status-pill">
                             <span className="swipe-active-dot" aria-hidden="true" />
-                            <span>Recently Active</span>
+                            <span>{formatShowcaseActive(topCard.activeMinutesAgo)}</span>
                           </div>
                         )}
 
                         <div className="swipe-name-row">
                           <div className="swipe-name-title">
-                            <h2 className="tabular-nums">
-                              {feedMode === 'doubledate' && nextCard
-                                ? `${topCard.name} ${topCard.age} & ${nextCard.name} ${nextCard.age}`
-                                : `${topCard.name} ${topCard.age}`}
-                            </h2>
+                            {feedMode === 'doubledate' && nextCard ? (
+                              <h2 className="tabular-nums" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                                <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(topCard)}>
+                                  {topCard.name.split(' ')[0]} {topCard.age}
+                                </button>
+                                <span>&amp;</span>
+                                <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(nextCard)}>
+                                  {nextCard.name.split(' ')[0]} {nextCard.age}
+                                </button>
+                              </h2>
+                            ) : (
+                              <button
+                                type="button"
+                                className="name-detail-btn"
+                                onClick={() => setDetailPerson(topCard)}
+                              >
+                                <h2 className="tabular-nums">
+                                  {topCard.name} {topCard.age}
+                                </h2>
+                              </button>
+                            )}
                             <VerifiedIcon />
                           </div>
                           <button
                             type="button"
                             className="swipe-info-btn"
-                            aria-label={detailsOpen ? 'Hide details' : 'Show details'}
-                            onClick={() => setDetailsOpen(current => !current)}
+                            aria-label={`View full profile for ${topCard.name}`}
+                            onClick={() => setDetailPerson(topCard)}
                           >
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6">
-                              {detailsOpen ? <path d="M6 9l6 6 6-6" /> : <path d="M12 19V5M5 12l7-7 7 7" />}
+                              <path d="M12 19V5M5 12l7-7 7 7" />
                             </svg>
                           </button>
                         </div>
 
-                        {detailsOpen || cardSlide === 2 ? (
-                          <div className="swipe-details-sheet" style={{ marginTop: 8 }}>
-                            <p>{topCard.bio}</p>
-                            <div className="swipe-details-actions">
-                              <Link href="/auth" style={{ color: '#fda4af', fontWeight: 700, fontSize: 12 }}>
-                                Join VELO free to connect →
-                              </Link>
-                            </div>
-                          </div>
-                        ) : feedMode === 'doubledate' && nextCard ? (
+                        {feedMode === 'doubledate' && nextCard ? (
                           <>
                             <div className="double-date-quote">
-                              “We’re down for cocktail bar, chill drinks, happy hour, rooftop drinks &amp; trivia night in {topCard.city}.”
+                              “{topCard.name.split(' ')[0]} &amp; {nextCard.name.split(' ')[0]} are down for rooftop drinks &amp; trivia night in {topCard.city}.”
                             </div>
                             <div className="swipe-card-chips">
                               <span className="swipe-card-chip accent">{topCard.city}</span>
-                              <span className="swipe-card-chip">Try Double Date</span>
+                              <span className="swipe-card-chip">Tap either name for details</span>
                             </div>
                           </>
-                        ) : cardSlide === 0 ? (
+                        ) : cardSlide % 3 === 0 ? (
                           <>
                             <div className="swipe-section-block">
                               <span className="swipe-section-kicker">
@@ -849,35 +1123,33 @@ export default function VeloShowcaseApp() {
                             <div className="swipe-card-chips">
                               <span className="swipe-card-chip accent">{topCard.city}</span>
                               <span className="swipe-card-chip tabular-nums">{distanceLabel(topCard.distanceMiles)}</span>
-                              <button
-                                type="button"
-                                className="swipe-card-chip"
-                                style={{ border: 0, cursor: 'pointer' }}
-                                onClick={() => setPhotoPromptOpen(true)}
-                              >
-                                + Photo Prompt
-                              </button>
+                              <span className="swipe-card-chip tabular-nums">📷 {topCard.images.length} photos</span>
                             </div>
                           </>
-                        ) : (
+                        ) : cardSlide % 3 === 1 ? (
                           <>
                             <div className="swipe-section-block">
                               <span className="swipe-section-kicker">Basics &amp; Lifestyle</span>
                             </div>
                             <div className="swipe-card-chips">
+                              <span className="swipe-card-chip accent">{topCard.jobTitle}</span>
                               <span className="swipe-card-chip">{topCard.zodiac}</span>
-                              {topCard.lifestyle.map(item => (
+                              {topCard.lifestyle.slice(0, 3).map(item => (
                                 <span key={item} className="swipe-card-chip">
                                   {item}
                                 </span>
                               ))}
-                              {topCard.chips.map((chip, idx) => (
-                                <span key={chip} className={idx === 1 ? 'swipe-card-chip accent' : 'swipe-card-chip'}>
-                                  {chip}
-                                </span>
-                              ))}
                             </div>
                           </>
+                        ) : (
+                          <div className="swipe-details-sheet" style={{ marginTop: 8 }}>
+                            <p>{topCard.bio}</p>
+                            <div className="swipe-details-actions">
+                              <button type="button" onClick={() => setDetailPerson(topCard)}>
+                                Open full profile &amp; photos ↗
+                              </button>
+                            </div>
+                          </div>
                         )}
                       </div>
 
@@ -942,42 +1214,22 @@ export default function VeloShowcaseApp() {
                   </article>
                 </div>
               </div>
-
-              {upcomingCards.length > 0 && (
-                <aside className="deck-queue" aria-label="Up next">
-                  <div className="deck-queue-head">
-                    <h3>Up next</h3>
-                    <span className="tabular-nums">{swipePool.length - 1}</span>
-                  </div>
-                  <div className="deck-queue-list">
-                    {upcomingCards.map(person => (
-                      <div key={person.id} className="deck-queue-item" style={{ cursor: 'default' }}>
-                        <div className="deck-queue-thumb" style={{ position: 'relative' }}>
-                          <Image src={person.image} alt="" fill sizes="48px" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
-                        </div>
-                        <div className="deck-queue-meta">
-                          <strong className="tabular-nums">
-                            {person.name}, {person.age}
-                          </strong>
-                          <span>{person.city}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div style={{ marginTop: 14 }}>
-                    <Link className="btn-primary" style={{ width: '100%' }} href="/auth">
-                      Join VELO free ↗
-                    </Link>
-                  </div>
-                </aside>
-              )}
             </div>
           ) : (
             <div className="empty-state">
               <h2>Ready for real local matches?</h2>
               <p>Create your free VELO profile to discover verified members near you with zero paywalls.</p>
               <div className="card-action-row" style={{ justifyContent: 'center' }}>
-                <button type="button" className="btn-secondary" onClick={() => setDecidedIds([])}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setDecidedIds([]);
+                    setZodiacFilter('All Signs');
+                    setExploreFilter(null);
+                    setFeedMode('foryou');
+                  }}
+                >
                   Reset stack
                 </button>
                 <Link className="btn-primary" href="/auth">
@@ -994,7 +1246,7 @@ export default function VeloShowcaseApp() {
             <p>Find people with similar relationship goals</p>
           </div>
           <div className="explore-grid">
-            {EXPLORE_CARDS.map(card => (
+            {exploreCards.map(card => (
               <button
                 key={card.id}
                 type="button"
@@ -1002,6 +1254,7 @@ export default function VeloShowcaseApp() {
                 onClick={() => {
                   setExploreFilter(card.id);
                   setDecidedIds([]);
+                  setFeedMode('foryou');
                   setActiveTab('swipe');
                 }}
               >
@@ -1053,22 +1306,25 @@ export default function VeloShowcaseApp() {
               <div className="likes-grid">
                 {pendingLikes.map(person => (
                   <article key={person.id} className="likes-portrait-card">
-                    <Image
-                      src={person.image}
+                    <img
+                      src={person.images[0]}
                       alt={`${person.name}, ${person.age}`}
-                      fill
-                      sizes="(max-width: 720px) 48vw, 320px"
-                      style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                      loading="lazy"
+                      decoding="async"
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setDetailPerson(person)}
                     />
-                    <div className="likes-portrait-scrim" />
+                    <div className="likes-portrait-scrim" style={{ pointerEvents: 'none' }} />
                     <div className="likes-portrait-overlay">
                       <div className="swipe-status-pill" style={{ marginBottom: 6 }}>
                         <span className="swipe-active-dot" aria-hidden="true" />
-                        <span>Recently Active</span>
+                        <span>{formatShowcaseActive(person.activeMinutesAgo)}</span>
                       </div>
-                      <strong className="tabular-nums">
-                        {person.name}, {person.age}
-                      </strong>
+                      <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(person)}>
+                        <strong className="tabular-nums">
+                          {person.name}, {person.age}
+                        </strong>
+                      </button>
                       <span>{person.city}</span>
                       <div className="likes-card-actions">
                         <button
@@ -1092,14 +1348,14 @@ export default function VeloShowcaseApp() {
               </div>
               <div style={{ marginTop: 18 }}>
                 <Link className="btn-dark-pill" href="/auth">
-                  See All Your Likes Now
+                  Sign In to See All Live Likes
                 </Link>
               </div>
             </>
           ) : (
             <div className="empty-state">
               <h2>You matched with everyone here</h2>
-              <p>Sign up free to meet real members and see everyone who likes your profile.</p>
+              <p>Sign up free to meet 300+ verified members and see everyone who likes your profile.</p>
               <Link className="btn-dark-pill" href="/auth" style={{ maxWidth: 260, marginInline: 'auto' }}>
                 Join VELO Free
               </Link>
@@ -1137,101 +1393,223 @@ export default function VeloShowcaseApp() {
             </div>
           </div>
 
-          <div className="matches-search-wrap">
-            <span className="matches-search-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
-            </span>
-            <input
-              type="search"
-              aria-label="Search matches"
-              className="matches-search-input"
-              value={chatSearch}
-              onChange={event => setChatSearch(event.target.value)}
-              placeholder={`Search ${matchedProfiles.length} ${matchedProfiles.length === 1 ? 'Match' : 'Matches'}`}
-            />
-          </div>
-
-          <section aria-label="New matches">
-            <p className="matches-section-label">New Matches</p>
-            <div className="new-matches-strip">
-              <button
-                type="button"
-                onClick={() => setActiveTab('likes')}
-                className="new-match-tile"
-                style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
-              >
-                <div
-                  className="new-match-avatar"
-                  style={{
-                    background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
-                    color: '#7c2d12',
-                  }}
+          {activeChatPerson ? (
+            <div className="chat-shell">
+              <div className="chat-header">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ minHeight: 34, padding: '4px 10px', fontSize: 12 }}
+                  onClick={() => setActiveChatId(null)}
                 >
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="#d97706" aria-hidden="true">
-                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                  </svg>
+                  ‹ All
+                </button>
+                <button
+                  type="button"
+                  className="chat-avatar"
+                  style={{ border: 0, padding: 0, cursor: 'pointer' }}
+                  onClick={() => setDetailPerson(activeChatPerson)}
+                >
+                  <img src={activeChatPerson.images[0]} alt={activeChatPerson.name} />
+                </button>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <h1>
+                    <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(activeChatPerson)}>
+                      {activeChatPerson.name}, {activeChatPerson.age}
+                    </button>
+                  </h1>
+                  <p>{activeChatPerson.city} · Tap name for full profile</p>
                 </div>
-                <strong className="tabular-nums">{pendingLikes.length} Likes</strong>
-              </button>
-
-              {filteredMatchedProfiles.map(person => (
-                <Link key={person.id} href="/auth" className="new-match-tile">
-                  <div className="new-match-avatar" style={{ position: 'relative' }}>
-                    <Image src={person.image} alt={person.name} fill sizes="80px" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
+              </div>
+              <div className="chat-messages">
+                {(chatHistory[activeChatPerson.id] ?? []).length ? (
+                  (chatHistory[activeChatPerson.id] ?? []).map((msg, idx) => (
+                    <div key={idx} className={msg.fromMe ? 'chat-row own' : 'chat-row'}>
+                      <div className="chat-bubble">
+                        <p>{msg.text}</p>
+                        <time className="tabular-nums">{msg.time}</time>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="chat-empty">
+                    <h2>Say hello to {activeChatPerson.name.split(' ')[0]}.</h2>
+                    <p>Send a quick opener or create an account to chat live with real members.</p>
                   </div>
-                  <strong>{person.name}</strong>
-                </Link>
-              ))}
+                )}
+              </div>
+              <form
+                className="chat-composer"
+                onSubmit={e => {
+                  e.preventDefault();
+                  const text = chatDraft.trim();
+                  if (!text) return;
+                  setChatHistory(prev => ({
+                    ...prev,
+                    [activeChatPerson.id]: [
+                      ...(prev[activeChatPerson.id] ?? []),
+                      { fromMe: true, text, time: 'Just now' },
+                    ],
+                  }));
+                  setChatDraft('');
+                }}
+              >
+                <textarea
+                  rows={1}
+                  value={chatDraft}
+                  onChange={e => setChatDraft(e.target.value)}
+                  placeholder={`Message ${activeChatPerson.name}...`}
+                />
+                <button className="btn-primary" type="submit" disabled={!chatDraft.trim()}>
+                  Send ↗
+                </button>
+              </form>
             </div>
-          </section>
+          ) : (
+            <>
+              <div className="matches-search-wrap">
+                <span className="matches-search-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
+                </span>
+                <input
+                  type="search"
+                  aria-label="Search matches"
+                  className="matches-search-input"
+                  value={chatSearch}
+                  onChange={event => setChatSearch(event.target.value)}
+                  placeholder={`Search ${matchedProfiles.length} ${matchedProfiles.length === 1 ? 'Match' : 'Matches'}`}
+                />
+              </div>
 
-          <div className="empty-state" style={{ border: 0, background: 'transparent', paddingBlock: 24 }}>
-            <div style={{ margin: '0 auto 14px', width: 112, height: 112, display: 'grid', placeItems: 'center' }} aria-hidden="true">
-              <svg width="108" height="108" viewBox="0 0 120 120" fill="none">
-                <path d="M60 16 96 36 60 56 24 36 60 16Z" fill="#60a5fa" />
-                <path d="M24 36 60 56v46L24 82V36Z" fill="#3b82f6" />
-                <path d="M96 36 60 56v46l36-20V36Z" fill="#1d4ed8" />
-                <path d="M60 32c1.2-1.4 3.4-1.2 4.3.3.8 1.4.2 3.2-1 4.4L60 39.5l-3.3-2.8c-1.2-1.2-1.8-3-1-4.4.9-1.5 3.1-1.7 4.3-.3Z" fill="#ffffff" />
-                <path d="M36 52c.9-1 2.5-.9 3.1.2.6 1 .1 2.3-.7 3.2L36 57.4l-2.4-2c-.8-.9-1.3-2.2-.7-3.2.6-1.1 2.2-1.2 3.1-.2Z" fill="#ffffff" />
-                <path d="M48 72c.9-1 2.5-.9 3.1.2.6 1 .1 2.3-.7 3.2L48 77.4l-2.4-2c-.8-.9-1.3-2.2-.7-3.2.6-1.1 2.2-1.2 3.1-.2Z" fill="#ffffff" />
-                <path d="M78 58c.9-1 2.5-.9 3.1.2.6 1 .1 2.3-.7 3.2L78 63.4l-2.4-2c-.8-.9-1.3-2.2-.7-3.2.6-1.1 2.2-1.2 3.1-.2Z" fill="#ffffff" />
-                <path d="M78 78c.9-1 2.5-.9 3.1.2.6 1 .1 2.3-.7 3.2L78 83.4l-2.4-2c-.8-.9-1.3-2.2-.7-3.2.6-1.1 2.2-1.2 3.1-.2Z" fill="#ffffff" />
-              </svg>
-            </div>
-            <h2 style={{ fontSize: 24 }}>Get Swiping</h2>
-            <p>
-              When you match with other users they’ll appear here where you can send them a message.
-            </p>
-            <button
-              type="button"
-              className="btn-dark-pill"
-              style={{ maxWidth: 240, marginInline: 'auto' }}
-              onClick={() => setActiveTab('swipe')}
-            >
-              Start Swiping
-            </button>
-          </div>
+              <section aria-label="New matches">
+                <p className="matches-section-label">New Matches</p>
+                <div className="new-matches-strip">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('likes')}
+                    className="new-match-tile"
+                    style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
+                  >
+                    <div
+                      className="new-match-avatar"
+                      style={{
+                        background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
+                        color: '#7c2d12',
+                      }}
+                    >
+                      <svg width="28" height="28" viewBox="0 0 24 24" fill="#d97706" aria-hidden="true">
+                        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                      </svg>
+                    </div>
+                    <strong className="tabular-nums">{pendingLikes.length} Likes</strong>
+                  </button>
+
+                  {filteredMatchedProfiles.map(person => (
+                    <div key={person.id} className="new-match-tile">
+                      <button
+                        type="button"
+                        className="new-match-avatar"
+                        style={{ border: 0, padding: 0, cursor: 'pointer', position: 'relative' }}
+                        onClick={() => setActiveChatId(person.id)}
+                      >
+                        <img src={person.images[0]} alt={person.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+                      </button>
+                      <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(person)}>
+                        <strong>{person.name.split(' ')[0]}</strong>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section aria-label="Messages" style={{ marginTop: 14 }}>
+                <p className="matches-section-label tabular-nums">
+                  Messages · {filteredMatchedProfiles.length}
+                </p>
+                {filteredMatchedProfiles.length > 0 ? (
+                  <div className="inbox-list">
+                    {filteredMatchedProfiles.map(person => {
+                      const msgs = chatHistory[person.id] ?? [];
+                      const lastMsg = msgs[msgs.length - 1];
+                      return (
+                        <article key={person.id} className="inbox-row">
+                          <div className="inbox-main-link">
+                            <button
+                              type="button"
+                              className="inbox-avatar"
+                              style={{ border: 0, padding: 0, cursor: 'pointer' }}
+                              onClick={() => setActiveChatId(person.id)}
+                            >
+                              <img src={person.images[0]} alt={person.name} />
+                            </button>
+                            <div className="inbox-copy">
+                              <div className="inbox-title-row">
+                                <h2 className="tabular-nums">
+                                  <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(person)}>
+                                    {person.name}, {person.age}
+                                  </button>
+                                </h2>
+                                <span className="inbox-city">{person.city}</span>
+                              </div>
+                              <button
+                                type="button"
+                                className="inbox-snippet"
+                                style={{ border: 0, background: 'transparent', padding: 0, textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                                onClick={() => setActiveChatId(person.id)}
+                              >
+                                {lastMsg ? (lastMsg.fromMe ? `You: ${lastMsg.text}` : lastMsg.text) : 'Tap to say hello'}
+                              </button>
+                            </div>
+                          </div>
+                          <div className="inbox-right">
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              style={{ minHeight: 34, padding: '4px 12px', fontSize: 12 }}
+                              onClick={() => setActiveChatId(person.id)}
+                            >
+                              Chat
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="empty-state" style={{ border: 0, background: 'transparent', paddingBlock: 24 }}>
+                    <h2 style={{ fontSize: 22 }}>Get Swiping</h2>
+                    <p>When you match with people in Swipe, they’ll appear here to chat.</p>
+                    <button type="button" className="btn-dark-pill" style={{ maxWidth: 220, marginInline: 'auto' }} onClick={() => setActiveTab('swipe')}>
+                      Start Swiping
+                    </button>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
         </main>
       ) : (
         <main className="page-main page-main-narrow">
           {profileSubView === 'settings' ? (
             <SettingsView
               userEmail="member@velo.app"
-              city="Nairobi"
+              city={guestCity}
               interestedInLabel={prefs.lookingForAudience}
               prefs={prefs}
               settings={settings}
               isGuest
               onBack={() => setProfileSubView('main')}
-              onEditProfile={() => router.push('/auth')}
+              onEditProfile={() => {
+                setProfileSubView('main');
+                setGuestEditOpen(true);
+              }}
               onOpenMode={mode => {
                 setProfileSubView('main');
                 setActiveTab('swipe');
-                if (mode === 'hangouts') setHangoutsOpen(true);
-                else setFeedMode(mode);
+                setFeedMode(mode);
               }}
               onPrefsChange={next => {
                 setPrefs(next);
@@ -1248,11 +1626,11 @@ export default function VeloShowcaseApp() {
               <div className="profile-top-bar">
                 <div className="profile-identity">
                   <div className="profile-avatar-ring">
-                    <Image src={amaraPortrait} alt="Member preview" fill sizes="56px" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
+                    <Image src="/portraits/lady-1.jpg" alt="Member preview" fill sizes="56px" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
                   </div>
                   <div className="profile-name-cluster">
                     <div className="profile-name-line">
-                      <h1>Amara, 26</h1>
+                      <h1>{guestName}, {guestAge}</h1>
                       <VerifiedIcon size={18} />
                     </div>
                     <button type="button" className="profile-preview-link" onClick={() => setActiveTab('swipe')}>
@@ -1264,7 +1642,7 @@ export default function VeloShowcaseApp() {
                   <button
                     type="button"
                     className="icon-circle-btn"
-                    aria-label="Share VELO"
+                    aria-label="Double Date Friends"
                     onClick={() => setFriendsOpen(true)}
                   >
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1288,10 +1666,33 @@ export default function VeloShowcaseApp() {
               </div>
 
               <div className="profile-chip-rail">
-                <span className="profile-chip">📍 Nairobi</span>
-                <span className="profile-chip">📏 {extras.height || 'Height +'}</span>
-                <span className="profile-chip">💼 {extras.jobTitle || 'Art Curator'}</span>
-                <span className="profile-chip">✨ {extras.relationshipGoal}</span>
+                <button type="button" className="profile-chip" style={{ cursor: 'pointer' }} onClick={() => setGuestEditOpen(true)}>
+                  📍 {guestCity}
+                </button>
+                <button
+                  type="button"
+                  className="profile-chip"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => setEditingInterest({ key: 'height', label: 'Height', value: extras.height })}
+                >
+                  📏 {extras.height || 'Height +'}
+                </button>
+                <button
+                  type="button"
+                  className="profile-chip"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => setEditingInterest({ key: 'jobTitle', label: 'Role / Career', value: extras.jobTitle })}
+                >
+                  💼 {extras.jobTitle || 'Add role +'}
+                </button>
+                <button
+                  type="button"
+                  className="profile-chip"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => setEditingInterest({ key: 'relationshipGoal', label: 'Looking for', value: extras.relationshipGoal })}
+                >
+                  ✨ {extras.relationshipGoal}
+                </button>
                 <span className="profile-chip">💬 English, Swahili</span>
               </div>
 
@@ -1303,15 +1704,11 @@ export default function VeloShowcaseApp() {
                   </span>
                 </div>
                 <div className="profile-photos-grid-6">
-                  <div className="profile-photo-frame">
-                    <Image src={amaraPortrait} alt="Sample photo 1" fill sizes="180px" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
-                  </div>
-                  <div className="profile-photo-frame">
-                    <Image src={zuriPortrait} alt="Sample photo 2" fill sizes="180px" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
-                  </div>
-                  <div className="profile-photo-frame">
-                    <Image src={heroPortrait} alt="Sample photo 3" fill sizes="180px" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
-                  </div>
+                  {['/portraits/lady-1.jpg', '/portraits/lady-2.jpg', '/portraits/lady-3.jpg'].map((src, i) => (
+                    <div key={src} className="profile-photo-frame">
+                      <Image src={src} alt={`Sample photo ${i + 1}`} fill sizes="180px" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
+                    </div>
+                  ))}
                   {[0, 1, 2].map(slot => (
                     <button
                       key={slot}
@@ -1319,22 +1716,21 @@ export default function VeloShowcaseApp() {
                       className="profile-photo-upload-tile"
                       onClick={() => setPhotoPromptOpen(true)}
                     >
-                      <span style={{ fontSize: 18 }} aria-hidden="true">
-                        +
-                      </span>
+                      <span style={{ fontSize: 18 }} aria-hidden="true">+</span>
                       <span>Add photo</span>
                     </button>
                   ))}
                 </div>
                 <div className="profile-photos-foot">
                   <p>Get up to 2x more Likes with 6 pics.</p>
-                  <Link
-                    href="/auth"
+                  <button
+                    type="button"
                     className="btn-dark-pill"
                     style={{ width: 'auto', minHeight: 36, padding: '7px 18px' }}
+                    onClick={() => setGuestEditOpen(true)}
                   >
                     Edit
-                  </Link>
+                  </button>
                 </div>
               </section>
 
@@ -1353,14 +1749,19 @@ export default function VeloShowcaseApp() {
                 </button>
               </div>
               <section className="prompts-grid" style={{ marginTop: 10 }}>
+                <button type="button" className="prompt-square-card" onClick={() => setGuestEditOpen(true)}>
+                  <div>
+                    <small>About me</small>
+                    <p>{guestBio}</p>
+                  </div>
+                  <span className="prompt-pencil-btn" aria-hidden="true">✎</span>
+                </button>
                 <button type="button" className="prompt-square-card" onClick={() => setPhotoPromptOpen(true)}>
                   <div>
                     <small>{extras.photoPromptTitle}</small>
                     <p>{extras.photoPromptCaption || 'Coffee in hand, camera ready for weekend art walks.'}</p>
                   </div>
-                  <span className="prompt-pencil-btn" aria-hidden="true">
-                    ✎
-                  </span>
+                  <span className="prompt-pencil-btn" aria-hidden="true">✎</span>
                 </button>
                 <button
                   type="button"
@@ -1377,9 +1778,7 @@ export default function VeloShowcaseApp() {
                     <small>{extras.prompt3Title}</small>
                     <p>{extras.prompt3Answer || 'Select a prompt & write your answer.'}</p>
                   </div>
-                  <span className="prompt-pencil-btn" aria-hidden="true">
-                    ✎
-                  </span>
+                  <span className="prompt-pencil-btn" aria-hidden="true">✎</span>
                 </button>
               </section>
 
@@ -1390,21 +1789,6 @@ export default function VeloShowcaseApp() {
                 </div>
                 <span className="velo-free-badge">Join Free</span>
               </Link>
-
-              <div className="velo-perks-strip">
-                <div className="velo-perk-stat">
-                  <strong>Unlimited</strong>
-                  <span>Priority Likes</span>
-                </div>
-                <div className="velo-perk-stat">
-                  <strong>Free</strong>
-                  <span>Boosts</span>
-                </div>
-                <div className="velo-perk-stat">
-                  <strong>∞</strong>
-                  <span>Rewinds</span>
-                </div>
-              </div>
 
               <h2 className="profile-section-heading">My Interests</h2>
               <div className="interests-grid">
@@ -1446,36 +1830,40 @@ export default function VeloShowcaseApp() {
                   type="button"
                   className="settings-menu-row"
                   style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                  onClick={() => {
-                    const next = { ...extras, spotifyConnected: !extras.spotifyConnected };
-                    setExtras(next);
-                    writeLocalState(PROFILE_EXTRAS_KEY, next);
-                  }}
+                  onClick={() =>
+                    setEditingInterest({
+                      key: 'topArtists',
+                      label: 'Top artists (Spotify)',
+                      value: extras.topArtists,
+                    })
+                  }
                 >
                   <div>
                     <strong>🎧 Top artists</strong>
-                    <span>{extras.spotifyConnected ? extras.topArtists : 'Connect Spotify'}</span>
+                    <span>{extras.topArtists || 'Add favorite artists'}</span>
                   </div>
                   <span className="velo-free-badge">
-                    {extras.spotifyConnected ? 'Connected ✓' : 'Connect'}
+                    {extras.topArtists ? 'Edit' : 'Connect'}
                   </span>
                 </button>
                 <button
                   type="button"
                   className="settings-menu-row"
                   style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                  onClick={() => {
-                    const next = { ...extras, duolingoConnected: !extras.duolingoConnected };
-                    setExtras(next);
-                    writeLocalState(PROFILE_EXTRAS_KEY, next);
-                  }}
+                  onClick={() =>
+                    setEditingInterest({
+                      key: 'duolingoCourse',
+                      label: 'Duolingo Course & Streak',
+                      value: extras.duolingoCourse,
+                    })
+                  }
                 >
                   <div>
                     <strong>🦉 Connect Duolingo</strong>
-                    <span>{extras.duolingoConnected ? extras.duolingoCourse : 'Add Courses'}</span>
+                    <span>{extras.duolingoCourse || 'Add Courses & Streak'}</span>
                   </div>
                   <span className="velo-free-badge">
-                    {extras.duolingoConnected ? 'Connected ✓' : 'Add Courses'}
+                    {extras.duolingoCourse ? 'Edit' : 'Add Courses'}
                   </span>
                 </button>
               </div>
@@ -1516,16 +1904,93 @@ export default function VeloShowcaseApp() {
         ))}
       </nav>
 
+      {detailPerson && (
+        <MemberProfileModal
+          member={toModalData(detailPerson)}
+          distanceUnit={settings.distanceUnit}
+          onClose={() => setDetailPerson(null)}
+          onLike={() => actOnCard(detailPerson, 'like')}
+          onPriorityLike={() => actOnCard(detailPerson, 'super')}
+          onPass={() => actOnCard(detailPerson, 'pass')}
+          onFirstImpression={() => {
+            const target = detailPerson;
+            setDetailPerson(null);
+            setImpressionTarget(target);
+            setImpressionText('');
+          }}
+        />
+      )}
+
+      {guestEditOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="profile-editor-backdrop"
+          role="presentation"
+          onMouseDown={e => {
+            if (e.target === e.currentTarget) setGuestEditOpen(false);
+          }}
+        >
+          <section className="profile-form-card profile-editor-modal" role="dialog" aria-modal="true" aria-label="Edit preview profile">
+            <button type="button" className="report-close" onClick={() => setGuestEditOpen(false)} aria-label="Close">
+              ×
+            </button>
+            <span className="eyebrow-line">Profile Details</span>
+            <h2 style={{ margin: '6px 0 14px' }}>Edit your profile</h2>
+            <form
+              className="profile-form-grid"
+              onSubmit={e => {
+                e.preventDefault();
+                setGuestEditOpen(false);
+                setToast('Preview profile updated! Sign up free to save permanently.');
+              }}
+            >
+              <div className="field-group">
+                <label htmlFor="guest-name">Display name</label>
+                <input id="guest-name" value={guestName} onChange={e => setGuestName(e.target.value)} maxLength={60} required />
+              </div>
+              <div className="field-group">
+                <label htmlFor="guest-age">Age</label>
+                <input
+                  id="guest-age"
+                  type="number"
+                  min={18}
+                  max={120}
+                  value={guestAge}
+                  onChange={e => setGuestAge(Number(e.target.value) || 26)}
+                  required
+                />
+              </div>
+              <div className="field-group profile-form-full">
+                <label htmlFor="guest-city">City</label>
+                <input id="guest-city" value={guestCity} onChange={e => setGuestCity(e.target.value)} maxLength={80} required />
+              </div>
+              <div className="field-group profile-form-full">
+                <label htmlFor="guest-bio">About me</label>
+                <textarea id="guest-bio" rows={3} value={guestBio} onChange={e => setGuestBio(e.target.value)} maxLength={500} required />
+              </div>
+              <div className="profile-form-full card-action-row" style={{ marginTop: 4 }}>
+                <button type="submit" className="btn-primary">
+                  Save changes
+                </button>
+                <Link href="/auth" className="btn-secondary">
+                  Create real account ↗
+                </Link>
+              </div>
+            </form>
+          </section>
+        </div>,
+        document.body
+      )}
+
       {impressionTarget && (
         <div className="impression-backdrop" role="dialog" aria-modal="true" aria-label="First Impression">
           <div className="impression-inner">
             <div className="impression-top">
               <div>
                 <span className="impression-count-pill tabular-nums">
-                  ✈ {impressionsLeft} First Impressions left · 1/3
+                  ✈ {impressionsLeft} First Impressions left
                 </span>
                 <p className="impression-title" style={{ marginTop: 8 }}>
-                  Up to 5x your chances to match! Send {impressionTarget.name} an opener.
+                  Send {impressionTarget.name} an opener to stand out.
                 </p>
               </div>
               <button
@@ -1539,13 +2004,7 @@ export default function VeloShowcaseApp() {
               </button>
             </div>
             <div className="impression-photo">
-              <Image
-                src={impressionTarget.image}
-                alt={impressionTarget.name}
-                fill
-                sizes="420px"
-                style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
-              />
+              <img src={impressionTarget.images[0]} alt={impressionTarget.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
             </div>
             <form
               className="impression-composer"
@@ -1586,6 +2045,7 @@ export default function VeloShowcaseApp() {
             setPrefs(DEFAULT_PREFS);
             writeLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
             setExploreFilter(null);
+            setZodiacFilter('All Signs');
             setFeedMode('foryou');
             setPrefsOpen(false);
           }}
@@ -1596,6 +2056,16 @@ export default function VeloShowcaseApp() {
       {hangoutsOpen && (
         <GroupHangoutsSheet
           activeTopic={hangoutTopic}
+          events={hangouts}
+          joinedEventIds={joinedHangoutIds}
+          onCreateEvent={async event => {
+            const newId = `h-${Date.now()}`;
+            setHangouts(curr => [...curr, { id: newId, ...event }]);
+            setJoinedHangoutIds(curr => [...curr, newId]);
+          }}
+          onJoinEvent={async eventId => {
+            setJoinedHangoutIds(curr => (curr.includes(eventId) ? curr : [...curr, eventId]));
+          }}
           onSelectTopic={setHangoutTopic}
           onTryMode={() => {
             setFeedMode('hangouts');
@@ -1690,7 +2160,11 @@ export default function VeloShowcaseApp() {
             <form
               onSubmit={e => {
                 e.preventDefault();
-                const next = { ...extras, [editingInterest.key]: editingInterest.value.trim() };
+                const trimmed = editingInterest.value.trim();
+                const patch: Partial<VeloProfileExtras> = { [editingInterest.key]: trimmed };
+                if (editingInterest.key === 'topArtists') patch.spotifyConnected = Boolean(trimmed);
+                if (editingInterest.key === 'duolingoCourse') patch.duolingoConnected = Boolean(trimmed);
+                const next = { ...extras, ...patch };
                 setExtras(next);
                 writeLocalState(PROFILE_EXTRAS_KEY, next);
                 setEditingInterest(null);

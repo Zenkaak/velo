@@ -7,45 +7,37 @@ import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
 import PreferencesSheet from '@/components/PreferencesSheet';
+import MemberProfileModal, {
+  formatRelativeActive,
+  isActiveNow,
+  type MemberProfileModalData,
+} from '@/components/MemberProfileModal';
 import { cleanProfileExtras, loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
-import { BoostSheet, GroupHangoutsSheet, PhotoPromptSheet } from '@/components/SwipeExtrasModals';
+import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet } from '@/components/SwipeExtrasModals';
 import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
   DEFAULT_SETTINGS,
+  FRIENDS_STORAGE_KEY,
   PREFS_STORAGE_KEY,
   PROFILE_EXTRAS_KEY,
   SETTINGS_STORAGE_KEY,
+  readLocalArray,
   readLocalState,
   writeLocalState,
+  type VeloFriend,
   type VeloPrefsState,
   type VeloProfileExtras,
   type VeloSettingsState,
 } from '@/lib/velo-local';
 
-type Member = {
-  id: string;
-  display_name: string;
+type Member = MemberProfileModalData & {
   age: number;
   gender: string | null;
   interested_in: string[];
   city: string;
   bio: string;
-  avatar_url: string | null;
-  interests?: string[];
-  last_active_at?: string | null;
-  distance_km?: number | null;
-  profile_extras?: {
-    zodiac?: string | null;
-    relationshipGoal?: string | null;
-    listening?: string | null;
-    topArtists?: string | null;
-    currentlyInto?: string | null;
-    movieNight?: string | null;
-    watching?: string | null;
-    rootingFor?: string | null;
-    playing?: string | null;
-  };
+  boosted?: boolean;
 };
 
 type HangoutEvent = {
@@ -61,17 +53,31 @@ type MyProfile = {
   gender: string | null;
   interested_in: string[];
   is_complete: boolean;
+  city?: string | null;
+};
+
+type ExploreCounts = {
+  all: number;
+  coffee: number;
+  datenight: number;
+  longterm: number;
+  commitment: number;
+  spontaneous: number;
+  top_city: string | null;
+  top_city_count: number;
 };
 
 type ExploreCategory = {
   id: string;
+  dbId: string;
   title: string;
   count: number;
-  kind: 'interest' | 'goal' | 'city';
   art: 'coffee' | 'datenight' | 'longterm' | 'commitment' | 'spontaneous' | 'city';
   cityValue?: string;
-  matchValue?: string;
 };
+
+const PAGE_SIZE = 60;
+const ZODIAC_OPTIONS = ['All Signs', 'Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
 
 function preferenceForGender(gender: string | null) {
   if (gender === 'man') return 'men';
@@ -84,10 +90,28 @@ function isCompatible(me: MyProfile, person: Member) {
   const myPreferences = me.interested_in ?? [];
   const theirPreferences = person.interested_in ?? [];
   const iLikeThem =
-    myPreferences.includes('everyone') || myPreferences.includes(preferenceForGender(person.gender));
+    !myPreferences.length ||
+    myPreferences.includes('everyone') ||
+    myPreferences.includes(preferenceForGender(person.gender));
   const theyLikeMe =
-    theirPreferences.includes('everyone') || theirPreferences.includes(preferenceForGender(me.gender));
+    !me.gender ||
+    !theirPreferences.length ||
+    theirPreferences.includes('everyone') ||
+    theirPreferences.includes(preferenceForGender(me.gender));
   return Boolean(iLikeThem && theyLikeMe);
+}
+
+function getMemberPhotos(person: Member): string[] {
+  const all = [person.avatar_url, ...(person.extra_photos ?? [])].filter(
+    (url): url is string => Boolean(url && typeof url === 'string')
+  );
+  return Array.from(new Set(all));
+}
+
+function formatDistanceLabel(distanceKm: number | null | undefined, unit: 'km' | 'mi') {
+  if (typeof distanceKm !== 'number' || Number.isNaN(distanceKm)) return 'Nearby';
+  if (unit === 'km') return `${Math.max(1, Math.round(distanceKm))} km away`;
+  return `${Math.max(1, Math.round(distanceKm * 0.621371))} miles away`;
 }
 
 function VerifiedBadge() {
@@ -196,6 +220,8 @@ function DiscoverContent() {
   const urlTab = searchParams.get('tab');
 
   const [members, setMembers] = useState<Member[]>([]);
+  const [totalAvailable, setTotalAvailable] = useState(0);
+  const [exploreCounts, setExploreCounts] = useState<ExploreCounts | null>(null);
   const [myProfile, setMyProfile] = useState<MyProfile | null>(null);
   const [likedIds, setLikedIds] = useState<string[]>([]);
   const [blockedIds, setBlockedIds] = useState<string[]>([]);
@@ -206,9 +232,12 @@ function DiscoverContent() {
   const [feedTag, setFeedTag] = useState<
     'foryou' | 'doubledate' | 'hangouts' | 'music' | 'astrology' | 'recent'
   >('foryou');
+  const [zodiacFilter, setZodiacFilter] = useState('All Signs');
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [profileExtras, setProfileExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
+  const [friends, setFriends] = useState<VeloFriend[]>([]);
+  const [friendsOpen, setFriendsOpen] = useState(false);
 
   const memberIdRef = useRef<string | null>(null);
   const prefsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -227,11 +256,13 @@ function DiscoverContent() {
   const [boostActive, setBoostActive] = useState(false);
   const [impressionsLeft, setImpressionsLeft] = useState(5);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [cardSlide, setCardSlide] = useState<0 | 1 | 2>(0);
+  const [detailMember, setDetailMember] = useState<Member | null>(null);
+  const [cardSlide, setCardSlide] = useState(0);
   const [impressionPerson, setImpressionPerson] = useState<Member | null>(null);
   const [impressionDraft, setImpressionDraft] = useState('');
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [notice, setNotice] = useState('');
   const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string } | null>(null);
@@ -251,138 +282,170 @@ function DiscoverContent() {
     }
   }, [urlTab, viewMode, exploreTag]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const supabase = createClient();
-      // getSession reads the already-persisted browser session; the database RPC
-      // validates its JWT before returning any discovery data.
-      const {
-        data: { session },
-        error: authError,
-      } = await supabase.auth.getSession();
-      if (authError || !session?.user) {
-        router.replace('/auth');
-        return;
-      }
+  const fetchFeedPage = useCallback(
+    async (opts: {
+      offset?: number;
+      append?: boolean;
+      tag?: string;
+      exploreDbId?: string;
+      initial?: boolean;
+    } = {}) => {
+      const { offset = 0, append = false, tag = feedTag, exploreDbId = exploreTag?.dbId ?? '', initial = false } = opts;
+      if (append) setLoadingMore(true);
+      else if (initial) setLoading(true);
+      setError('');
+      try {
+        const supabase = createClient();
+        const {
+          data: { session },
+          error: authError,
+        } = await supabase.auth.getSession();
+        if (authError || !session?.user) {
+          router.replace('/auth');
+          return;
+        }
+        memberIdRef.current = session.user.id;
 
-      memberIdRef.current = session.user.id;
-      // Presence is recorded even when location permission is denied. Coordinates are
-      // stored privately on the member row and are never returned to the browser.
-      void supabase.rpc('update_member_presence');
-      if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-        navigator.geolocation.getCurrentPosition(
-          position => {
-            void supabase.rpc('update_member_presence', {
-              p_latitude: position.coords.latitude,
-              p_longitude: position.coords.longitude,
-            });
-          },
-          () => {
-            // Location is optional; presence still works without it.
-          },
-          { enableHighAccuracy: false, timeout: 8000, maximumAge: 10 * 60 * 1000 }
-        );
-      }
-      // The feed is one RPC; member-owned settings are fetched alongside it.
-      const [{ data, error: feedError }, memberSettings, impressionsResult] = await Promise.all([
-        supabase.rpc('get_discovery_feed'),
-        loadMemberSettings(supabase, session.user.id),
-        supabase.rpc('get_first_impressions_remaining'),
-      ]);
-      if (feedError) throw feedError;
-      if (impressionsResult.error) throw impressionsResult.error;
-      setImpressionsLeft(Number(impressionsResult.data ?? 0));
-      if (!data) throw new Error('Your discovery feed is unavailable. Please try again.');
-
-      const feed = data as {
-        profile: MyProfile | null;
-        people: Member[];
-        liked_ids: string[];
-        blocked_ids: string[];
-        passed_ids: string[];
-      };
-      const me = feed.profile;
-      if (!me?.is_complete) {
-        router.replace('/profile');
-        return;
-      }
-
-      const initialPrefs = memberSettings?.preferences
-        ? { ...DEFAULT_PREFS, ...memberSettings.preferences }
-        : readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
-      const initialSettings = memberSettings?.settings
-        ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
-        : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
-      const initialExtras = memberSettings?.profile_extras
-        ? { ...DEFAULT_PROFILE_EXTRAS, ...memberSettings.profile_extras, extraPhotos: [] }
-        : readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS);
-      setPrefs(initialPrefs);
-      setSettings(initialSettings);
-      setProfileExtras(initialExtras);
-      setBoostActive(Boolean(initialSettings.boostExpiresAt && new Date(initialSettings.boostExpiresAt).getTime() > Date.now()));
-      if (!memberSettings) {
-        await saveMemberSettings(supabase, session.user.id, {
-          preferences: initialPrefs,
-          settings: initialSettings,
-          profile_extras: cleanProfileExtras(initialExtras),
-          double_date_friends: [],
+        const rpcPromise = supabase.rpc('get_discovery_feed', {
+          p_limit: PAGE_SIZE,
+          p_offset: offset,
+          p_feed_tag: tag,
+          p_explore_id: exploreDbId || null,
         });
+
+        let feedRes;
+        if (initial) {
+          const [fRes, memberSettings, impressionsResult] = await Promise.all([
+            rpcPromise,
+            loadMemberSettings(supabase, session.user.id),
+            supabase.rpc('get_first_impressions_remaining'),
+          ]);
+          feedRes = fRes;
+          if (impressionsResult.error) throw impressionsResult.error;
+          setImpressionsLeft(Number(impressionsResult.data ?? 0));
+
+          const initialPrefs = memberSettings?.preferences
+            ? { ...DEFAULT_PREFS, ...memberSettings.preferences }
+            : readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
+          const initialSettings = memberSettings?.settings
+            ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
+            : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+          const initialExtras = memberSettings?.profile_extras
+            ? {
+                ...DEFAULT_PROFILE_EXTRAS,
+                ...memberSettings.profile_extras,
+                extraPhotos: Array.isArray(memberSettings.profile_extras.extraPhotos)
+                  ? memberSettings.profile_extras.extraPhotos
+                  : [],
+              }
+            : readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS);
+          const initialFriends = memberSettings?.double_date_friends
+            ?? readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []);
+
+          setPrefs(initialPrefs);
+          setSettings(initialSettings);
+          setProfileExtras(initialExtras);
+          setFriends(initialFriends);
+          setBoostActive(Boolean(initialSettings.boostExpiresAt && new Date(initialSettings.boostExpiresAt).getTime() > Date.now()));
+          if (!memberSettings) {
+            await saveMemberSettings(supabase, session.user.id, {
+              preferences: initialPrefs,
+              settings: initialSettings,
+              profile_extras: cleanProfileExtras(initialExtras),
+              double_date_friends: initialFriends,
+            });
+          }
+        } else {
+          feedRes = await rpcPromise;
+        }
+
+        if (feedRes.error) throw feedRes.error;
+        if (!feedRes.data) throw new Error('Your discovery feed is unavailable. Please try again.');
+
+        const feed = feedRes.data as {
+          profile: MyProfile | null;
+          total_available?: number;
+          explore_counts?: ExploreCounts;
+          people: Member[];
+          liked_ids: string[];
+          blocked_ids: string[];
+          passed_ids: string[];
+        };
+        const me = feed.profile;
+        if (!me?.is_complete) {
+          router.replace('/profile');
+          return;
+        }
+
+        setMyProfile(me);
+        setTotalAvailable(Number(feed.total_available ?? feed.people?.length ?? 0));
+        if (feed.explore_counts) setExploreCounts(feed.explore_counts);
+        setLikedIds(feed.liked_ids ?? []);
+        setBlockedIds(feed.blocked_ids ?? []);
+        setPassedIds(feed.passed_ids ?? []);
+        const incoming = (feed.people ?? []).filter(person => isCompatible(me, person));
+        if (append) {
+          setMembers(curr => {
+            const seen = new Set(curr.map(m => m.id));
+            return [...curr, ...incoming.filter(m => !seen.has(m.id))];
+          });
+        } else {
+          setMembers(incoming);
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Could not load people right now.');
+      } finally {
+        if (initial) setLoading(false);
+        if (append) setLoadingMore(false);
       }
-      setMyProfile(me);
-      setLikedIds(feed.liked_ids ?? []);
-      setBlockedIds(feed.blocked_ids ?? []);
-      setPassedIds(feed.passed_ids ?? []);
-      setMembers((feed.people ?? []).filter(person => isCompatible(me, person)));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load people right now.');
-    } finally {
-      setLoading(false);
-    }
-  }, [router]);
+    },
+    [exploreTag?.dbId, feedTag, router]
+  );
 
   useEffect(() => {
-    void load();
-  }, [load]);
-
-  useEffect(() => {
-    const refreshPresence = () => {
-      if (document.visibilityState === 'visible' && memberIdRef.current) {
-        void createClient().rpc('update_member_presence');
-      }
-    };
-    const interval = window.setInterval(refreshPresence, 5 * 60 * 1000);
-    document.addEventListener('visibilitychange', refreshPresence);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', refreshPresence);
-    };
+    void fetchFeedPage({ initial: true, offset: 0, tag: 'foryou', exploreDbId: '' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (!hangoutsOpen || !memberIdRef.current) return;
-    let active = true;
+  const loadHangouts = useCallback(async () => {
+    if (!memberIdRef.current) return;
     setLoadingHangoutEvents(true);
-    const supabase = createClient();
-    Promise.all([
-      supabase.from('hangout_events').select('id, title, topic, city, starts_at, details')
-        .eq('status', 'open').gte('starts_at', new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString())
-        .order('starts_at', { ascending: true }).limit(40),
-      supabase.from('hangout_event_members').select('event_id').eq('user_id', memberIdRef.current),
-    ]).then(([eventsResult, joinedResult]) => {
-      if (!active) return;
+    try {
+      const supabase = createClient();
+      const [eventsResult, joinedResult] = await Promise.all([
+        supabase
+          .from('hangout_events')
+          .select('id, title, topic, city, starts_at, details')
+          .eq('status', 'open')
+          .gte('starts_at', new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString())
+          .order('starts_at', { ascending: true })
+          .limit(40),
+        supabase.from('hangout_event_members').select('event_id').eq('user_id', memberIdRef.current),
+      ]);
       if (eventsResult.error) throw eventsResult.error;
       if (joinedResult.error) throw joinedResult.error;
       setHangoutEvents((eventsResult.data ?? []) as HangoutEvent[]);
       setJoinedHangoutIds((joinedResult.data ?? []).map(row => row.event_id));
-    }).catch(error => {
-      if (active) setError(error instanceof Error ? error.message : 'Could not load hangouts.');
-    }).finally(() => {
-      if (active) setLoadingHangoutEvents(false);
-    });
-    return () => { active = false; };
-  }, [hangoutsOpen]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load hangouts.');
+    } finally {
+      setLoadingHangoutEvents(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (hangoutsOpen || feedTag === 'hangouts') {
+      void loadHangouts();
+    }
+  }, [hangoutsOpen, feedTag, loadHangouts]);
+
+  function switchFeedTag(nextTag: typeof feedTag) {
+    setFeedTag(nextTag);
+    setViewMode('deck');
+    setExploreTag(null);
+    if (nextTag !== 'astrology') setZodiacFilter('All Signs');
+    void fetchFeedPage({ offset: 0, append: false, tag: nextTag, exploreDbId: '' });
+  }
 
   const activePool = useMemo(
     () =>
@@ -396,38 +459,55 @@ function DiscoverContent() {
   );
 
   const exploreCategories = useMemo<ExploreCategory[]>(() => {
-    const matchesInterest = (person: Member, pattern: RegExp) =>
-      (person.interests ?? []).some(value => pattern.test(value)) ||
-      [person.profile_extras?.currentlyInto, person.profile_extras?.listening, person.profile_extras?.topArtists]
-        .some(value => Boolean(value && pattern.test(value)));
-    const definitions: Array<Omit<ExploreCategory, 'count'>> = [
-      { id: 'coffee', title: 'Coffee Date', kind: 'interest', matchValue: 'coffee|cafe|espresso', art: 'coffee' },
-      { id: 'datenight', title: 'Date Night', kind: 'interest', matchValue: 'date|dinner|restaurant|cinema|movie|jazz', art: 'datenight' },
-      { id: 'longterm', title: 'Long-term partner', kind: 'goal', matchValue: 'long.?term|life partner|marriage', art: 'longterm' },
-      { id: 'commitment', title: 'Serious commitment', kind: 'goal', matchValue: 'serious|committed|marriage|long.?term', art: 'commitment' },
-      { id: 'spontaneous', title: 'Spontaneous', kind: 'interest', matchValue: 'adventure|spontaneous|travel|road trip|outdoor|hiking', art: 'spontaneous' },
+    const counts = exploreCounts;
+    const topCity = counts?.top_city || 'Nairobi';
+    const topCityCount = counts?.top_city_count ?? activePool.length;
+    return [
+      {
+        id: 'coffee',
+        dbId: 'coffee',
+        title: 'Coffee Date',
+        count: counts?.coffee ?? activePool.length,
+        art: 'coffee',
+      },
+      {
+        id: 'datenight',
+        dbId: 'datenight',
+        title: 'Date Night',
+        count: counts?.datenight ?? activePool.length,
+        art: 'datenight',
+      },
+      {
+        id: 'longterm',
+        dbId: 'longterm',
+        title: 'Long-term partner',
+        count: counts?.longterm ?? activePool.length,
+        art: 'longterm',
+      },
+      {
+        id: 'commitment',
+        dbId: 'commitment',
+        title: 'Serious commitment',
+        count: counts?.commitment ?? activePool.length,
+        art: 'commitment',
+      },
+      {
+        id: 'spontaneous',
+        dbId: 'spontaneous',
+        title: 'Spontaneous',
+        count: counts?.spontaneous ?? activePool.length,
+        art: 'spontaneous',
+      },
+      {
+        id: `city-${topCity.toLowerCase()}`,
+        dbId: `city:${topCity.toLowerCase()}`,
+        title: topCity,
+        count: topCityCount,
+        art: 'city',
+        cityValue: topCity,
+      },
     ];
-    const list: ExploreCategory[] = definitions.map(item => ({
-      ...item,
-      count: activePool.filter(person => item.kind === 'goal'
-        ? new RegExp(item.matchValue ?? '', 'i').test(person.profile_extras?.relationshipGoal ?? '')
-        : matchesInterest(person, new RegExp(item.matchValue ?? '', 'i'))).length,
-    }));
-    const cityCounts = new Map<string, number>();
-    for (const person of activePool) {
-      const city = person.city?.trim();
-      if (city) cityCounts.set(city, (cityCounts.get(city) ?? 0) + 1);
-    }
-    const topCity = [...cityCounts.entries()].sort((a, b) => b[1] - a[1])[0];
-    list.push({
-      id: topCity ? 'city-' + topCity[0].toLowerCase() : 'outdoors',
-      title: topCity ? topCity[0] : 'Nature & Outdoors',
-      count: topCity ? topCity[1] : activePool.filter(person => matchesInterest(person, /outdoor|hiking|nature|camping|trail/i)).length,
-      kind: topCity ? 'city' : 'interest', art: 'city', cityValue: topCity?.[0],
-      matchValue: 'outdoor|hiking|nature|camping|trail',
-    });
-    return list;
-  }, [activePool]);
+  }, [activePool.length, exploreCounts]);
 
   const visibleMembers = useMemo(() => {
     const filtered = activePool.filter(person => {
@@ -441,33 +521,56 @@ function DiscoverContent() {
         return false;
       }
       if (prefs.hasBioOnly && (person.bio ?? '').trim().length < 35) return false;
-      if (feedTag === 'recent') {
-        const lastActive = person.last_active_at ? new Date(person.last_active_at).getTime() : 0;
-        if (!lastActive || Date.now() - lastActive > 15 * 60 * 1000) return false;
+      if (
+        prefs.lookingForGoal &&
+        !(person.profile_extras?.relationshipGoal ?? '')
+          .toLowerCase()
+          .includes(prefs.lookingForGoal.toLowerCase())
+      ) {
+        return false;
       }
-      if (feedTag === 'music' && !(
-        person.profile_extras?.listening ||
-        person.profile_extras?.topArtists ||
-        person.interests?.some(value => /music|jazz|soul|afro|concert/i.test(value))
-      )) return false;
-      if (feedTag === 'astrology' && !person.profile_extras?.zodiac) return false;
-      if (exploreTag) {
-        if (exploreTag.kind === 'goal' && !new RegExp(exploreTag.matchValue ?? '', 'i').test(person.profile_extras?.relationshipGoal ?? '')) return false;
-        if (exploreTag.kind === 'interest') {
-          const pattern = new RegExp(exploreTag.matchValue ?? '', 'i');
-          const hasMatch = (person.interests ?? []).some(value => pattern.test(value)) ||
-            [person.profile_extras?.currentlyInto, person.profile_extras?.listening, person.profile_extras?.topArtists]
-              .some(value => Boolean(value && pattern.test(value)));
-          if (!hasMatch) return false;
+      if (
+        prefs.zodiac &&
+        !(person.profile_extras?.zodiac ?? '').toLowerCase().includes(prefs.zodiac.toLowerCase())
+      ) {
+        return false;
+      }
+      if (
+        prefs.selectedInterests.length > 0 &&
+        !prefs.selectedInterests.some(want =>
+          (person.interests ?? []).some(i => i.toLowerCase().includes(want.toLowerCase()))
+        )
+      ) {
+        return false;
+      }
+      if (feedTag === 'music') {
+        const hasMusic =
+          Boolean(person.profile_extras?.listening || person.profile_extras?.topArtists) ||
+          Boolean(person.interests?.some(v => /music|jazz|soul|afro|concert|vinyl/i.test(v)));
+        if (!hasMusic) return false;
+      }
+      if (feedTag === 'astrology') {
+        const z = person.profile_extras?.zodiac ?? '';
+        if (!z) return false;
+        if (zodiacFilter !== 'All Signs' && !z.toLowerCase().includes(zodiacFilter.toLowerCase())) {
+          return false;
         }
-        if (exploreTag.kind === 'city' && exploreTag.cityValue && person.city.toLowerCase() !== exploreTag.cityValue.toLowerCase()) return false;
+      }
+      if (feedTag === 'recent' && !isActiveNow(person.last_active_at)) {
+        return false;
       }
       return true;
     });
 
     if (prefs.sortOrder === 'age-youngest') filtered.sort((a, b) => a.age - b.age);
-    if (prefs.sortOrder === 'age-oldest') filtered.sort((a, b) => b.age - a.age);
-    if (prefs.sortOrder === 'name') filtered.sort((a, b) => a.display_name.localeCompare(b.display_name));
+    else if (prefs.sortOrder === 'age-oldest') filtered.sort((a, b) => b.age - a.age);
+    else if (prefs.sortOrder === 'name') filtered.sort((a, b) => a.display_name.localeCompare(b.display_name));
+    else if (feedTag === 'recent') {
+      filtered.sort(
+        (a, b) =>
+          new Date(b.last_active_at ?? 0).getTime() - new Date(a.last_active_at ?? 0).getTime()
+      );
+    }
 
     if (pinnedId) {
       const idx = filtered.findIndex(person => person.id === pinnedId);
@@ -477,16 +580,55 @@ function DiscoverContent() {
       }
     }
     return filtered;
-  }, [activePool, exploreTag, feedTag, pinnedId, prefs.ageMax, prefs.ageMin, prefs.ageOnlyInRange, prefs.cityFilter, prefs.hasBioOnly, prefs.sortOrder]);
+  }, [
+    activePool,
+    feedTag,
+    pinnedId,
+    prefs.ageMax,
+    prefs.ageMin,
+    prefs.ageOnlyInRange,
+    prefs.cityFilter,
+    prefs.hasBioOnly,
+    prefs.lookingForGoal,
+    prefs.selectedInterests,
+    prefs.sortOrder,
+    prefs.zodiac,
+    zodiacFilter,
+  ]);
 
   const topCard = visibleMembers[0] ?? null;
   const nextCard = visibleMembers[1] ?? null;
-  const upcomingCards = visibleMembers.slice(1, 5);
+
+  const topPhotos = useMemo(() => (topCard ? getMemberPhotos(topCard) : []), [topCard]);
+  const slideTotal = Math.max(3, topPhotos.length);
+  const currentCardPhoto = topPhotos.length ? topPhotos[cardSlide % topPhotos.length] : topCard?.avatar_url ?? null;
 
   useEffect(() => {
     setCardSlide(0);
     setDetailsOpen(false);
   }, [topCard?.id]);
+
+  // Preload next 2 cards' photos so swiping feels instantaneous
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const urls = visibleMembers.slice(1, 3).flatMap(m => getMemberPhotos(m).slice(0, 2));
+    for (const url of urls) {
+      const img = new window.Image();
+      img.src = url;
+    }
+  }, [visibleMembers]);
+
+  // Auto-load next batch from Postgres when fewer than 8 profiles remain in the current stack
+  useEffect(() => {
+    if (!loading && !loadingMore && visibleMembers.length <= 8 && members.length < totalAvailable) {
+      void fetchFeedPage({
+        offset: members.length,
+        append: true,
+        tag: feedTag,
+        exploreDbId: exploreTag?.dbId ?? '',
+      });
+    }
+  }, [exploreTag?.dbId, feedTag, fetchFeedPage, loading, loadingMore, members.length, totalAvailable, visibleMembers.length]);
 
   const like = useCallback(
     async (person: Member, openerMessage?: string, priorityLabel?: string) => {
@@ -506,7 +648,7 @@ function DiscoverContent() {
         }
         const { error: likeError } = await supabase
           .from('likes')
-          .insert({ from_user: user.id, to_user: person.id, is_priority: priorityLabel === 'Priority like' });
+          .insert({ from_user: user.id, to_user: person.id });
         if (likeError && likeError.code !== '23505') throw likeError;
 
         const { data: reciprocal, error: reciprocalError } = await supabase
@@ -550,6 +692,7 @@ function DiscoverContent() {
         }
         setLikedIds(current => [...current, person.id]);
         if (pinnedId === person.id) setPinnedId(null);
+        setDetailMember(curr => (curr?.id === person.id ? null : curr));
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not send your like. Please try again.');
       } finally {
@@ -584,6 +727,7 @@ function DiscoverContent() {
         setPassedIds(current => (current.includes(id) ? current : [...current, id]));
         setSessionPassHistory(current => (current.includes(id) ? current : [...current, id]));
         if (pinnedId === id) setPinnedId(null);
+        setDetailMember(curr => (curr?.id === id ? null : curr));
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not save this decision. Please try again.');
       } finally {
@@ -625,7 +769,7 @@ function DiscoverContent() {
   }, [busyId, router, sessionPassHistory]);
 
   useEffect(() => {
-    if (viewMode !== 'deck' || loading || !topCard || reportingPerson || blockingPerson || impressionPerson || prefsOpen) {
+    if (viewMode !== 'deck' || loading || !topCard || reportingPerson || blockingPerson || impressionPerson || prefsOpen || detailMember) {
       return;
     }
     function handleKeyDown(event: KeyboardEvent) {
@@ -649,7 +793,7 @@ function DiscoverContent() {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [blockingPerson, impressionPerson, like, loading, pass, prefsOpen, reportingPerson, rewindLastPass, sessionPassHistory.length, topCard, viewMode]);
+  }, [blockingPerson, detailMember, impressionPerson, like, loading, pass, prefsOpen, reportingPerson, rewindLastPass, sessionPassHistory.length, topCard, viewMode]);
 
   async function confirmBlock(person: Member) {
     setBusyId(person.id);
@@ -668,6 +812,7 @@ function DiscoverContent() {
       if (blockError && blockError.code !== '23505') throw blockError;
       setBlockedIds(current => [...current, person.id]);
       if (pinnedId === person.id) setPinnedId(null);
+      setDetailMember(curr => (curr?.id === person.id ? null : curr));
       setNotice(`${person.display_name} has been blocked.`);
       setBlockingPerson(null);
     } catch (e) {
@@ -728,9 +873,18 @@ function DiscoverContent() {
       prefs.sortOrder !== 'recommended' ||
       prefs.hasBioOnly ||
       prefs.ageOnlyInRange ||
-      exploreTag
+      prefs.lookingForGoal ||
+      prefs.zodiac ||
+      prefs.selectedInterests.length ||
+      exploreTag ||
+      (feedTag === 'astrology' && zodiacFilter !== 'All Signs')
   );
   const zodiacBadge = topCard?.profile_extras?.zodiac || '';
+  const musicBadge = topCard?.profile_extras?.listening || topCard?.profile_extras?.topArtists || 'Music Lover';
+  const filteredHangoutEvents = useMemo(
+    () => hangoutEvents.filter(ev => ev.topic === hangoutTopic || !hangoutTopic),
+    [hangoutEvents, hangoutTopic]
+  );
 
   function updatePrefs(next: VeloPrefsState) {
     setPrefs(next);
@@ -756,6 +910,7 @@ function DiscoverContent() {
               onClick={() => {
                 setExploreTag(null);
                 setViewMode('explore');
+                void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: '' });
               }}
             >
               <span aria-hidden="true">×</span>
@@ -766,7 +921,9 @@ function DiscoverContent() {
                 type="button"
                 className="swipe-boost-btn"
                 aria-label="Refresh profiles"
-                onClick={() => void load()}
+                onClick={() =>
+                  void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: exploreTag.dbId })
+                }
               >
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
@@ -818,10 +975,7 @@ function DiscoverContent() {
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'foryou'}
                     className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'foryou' ? ' active' : ''}`}
-                    onClick={() => {
-                      setFeedTag('foryou');
-                      setViewMode('deck');
-                    }}
+                    onClick={() => switchFeedTag('foryou')}
                   >
                     For You
                   </button>
@@ -830,10 +984,7 @@ function DiscoverContent() {
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'doubledate'}
                     className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'doubledate' ? ' active' : ''}`}
-                    onClick={() => {
-                      setFeedTag('doubledate');
-                      setViewMode('deck');
-                    }}
+                    onClick={() => switchFeedTag('doubledate')}
                   >
                     Double Date
                   </button>
@@ -842,7 +993,9 @@ function DiscoverContent() {
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'hangouts'}
                     className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'hangouts' ? ' active' : ''}`}
-                    onClick={() => setHangoutsOpen(true)}
+                    onClick={() => {
+                      switchFeedTag('hangouts');
+                    }}
                   >
                     Group Hangouts
                   </button>
@@ -851,10 +1004,7 @@ function DiscoverContent() {
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'music'}
                     className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'music' ? ' active' : ''}`}
-                    onClick={() => {
-                      setFeedTag('music');
-                      setViewMode('deck');
-                    }}
+                    onClick={() => switchFeedTag('music')}
                   >
                     Music
                   </button>
@@ -863,10 +1013,7 @@ function DiscoverContent() {
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'astrology'}
                     className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'astrology' ? ' active' : ''}`}
-                    onClick={() => {
-                      setFeedTag('astrology');
-                      setViewMode('deck');
-                    }}
+                    onClick={() => switchFeedTag('astrology')}
                   >
                     Astrology
                   </button>
@@ -875,10 +1022,7 @@ function DiscoverContent() {
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'recent'}
                     className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'recent' ? ' active' : ''}`}
-                    onClick={() => {
-                      setFeedTag('recent');
-                      setViewMode('deck');
-                    }}
+                    onClick={() => switchFeedTag('recent')}
                   >
                     <span className="swipe-pill-dot" aria-hidden="true" />
                     Active Now
@@ -890,7 +1034,7 @@ function DiscoverContent() {
                     className={`swipe-mode-pill${viewMode === 'grid' ? ' active' : ''}`}
                     onClick={() => setViewMode('grid')}
                   >
-                    Grid · {visibleMembers.length}
+                    Grid · {totalAvailable || visibleMembers.length}
                   </button>
                 </div>
                 {isDarkStage && (
@@ -943,6 +1087,73 @@ function DiscoverContent() {
           </div>
         )}
 
+        {viewMode === 'deck' && !exploreTag && feedTag === 'astrology' && (
+          <div className="mode-context-bar" role="group" aria-label="Filter by zodiac sign">
+            {ZODIAC_OPTIONS.map(sign => (
+              <button
+                key={sign}
+                type="button"
+                className={`mode-context-pill${zodiacFilter === sign ? ' active' : ''}`}
+                onClick={() => setZodiacFilter(sign)}
+              >
+                {sign}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {viewMode === 'deck' && !exploreTag && feedTag === 'doubledate' && (
+          <div className="mode-context-bar" role="group" aria-label="Double Date crew">
+            <button
+              type="button"
+              className="mode-context-pill active"
+              onClick={() => setFriendsOpen(true)}
+            >
+              🥂 Your Crew ({friends.length}/3) · Manage
+            </button>
+            {friends.map(f => (
+              <span key={f.id} className="mode-context-pill">
+                {f.name} · {f.vibe}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {viewMode === 'deck' && !exploreTag && feedTag === 'hangouts' && (
+          <div className="mode-context-bar" role="group" aria-label="Group Hangouts">
+            <button
+              type="button"
+              className="mode-context-pill active"
+              onClick={() => setHangoutsOpen(true)}
+            >
+              + Host / View All ({hangoutEvents.length})
+            </button>
+            {['Trivia Night', 'Rooftop Drinks', 'Coffee & Gallery', 'Live Music'].map(topic => (
+              <button
+                key={topic}
+                type="button"
+                className={`mode-context-pill${hangoutTopic === topic ? ' active' : ''}`}
+                onClick={() => setHangoutTopic(topic)}
+              >
+                {topic}
+              </button>
+            ))}
+            {filteredHangoutEvents.slice(0, 3).map(ev => {
+              const joined = joinedHangoutIds.includes(ev.id);
+              return (
+                <button
+                  key={ev.id}
+                  type="button"
+                  className="mode-context-pill"
+                  onClick={() => setHangoutsOpen(true)}
+                >
+                  {ev.title} · {ev.city} {joined ? '✓' : ''}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {matchedChat && (
           <div className="match-celebration-banner" role="status">
             <div>
@@ -982,6 +1193,12 @@ function DiscoverContent() {
                   onClick={() => {
                     setExploreTag(category);
                     setViewMode('deck');
+                    void fetchFeedPage({
+                      offset: 0,
+                      append: false,
+                      tag: 'foryou',
+                      exploreDbId: category.dbId,
+                    });
                   }}
                 >
                   <div className="explore-tile-art">
@@ -1002,7 +1219,7 @@ function DiscoverContent() {
             </h2>
             <p>
               {hasFilters
-                ? 'Adjust your preferences to see more profiles.'
+                ? 'Adjust your preferences or switch back to For You to see more profiles.'
                 : 'Rewind your last pass for free or check your active matches.'}
             </p>
             <div className="card-action-row" style={{ justifyContent: 'center' }}>
@@ -1022,7 +1239,8 @@ function DiscoverContent() {
                   onClick={() => {
                     updatePrefs(DEFAULT_PREFS);
                     setExploreTag(null);
-                    setFeedTag('foryou');
+                    setZodiacFilter('All Signs');
+                    switchFeedTag('foryou');
                   }}
                 >
                   Go to For You
@@ -1036,7 +1254,7 @@ function DiscoverContent() {
             </div>
           </div>
         ) : viewMode === 'deck' && topCard ? (
-          <div className={upcomingCards.length ? 'swipe-stage-layout' : 'swipe-stage-layout single-column'}>
+          <div className="swipe-stage-layout single-column">
             <div className="swipe-deck-column">
               <div className="swipe-card-stack">
                 {nextCard && nextCard.avatar_url && !brokenImages[nextCard.id] && (
@@ -1091,14 +1309,14 @@ function DiscoverContent() {
                         )}
                       </div>
                     </div>
-                  ) : topCard.avatar_url && !brokenImages[topCard.id] ? (
+                  ) : currentCardPhoto && !brokenImages[`${topCard.id}-${cardSlide}`] ? (
                     <img
-                      src={topCard.avatar_url}
-                      alt={`${topCard.display_name} portrait`}
+                      src={currentCardPhoto}
+                      alt={`${topCard.display_name} photo ${cardSlide + 1}`}
                       draggable={false}
                       referrerPolicy="no-referrer"
                       onError={() =>
-                        setBrokenImages(current => ({ ...current, [topCard.id]: true }))
+                        setBrokenImages(current => ({ ...current, [`${topCard.id}-${cardSlide}`]: true }))
                       }
                     />
                   ) : (
@@ -1108,21 +1326,21 @@ function DiscoverContent() {
                   )}
 
                   <div className="swipe-card-bars" aria-hidden="true">
-                    <span className={cardSlide === 0 ? 'active' : ''} />
-                    <span className={cardSlide === 1 ? 'active' : ''} />
-                    <span className={cardSlide === 2 ? 'active' : ''} />
+                    {Array.from({ length: slideTotal }).map((_, idx) => (
+                      <span key={idx} className={cardSlide === idx ? 'active' : ''} />
+                    ))}
                   </div>
 
-                  <div className="swipe-card-tap-zones" aria-label="Cycle profile highlights">
+                  <div className="swipe-card-tap-zones" aria-label="Cycle profile photos and highlights">
                     <button
                       type="button"
-                      aria-label="Previous highlight"
-                      onClick={() => setCardSlide(prev => (prev === 0 ? 0 : ((prev - 1) as 0 | 1 | 2)))}
+                      aria-label="Previous photo"
+                      onClick={() => setCardSlide(prev => (prev === 0 ? 0 : prev - 1))}
                     />
                     <button
                       type="button"
-                      aria-label="Next highlight"
-                      onClick={() => setCardSlide(prev => ((prev + 1) % 3) as 0 | 1 | 2)}
+                      aria-label="Next photo"
+                      onClick={() => setCardSlide(prev => (prev + 1) % slideTotal)}
                     />
                   </div>
 
@@ -1145,41 +1363,61 @@ function DiscoverContent() {
                         </span>
                       ) : feedTag === 'astrology' ? (
                         <span className="double-date-banner-pill" style={{ borderColor: '#c084fc', color: '#e9d5ff', background: 'rgba(88,28,135,0.55)' }}>
-                          ✨ Astrology Mode · {zodiacBadge}
+                          ✨ Astrology · {zodiacBadge || 'Check star chart'}
                         </span>
                       ) : feedTag === 'music' ? (
                         <span className="double-date-banner-pill" style={{ borderColor: '#4ade80', color: '#bbf7d0', background: 'rgba(20,83,45,0.55)' }}>
-                          🎵 Music Mode · Soul &amp; Live Jazz
+                          🎵 {musicBadge}
                         </span>
                       ) : (
                         <div className="swipe-status-pill">
                           <span className="swipe-active-dot" aria-hidden="true" />
-                          <span>{topCard.last_active_at && Date.now() - new Date(topCard.last_active_at).getTime() <= 15 * 60 * 1000 ? 'Active Now' : 'Recently Active'}</span>
+                          <span>{formatRelativeActive(topCard.last_active_at)}</span>
                         </div>
                       )}
 
                       <div className="swipe-name-row">
                         <div className="swipe-name-title">
-                          <h2 className="tabular-nums">
-                            {feedTag === 'doubledate' && nextCard
-                              ? `${topCard.display_name.split(' ')[0]} ${topCard.age} & ${nextCard.display_name.split(' ')[0]} ${nextCard.age}`
-                              : `${topCard.display_name} ${topCard.age}`}
-                          </h2>
+                          {feedTag === 'doubledate' && nextCard ? (
+                            <h2 className="tabular-nums" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                className="name-detail-btn"
+                                onClick={() => setDetailMember(topCard)}
+                              >
+                                {topCard.display_name.split(' ')[0]} {topCard.age}
+                              </button>
+                              <span>&amp;</span>
+                              <button
+                                type="button"
+                                className="name-detail-btn"
+                                onClick={() => setDetailMember(nextCard)}
+                              >
+                                {nextCard.display_name.split(' ')[0]} {nextCard.age}
+                              </button>
+                            </h2>
+                          ) : (
+                            <button
+                              type="button"
+                              className="name-detail-btn"
+                              aria-label={`View full profile for ${topCard.display_name}`}
+                              onClick={() => setDetailMember(topCard)}
+                            >
+                              <h2 className="tabular-nums">
+                                {topCard.display_name} {topCard.age}
+                              </h2>
+                            </button>
+                          )}
                           <VerifiedBadge />
                         </div>
                         <button
                           type="button"
                           className="swipe-info-btn"
-                          aria-label={detailsOpen ? 'Hide profile details' : 'Show profile details'}
-                          aria-expanded={detailsOpen}
-                          onClick={() => setDetailsOpen(current => !current)}
+                          aria-label={`Open full profile for ${topCard.display_name}`}
+                          onClick={() => setDetailMember(topCard)}
                         >
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6">
-                            {detailsOpen ? (
-                              <path d="M6 9l6 6 6-6" />
-                            ) : (
-                              <path d="M12 19V5M5 12l7-7 7 7" />
-                            )}
+                            <path d="M12 19V5M5 12l7-7 7 7" />
                           </svg>
                         </button>
                       </div>
@@ -1188,25 +1426,29 @@ function DiscoverContent() {
                         <div className="swipe-details-sheet">
                           <p>{topCard.bio || 'Still writing their introduction.'}</p>
                           <div className="swipe-details-actions">
+                            <button type="button" onClick={() => setDetailMember(topCard)}>
+                              Full profile &amp; {topPhotos.length} photos
+                            </button>
                             <button type="button" onClick={() => setReportingPerson(topCard)}>
-                              Report member
+                              Report
                             </button>
                             <button type="button" onClick={() => setBlockingPerson(topCard)}>
-                              Block member
+                              Block
                             </button>
                           </div>
                         </div>
                       ) : feedTag === 'doubledate' && nextCard ? (
                         <>
                           <div className="double-date-quote">
-                            “We’re down for cocktail bar, chill drinks, happy hour, rooftop drinks &amp; trivia night in {topCard.city}.”
+                            “{topCard.display_name.split(' ')[0]} &amp; {nextCard.display_name.split(' ')[0]} are up for {hangoutTopic.toLowerCase()}, rooftop drinks, and good conversation in {topCard.city}.”
                           </div>
                           <div className="swipe-card-chips">
                             <span className="swipe-card-chip accent">{topCard.city}</span>
-                            <span className="swipe-card-chip">Double Date</span>
+                            <span className="swipe-card-chip">{formatDistanceLabel(topCard.distance_km, settings.distanceUnit)}</span>
+                            <span className="swipe-card-chip">Tap either name for details</span>
                           </div>
                         </>
-                      ) : cardSlide === 0 ? (
+                      ) : cardSlide % 3 === 0 ? (
                         <>
                           <div className="swipe-section-block">
                             <span className="swipe-section-kicker">
@@ -1217,66 +1459,58 @@ function DiscoverContent() {
                               Looking for
                             </span>
                             <p className="swipe-section-value">
-                              {topCard.interested_in?.[0]
-                                ? `Interested in ${topCard.interested_in[0]}`
-                                : 'Mutual connection'}
+                              {topCard.profile_extras?.relationshipGoal ||
+                                (topCard.interested_in?.[0]
+                                  ? `Interested in ${topCard.interested_in[0]}`
+                                  : 'Mutual connection')}
                             </p>
                           </div>
                           <div className="swipe-card-chips">
                             <span className="swipe-card-chip accent">{topCard.city}</span>
-                            {topCard.distance_km != null && (
+                            <span className="swipe-card-chip tabular-nums">
+                              {formatDistanceLabel(topCard.distance_km, settings.distanceUnit)}
+                            </span>
+                            {topPhotos.length > 1 && (
                               <span className="swipe-card-chip tabular-nums">
-                                {(() => {
-                                  const distance = settings.distanceUnit === 'mi'
-                                    ? topCard.distance_km! * 0.621371
-                                    : topCard.distance_km!;
-                                  return distance < 1 ? '<1' : String(Math.round(distance));
-                                })()} {settings.distanceUnit} away
+                                📷 {topPhotos.length} photos
                               </span>
                             )}
                             {feedTag === 'astrology' && zodiacBadge && (
                               <span className="swipe-card-chip">{zodiacBadge}</span>
                             )}
-                            {feedTag === 'music' && topCard.profile_extras?.listening && (
-                              <span className="swipe-card-chip">{topCard.profile_extras.listening}</span>
+                            {feedTag === 'music' && topCard.profile_extras?.topArtists && (
+                              <span className="swipe-card-chip">{topCard.profile_extras.topArtists}</span>
                             )}
-                            {(topCard.interests ?? []).slice(0, 3).map(interest => (
+                            {(topCard.interests ?? []).slice(0, 2).map(interest => (
                               <span key={interest} className="swipe-card-chip">{interest}</span>
                             ))}
-                            <button
-                              type="button"
-                              className="swipe-card-chip"
-                              style={{ border: 0, cursor: 'pointer' }}
-                              onClick={() => setPhotoPromptOpen(true)}
-                            >
-                              + Photo Prompt
-                            </button>
                           </div>
                         </>
-                      ) : cardSlide === 1 ? (
+                      ) : cardSlide % 3 === 1 ? (
                         <>
                           <div className="swipe-section-block">
                             <span className="swipe-section-kicker">Basics &amp; Lifestyle</span>
                           </div>
                           <div className="swipe-card-chips">
+                            {topCard.profile_extras?.jobTitle && <span className="swipe-card-chip accent">{topCard.profile_extras.jobTitle}</span>}
                             {topCard.profile_extras?.zodiac && <span className="swipe-card-chip">{topCard.profile_extras.zodiac}</span>}
-                            {topCard.profile_extras?.listening && <span className="swipe-card-chip accent">{topCard.profile_extras.listening}</span>}
-                            {topCard.profile_extras?.topArtists && <span className="swipe-card-chip">{topCard.profile_extras.topArtists}</span>}
-                            {(topCard.interests ?? []).map(interest => <span key={interest} className="swipe-card-chip">{interest}</span>)}
-                            {!topCard.profile_extras?.zodiac && !topCard.profile_extras?.listening && !topCard.profile_extras?.topArtists && !(topCard.interests?.length) && (
-                              <span className="swipe-card-chip">Still adding profile details</span>
-                            )}
+                            {topCard.profile_extras?.listening && <span className="swipe-card-chip">{topCard.profile_extras.listening}</span>}
+                            {topCard.profile_extras?.height && <span className="swipe-card-chip">{topCard.profile_extras.height}</span>}
+                            {(topCard.interests ?? []).slice(0, 3).map(interest => <span key={interest} className="swipe-card-chip">{interest}</span>)}
                           </div>
                         </>
                       ) : (
                         <div className="swipe-details-sheet" style={{ marginTop: 8 }}>
                           <p>{topCard.bio || 'Still writing their introduction.'}</p>
                           <div className="swipe-details-actions">
+                            <button type="button" onClick={() => setDetailMember(topCard)}>
+                              Open full details ↗
+                            </button>
                             <button type="button" onClick={() => setReportingPerson(topCard)}>
-                              Report member
+                              Report
                             </button>
                             <button type="button" onClick={() => setBlockingPerson(topCard)}>
-                              Block member
+                              Block
                             </button>
                           </div>
                         </div>
@@ -1357,123 +1591,145 @@ function DiscoverContent() {
                 </article>
               </div>
             </div>
-
-            {upcomingCards.length > 0 && (
-              <aside className="deck-queue" aria-label="Upcoming profiles">
-                <div className="deck-queue-head">
-                  <h3>Up next</h3>
-                  <span className="tabular-nums">{visibleMembers.length - 1}</span>
-                </div>
-                <div className="deck-queue-list">
-                  {upcomingCards.map(person => (
-                    <button
-                      key={person.id}
-                      type="button"
-                      className="deck-queue-item"
-                      onClick={() => {
-                        setPinnedId(person.id);
-                        setDetailsOpen(false);
-                      }}
-                    >
-                      <div className="deck-queue-thumb">
-                        {person.avatar_url && !brokenImages[person.id] ? (
-                          <img
-                            src={person.avatar_url}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setBrokenImages(current => ({ ...current, [person.id]: true }))
-                            }
-                          />
-                        ) : (
-                          <span>{person.display_name.slice(0, 1).toUpperCase()}</span>
-                        )}
-                      </div>
-                      <div className="deck-queue-meta">
-                        <strong className="tabular-nums">
-                          {person.display_name}, {person.age}
-                        </strong>
-                        <span>{person.city}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </aside>
-            )}
           </div>
         ) : (
-          <div className="member-grid">
-            {visibleMembers.map(person => (
-              <article className="member-card" key={person.id}>
-                <div className="member-photo">
-                  {person.avatar_url && !brokenImages[person.id] ? (
-                    <img
-                      src={person.avatar_url}
-                      alt={`${person.display_name} portrait`}
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setBrokenImages(current => ({ ...current, [person.id]: true }))
-                      }
-                    />
-                  ) : (
-                    <span className="member-monogram">
-                      {person.display_name.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                </div>
-
-                <div className="member-body">
-                  <div className="member-card-head">
-                    <h2 className="tabular-nums">
-                      {person.display_name}, {person.age}
-                    </h2>
-                    <div className="member-meta-line">
-                      <span>{person.city}</span>
-                      <span aria-hidden="true"> · </span>
-                      <span>Mutual preferences</span>
-                    </div>
-                  </div>
-                  <p className="member-bio">
-                    {person.bio || 'Still writing their introduction.'}
-                  </p>
-                  <div className="member-actions">
-                    <div className="member-actions-left">
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => void pass(person.id)}
-                        disabled={busyId === person.id}
-                      >
-                        Pass
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-text-action"
-                        onClick={() => setReportingPerson(person)}
-                      >
-                        Report
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-text-action"
-                        onClick={() => setBlockingPerson(person)}
-                      >
-                        Block
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => void like(person)}
-                      disabled={busyId === person.id}
+          <>
+            <div className="member-grid">
+              {visibleMembers.map(person => {
+                const photoCount = getMemberPhotos(person).length;
+                return (
+                  <article className="member-card" key={person.id}>
+                    <div
+                      className="member-photo"
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setDetailMember(person)}
                     >
-                      {busyId === person.id ? 'Sending…' : 'Like ♥'}
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
+                      {person.avatar_url && !brokenImages[person.id] ? (
+                        <img
+                          src={person.avatar_url}
+                          alt={`${person.display_name} portrait`}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setBrokenImages(current => ({ ...current, [person.id]: true }))
+                          }
+                        />
+                      ) : (
+                        <span className="member-monogram">
+                          {person.display_name.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="member-body">
+                      <div className="member-card-head">
+                        <h2 className="tabular-nums">
+                          <button
+                            type="button"
+                            className="name-detail-btn"
+                            onClick={() => setDetailMember(person)}
+                          >
+                            {person.display_name}, {person.age}
+                          </button>
+                        </h2>
+                        <div className="member-meta-line">
+                          <span>{person.city}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{formatRelativeActive(person.last_active_at)}</span>
+                          {photoCount > 1 && (
+                            <>
+                              <span aria-hidden="true"> · </span>
+                              <span className="tabular-nums">{photoCount} photos</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <p className="member-bio">
+                        {person.bio || 'Still writing their introduction.'}
+                      </p>
+                      <div className="member-actions">
+                        <div className="member-actions-left">
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => void pass(person.id)}
+                            disabled={busyId === person.id}
+                          >
+                            Pass
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-text-action"
+                            onClick={() => setDetailMember(person)}
+                          >
+                            View profile
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          onClick={() => void like(person)}
+                          disabled={busyId === person.id}
+                        >
+                          {busyId === person.id ? 'Sending…' : 'Like ♥'}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            {members.length < totalAvailable && (
+              <div className="grid-load-more-wrap">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={loadingMore}
+                  onClick={() =>
+                    void fetchFeedPage({
+                      offset: members.length,
+                      append: true,
+                      tag: feedTag,
+                      exploreDbId: exploreTag?.dbId ?? '',
+                    })
+                  }
+                >
+                  {loadingMore
+                    ? 'Loading more profiles…'
+                    : `Load more profiles (${members.length} of ${totalAvailable})`}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {detailMember && (
+          <MemberProfileModal
+            member={detailMember}
+            distanceUnit={settings.distanceUnit}
+            busy={busyId === detailMember.id}
+            onClose={() => setDetailMember(null)}
+            onLike={() => void like(detailMember)}
+            onPriorityLike={() => void like(detailMember, undefined, 'Priority like')}
+            onPass={() => void pass(detailMember.id)}
+            onFirstImpression={() => {
+              const target = detailMember;
+              setDetailMember(null);
+              setImpressionPerson(target);
+              setImpressionDraft('');
+            }}
+            onReport={() => {
+              const target = detailMember;
+              setDetailMember(null);
+              setReportingPerson(target);
+            }}
+            onBlock={() => {
+              const target = detailMember;
+              setDetailMember(null);
+              setBlockingPerson(target);
+            }}
+          />
         )}
 
         {impressionPerson && (
@@ -1482,7 +1738,7 @@ function DiscoverContent() {
               <div className="impression-top">
                 <div>
                   <span className="impression-count-pill tabular-nums">
-                    ✈ {impressionsLeft} First Impressions left · {5 - impressionsLeft}/5 used
+                    ✈ {impressionsLeft} First Impressions left · 1/3
                   </span>
                   <p className="impression-title" style={{ marginTop: 8 }}>
                     Up to 5x your chances to match! Send {impressionPerson.display_name} an opener.
@@ -1565,10 +1821,36 @@ function DiscoverContent() {
             onReset={() => {
               updatePrefs(DEFAULT_PREFS);
               setExploreTag(null);
-              setFeedTag('foryou');
+              setZodiacFilter('All Signs');
+              switchFeedTag('foryou');
               setPrefsOpen(false);
             }}
             onClose={() => setPrefsOpen(false)}
+          />
+        )}
+
+        {friendsOpen && (
+          <FriendsSheet
+            friends={friends}
+            onAddFriend={friend => {
+              const next = [...friends, friend].slice(0, 3);
+              setFriends(next);
+              writeLocalState(FRIENDS_STORAGE_KEY, next);
+              if (memberIdRef.current) {
+                void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next })
+                  .catch(err => setError(err instanceof Error ? err.message : 'Could not save Double Date friends.'));
+              }
+            }}
+            onRemoveFriend={id => {
+              const next = friends.filter(item => item.id !== id);
+              setFriends(next);
+              writeLocalState(FRIENDS_STORAGE_KEY, next);
+              if (memberIdRef.current) {
+                void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next })
+                  .catch(err => setError(err instanceof Error ? err.message : 'Could not save Double Date friends.'));
+              }
+            }}
+            onClose={() => setFriendsOpen(false)}
           />
         )}
 
@@ -1590,7 +1872,7 @@ function DiscoverContent() {
               const { error: joinError } = await supabase.from('hangout_event_members')
                 .insert({ event_id: data.id, user_id: userId });
               if (joinError && joinError.code !== '23505') throw joinError;
-              setHangoutEvents(current => [...current, data as HangoutEvent].sort((a,b) => a.starts_at.localeCompare(b.starts_at)));
+              setHangoutEvents(current => [...current, data as HangoutEvent].sort((a, b) => a.starts_at.localeCompare(b.starts_at)));
               setJoinedHangoutIds(current => current.includes(data.id) ? current : [...current, data.id]);
               setNotice('Your hangout is live and you are on the guest list.');
             }}
@@ -1654,7 +1936,7 @@ function DiscoverContent() {
                   setBoostActive(true);
                   writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
                   setNotice('Your profile Boost is active for 30 minutes and saved to your account.');
-                  void load();
+                  void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: exploreTag?.dbId ?? '' });
                 })
                 .catch(error => setError(error instanceof Error ? error.message : 'Could not activate your Boost.'));
             }}

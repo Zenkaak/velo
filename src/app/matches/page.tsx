@@ -6,21 +6,17 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
+import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
 import { FriendsSheet } from '@/components/SwipeExtrasModals';
 import { FRIENDS_STORAGE_KEY, readLocalArray, writeLocalState, type VeloFriend } from '@/lib/velo-local';
-import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import { saveMemberSettings } from '@/lib/member-settings';
 
 type MatchRow = { id: string; user_one: string; user_two: string; created_at: string };
-type Person = {
-  id: string;
-  display_name: string;
+type Person = MemberProfileModalData & {
   age: number;
   city: string;
-  avatar_url: string | null;
-  bio: string | null;
 };
 type MessageSummary = { match_id: string; sender_id: string; body: string; created_at: string };
-type ReadCursor = { match_id: string; last_read_at: string };
 type MatchCard = MatchRow & { person: Person; latestMessage: MessageSummary | null; unreadCount: number };
 
 export default function MatchesPage() {
@@ -38,6 +34,7 @@ export default function MatchesPage() {
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [friends, setFriends] = useState<VeloFriend[]>([]);
   const memberIdRef = useRef<string | null>(null);
+  const [detailMatch, setDetailMatch] = useState<MatchCard | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
 
@@ -54,98 +51,23 @@ export default function MatchesPage() {
           return;
         }
         memberIdRef.current = user.id;
-        const memberSettings = await loadMemberSettings(supabase, user.id);
-        setFriends(memberSettings?.double_date_friends ?? readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
-        if (!memberSettings) {
-          await saveMemberSettings(supabase, user.id, { double_date_friends: readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []) });
-        }
 
-        const [matchesRes, incomingRes, outgoingRes, passesRes] = await Promise.all([
-          supabase
-            .from('matches')
-            .select('id, user_one, user_two, created_at')
-            .or(`user_one.eq.${user.id},user_two.eq.${user.id}`)
-            .order('created_at', { ascending: false }),
-          supabase.from('likes').select('from_user').eq('to_user', user.id),
-          supabase.from('likes').select('to_user').eq('from_user', user.id),
-          supabase.from('user_passes').select('passed_user_id').eq('user_id', user.id),
-        ]);
-        if (matchesRes.error) throw matchesRes.error;
-        const outgoingSet = new Set((outgoingRes.data ?? []).map(r => r.to_user));
-        const passedSet = new Set((passesRes.data ?? []).map(r => r.passed_user_id));
-        const pendingIncoming = new Set(
-          (incomingRes.data ?? [])
-            .map(r => r.from_user)
-            .filter(id => !outgoingSet.has(id) && !passedSet.has(id))
+        const { data, error: inboxError } = await supabase.rpc('get_matches_inbox');
+        if (inboxError) throw inboxError;
+
+        const payload = (data ?? {}) as {
+          friends?: VeloFriend[];
+          pending_likes_count?: number;
+          matches?: MatchCard[];
+        };
+
+        setFriends(
+          Array.isArray(payload.friends) && payload.friends.length
+            ? payload.friends
+            : readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, [])
         );
-        setPendingLikesCount(pendingIncoming.size);
-
-        const matchRows = (matchesRes.data ?? []) as MatchRow[];
-        if (!matchRows.length) {
-          setMatches([]);
-          return;
-        }
-
-        const otherIds = matchRows.map(row => (row.user_one === user.id ? row.user_two : row.user_one));
-        const { data: people, error: peopleError } = await supabase
-          .from('discover_profiles')
-          .select('id, display_name, age, city, avatar_url, bio')
-          .in('id', otherIds);
-        if (peopleError) throw peopleError;
-
-        const matchIds = matchRows.map(row => row.id);
-        const [{ data: messageRows, error: messageError }, { data: readRows, error: readError }] =
-          await Promise.all([
-            supabase
-              .from('messages')
-              .select('match_id, sender_id, body, created_at')
-              .in('match_id', matchIds)
-              .order('created_at', { ascending: false }),
-            supabase
-              .from('conversation_reads')
-              .select('match_id, last_read_at')
-              .eq('user_id', user.id)
-              .in('match_id', matchIds),
-          ]);
-        if (messageError) throw messageError;
-        if (readError) throw readError;
-
-        const byId = new Map(((people ?? []) as Person[]).map(person => [person.id, person]));
-        const latestByMatch = new Map<string, MessageSummary>();
-        const unreadByMatch = new Map<string, number>();
-        const readByMatch = new Map(
-          ((readRows ?? []) as ReadCursor[]).map(row => [row.match_id, row.last_read_at])
-        );
-        for (const message of (messageRows ?? []) as MessageSummary[]) {
-          if (!latestByMatch.has(message.match_id)) latestByMatch.set(message.match_id, message);
-          const lastRead = readByMatch.get(message.match_id);
-          if (
-            message.sender_id !== user.id &&
-            (!lastRead || new Date(message.created_at) > new Date(lastRead))
-          ) {
-            unreadByMatch.set(message.match_id, (unreadByMatch.get(message.match_id) ?? 0) + 1);
-          }
-        }
-        const cards = matchRows.flatMap(row => {
-          const otherId = row.user_one === user.id ? row.user_two : row.user_one;
-          const person = byId.get(otherId);
-          return person
-            ? [
-                {
-                  ...row,
-                  person,
-                  latestMessage: latestByMatch.get(row.id) ?? null,
-                  unreadCount: unreadByMatch.get(row.id) ?? 0,
-                },
-              ]
-            : [];
-        });
-        cards.sort(
-          (a, b) =>
-            new Date(b.latestMessage?.created_at ?? b.created_at).getTime() -
-            new Date(a.latestMessage?.created_at ?? a.created_at).getTime()
-        );
-        setMatches(cards);
+        setPendingLikesCount(Number(payload.pending_likes_count ?? 0));
+        setMatches(payload.matches ?? []);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not load your matches.');
       } finally {
@@ -214,6 +136,7 @@ export default function MatchesPage() {
         .insert({ blocker_id: user.id, blocked_id: person.id });
       if (blockError && blockError.code !== '23505') throw blockError;
       setMatches(current => current.filter(match => match.person.id !== person.id));
+      setDetailMatch(curr => (curr?.person.id === person.id ? null : curr));
       setNotice(`${person.display_name} has been blocked.`);
       setBlockingPerson(null);
     } catch (e) {
@@ -424,16 +347,14 @@ export default function MatchesPage() {
                 </p>
                 <div className="new-matches-strip">
                   {newMatches.map(match => (
-                    <Link
-                      key={match.id}
-                      href={`/messages/${match.id}`}
-                      className="new-match-tile"
-                    >
-                      <div className="new-match-avatar">
+                    <div key={match.id} className="new-match-tile">
+                      <Link href={`/messages/${match.id}`} className="new-match-avatar">
                         {match.person.avatar_url && !brokenImages[match.person.id] ? (
                           <img
                             src={match.person.avatar_url}
                             alt={`${match.person.display_name} portrait`}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={() =>
                               setBrokenImages(current => ({ ...current, [match.person.id]: true }))
@@ -442,9 +363,16 @@ export default function MatchesPage() {
                         ) : (
                           <span>{match.person.display_name.slice(0, 1).toUpperCase()}</span>
                         )}
-                      </div>
-                      <strong>{match.person.display_name.split(' ')[0]}</strong>
-                    </Link>
+                      </Link>
+                      <button
+                        type="button"
+                        className="name-detail-btn"
+                        style={{ justifyContent: 'center' }}
+                        onClick={() => setDetailMatch(match)}
+                      >
+                        <strong>{match.person.display_name.split(' ')[0]}</strong>
+                      </button>
+                    </div>
                   ))}
                 </div>
               </section>
@@ -461,12 +389,14 @@ export default function MatchesPage() {
                       className={match.unreadCount > 0 ? 'inbox-row unread' : 'inbox-row'}
                       key={match.id}
                     >
-                      <Link className="inbox-main-link" href={`/messages/${match.id}`}>
-                        <div className="inbox-avatar">
+                      <div className="inbox-main-link">
+                        <Link href={`/messages/${match.id}`} className="inbox-avatar">
                           {match.person.avatar_url && !brokenImages[match.person.id] ? (
                             <img
                               src={match.person.avatar_url}
                               alt={`${match.person.display_name} avatar`}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               onError={() =>
                                 setBrokenImages(current => ({ ...current, [match.person.id]: true }))
@@ -475,22 +405,28 @@ export default function MatchesPage() {
                           ) : (
                             <span>{match.person.display_name.slice(0, 1).toUpperCase()}</span>
                           )}
-                        </div>
+                        </Link>
                         <div className="inbox-copy">
                           <div className="inbox-title-row">
                             <h2 className="tabular-nums">
-                              {match.person.display_name}, {match.person.age}
+                              <button
+                                type="button"
+                                className="name-detail-btn"
+                                onClick={() => setDetailMatch(match)}
+                              >
+                                {match.person.display_name}, {match.person.age}
+                              </button>
                             </h2>
                             <span className="inbox-city">{match.person.city}</span>
                           </div>
-                          <p className="inbox-snippet">
+                          <Link href={`/messages/${match.id}`} className="inbox-snippet" style={{ display: 'block' }}>
                             {match.latestMessage
                               ? (match.latestMessage.sender_id === match.person.id ? '' : 'You: ') +
                                 match.latestMessage.body
                               : 'Say hello'}
-                          </p>
+                          </Link>
                         </div>
-                      </Link>
+                      </div>
 
                       <div className="inbox-right">
                         <div className="inbox-meta">
@@ -529,6 +465,15 @@ export default function MatchesPage() {
                                 type="button"
                                 onClick={() => {
                                   setOpenMenuId(null);
+                                  setDetailMatch(match);
+                                }}
+                              >
+                                View profile
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
                                   setReportingPerson(match.person);
                                 }}
                               >
@@ -562,6 +507,28 @@ export default function MatchesPage() {
               )}
             </section>
           </>
+        )}
+
+        {detailMatch && (
+          <MemberProfileModal
+            member={detailMatch.person}
+            onClose={() => setDetailMatch(null)}
+            onMessage={() => {
+              const id = detailMatch.id;
+              setDetailMatch(null);
+              router.push(`/messages/${id}`);
+            }}
+            onReport={() => {
+              const p = detailMatch.person;
+              setDetailMatch(null);
+              setReportingPerson(p);
+            }}
+            onBlock={() => {
+              const p = detailMatch.person;
+              setDetailMatch(null);
+              setBlockingPerson(p);
+            }}
+          />
         )}
 
         {reportingPerson && (
