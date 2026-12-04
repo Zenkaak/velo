@@ -47,10 +47,8 @@ export default function MatchesPage() {
       setError('');
       try {
         const supabase = createClient();
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
+        const { data: { session }, error: authError } = await supabase.auth.getSession();
+        const user = session?.user;
         if (authError || !user) {
           router.replace('/auth');
           return;
@@ -184,7 +182,8 @@ export default function MatchesPage() {
     const supabase = createClient();
     let channel: ReturnType<typeof supabase.channel> | undefined;
     let cancelled = false;
-    void supabase.auth.getUser().then(({ data: { user } }) => {
+    void supabase.auth.getSession().then(({ data: { session } }) => {
+      const user = session?.user;
       if (!user || cancelled) return;
       channel = supabase
         .channel('matches-inbox-updates')
@@ -204,9 +203,8 @@ export default function MatchesPage() {
     setError('');
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (!user) {
         router.replace('/auth');
         return;
@@ -227,9 +225,8 @@ export default function MatchesPage() {
 
   async function submitReport(reason: string, details: string) {
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { data: { session } } = await supabase.auth.getSession();
+    const user = session?.user;
     if (!user) {
       router.replace('/auth');
       throw new Error('Please sign in again.');
