@@ -29,7 +29,7 @@ export async function loadMemberSettings(client: SupabaseClient, userId: string)
 }
 
 export async function saveMemberSettings(
-  client: any,
+  client: SupabaseClient,
   userId: string,
   patch: Partial<MemberSettingsRecord>
 ) {
