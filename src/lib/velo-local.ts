@@ -78,6 +78,7 @@ export type VeloSettingsState = {
   blockedContacts: string[];
   phoneNumber: string;
   phoneConnected: boolean;
+  boostExpiresAt: string;
 };
 
 export type VeloFriend = {
@@ -165,6 +166,7 @@ export const DEFAULT_SETTINGS: VeloSettingsState = {
   blockedContacts: [],
   phoneNumber: '+254 712 000 184',
   phoneConnected: true,
+  boostExpiresAt: '',
 };
 
 export const PREFS_STORAGE_KEY = 'velo_prefs_state_v1';
