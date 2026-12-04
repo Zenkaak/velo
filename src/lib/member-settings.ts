@@ -1,0 +1,53 @@
+'use client';
+
+import type { VeloPrefsState, VeloProfileExtras, VeloSettingsState, VeloFriend } from '@/lib/velo-local';
+
+export type MemberSettingsRecord = {
+  preferences: Partial<VeloPrefsState>;
+  settings: Partial<VeloSettingsState>;
+  profile_extras: Partial<VeloProfileExtras>;
+  double_date_friends: VeloFriend[];
+};
+
+export function cleanProfileExtras(extras: VeloProfileExtras): VeloProfileExtras {
+  return {
+    ...extras,
+    // Data URLs are device-local photo payloads, not durable profile assets.
+    extraPhotos: extras.extraPhotos.filter(url => /^https?:\/\//i.test(url)),
+  };
+}
+
+export async function loadMemberSettings(client: any, userId: string) {
+  const { data, error } = await client
+    .from('member_settings')
+    .select('preferences, settings, profile_extras, double_date_friends')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data ?? null) as MemberSettingsRecord | null;
+}
+
+export async function saveMemberSettings(
+  client: any,
+  userId: string,
+  patch: Partial<MemberSettingsRecord>
+) {
+  const { data, error } = await client
+    .from('member_settings')
+    .update(patch)
+    .eq('user_id', userId)
+    .select('user_id')
+    .maybeSingle();
+  if (error) throw error;
+  if (data) return;
+
+  const { error: insertError } = await client
+    .from('member_settings')
+    .insert({ user_id: userId, ...patch });
+  if (insertError?.code === '23505') {
+    const retry = await client.from('member_settings').update(patch).eq('user_id', userId);
+    if (retry.error) throw retry.error;
+    return;
+  }
+  if (insertError) throw insertError;
+}
