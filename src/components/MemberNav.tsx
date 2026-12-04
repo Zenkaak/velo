@@ -37,12 +37,18 @@ function TabIcon({
     );
   }
   if (name === 'explore') {
-    return (
+    return filled ? (
+      <svg width={22} height={22} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M12 2.25a9.75 9.75 0 1 0 0 19.5 9.75 9.75 0 0 0 0-19.5Zm3.82 5.93a.75.75 0 0 1 .14.8l-1.95 4.88a.75.75 0 0 1-.42.42l-4.88 1.95a.75.75 0 0 1-.97-.97l1.95-4.88a.75.75 0 0 1 .42-.42l4.88-1.95a.75.75 0 0 1 .83.17ZM10.75 13.25l2.8-1.12-1.12 2.8-1.68-1.68Z"
+        />
+      </svg>
+    ) : (
       <svg {...props}>
-        <rect x="3" y="3" width="7.5" height="7.5" rx="2" />
-        <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" />
-        <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" />
-        <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" />
+        <circle cx="12" cy="12" r="9.25" />
+        <polygon points="15.8 8.2 13.6 13.6 8.2 15.8 10.4 10.4 15.8 8.2" strokeWidth="1.9" />
       </svg>
     );
   }
@@ -56,7 +62,7 @@ function TabIcon({
   if (name === 'chat') {
     return (
       <svg {...props}>
-        <path d="M21 14.5a2.5 2.5 0 0 1-2.5 2.5H8l-5 4V5.5A2.5 2.5 0 0 1 5.5 3h13A2.5 2.5 0 0 1 21 5.5z" />
+        <path d="M12 3.5c-4.97 0-9 3.58-9 8 0 2.13.94 4.06 2.46 5.49L4.2 20.4c-.16.43.26.85.7.68l3.78-1.42c1.04.35 2.16.54 3.32.54 4.97 0 9-3.58 9-8s-4.03-8.7-9-8.7Z" />
       </svg>
     );
   }

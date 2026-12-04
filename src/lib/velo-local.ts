@@ -97,7 +97,7 @@ export const DEFAULT_PREFS: VeloPrefsState = {
   distanceOnlyInRange: true,
   ageMin: 18,
   ageMax: 65,
-  ageOnlyInRange: false,
+  ageOnlyInRange: true,
   minPhotos: 1,
   hasBioOnly: false,
   sortOrder: 'recommended',
@@ -184,6 +184,32 @@ const VALID_VISIBILITY = new Set<VeloSettingsState['visibility']>(['standard', '
 const VALID_APPEARANCE = new Set<VeloSettingsState['appearance']>(['system', 'light', 'dark']);
 const VALID_AUTOPLAY = new Set<VeloSettingsState['autoplayVideos']>(['wifi_mobile', 'wifi', 'never']);
 const VALID_DISTANCE_UNITS = new Set<VeloSettingsState['distanceUnit']>(['km', 'mi']);
+
+export function hasGoldAccess(tier?: VeloSettingsState['membershipTier'] | string | null): boolean {
+  return tier === 'gold' || tier === 'platinum';
+}
+
+export function audienceToInterestedIn(audience?: string | null): string {
+  const lower = (audience ?? '').trim().toLowerCase();
+  if (lower === 'women' || lower === 'men' || lower === 'non-binary' || lower === 'everyone') {
+    return lower;
+  }
+  return 'everyone';
+}
+
+export function interestedInToAudience(interestedIn?: string[] | string | null): string {
+  const raw = Array.isArray(interestedIn) ? interestedIn[0] : interestedIn;
+  const lower = (raw ?? '').trim().toLowerCase();
+  if (lower === 'women') return 'Women';
+  if (lower === 'men') return 'Men';
+  if (lower === 'non-binary') return 'Non-binary';
+  return 'Everyone';
+}
+
+export function maxDistanceToKm(maxDistance: number, unit: 'km' | 'mi'): number {
+  const safe = Number.isFinite(maxDistance) ? Math.max(1, maxDistance) : 50;
+  return unit === 'km' ? safe : safe * 1.60934;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));

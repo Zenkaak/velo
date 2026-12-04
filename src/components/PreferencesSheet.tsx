@@ -6,12 +6,16 @@ import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.j
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
 import { LocationPassportSheet, TierPerksSheet, type VeloTierId } from '@/components/SwipeExtrasModals';
+import { VeloInlineSpinner } from '@/components/VeloLoader';
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, readLocalState, writeLocalState, type VeloPrefsState } from '@/lib/velo-local';
 
 type Props = {
   prefs: VeloPrefsState;
   currentCity?: string;
   distanceUnit?: 'km' | 'mi';
+  saving?: boolean;
+  hasLocation?: boolean;
+  onUpdateLocation?: () => Promise<void> | void;
   onChange: (next: VeloPrefsState) => void;
   onReset: () => void;
   onUpgradeTier?: (tier: VeloTierId) => void;
@@ -76,6 +80,9 @@ export default function PreferencesSheet({
   prefs,
   currentCity = '',
   distanceUnit = 'mi',
+  saving = false,
+  hasLocation = true,
+  onUpdateLocation,
   onChange,
   onReset,
   onUpgradeTier,
@@ -86,6 +93,7 @@ export default function PreferencesSheet({
   const [feedbackDismissed, setFeedbackDismissed] = useState(false);
   const [showTierSheet, setShowTierSheet] = useState(false);
   const [showLocationSheet, setShowLocationSheet] = useState(false);
+  const [locating, setLocating] = useState(false);
 
   const activeBasicsPicker = BASICS_PICKERS.find(item => item.label === activeChip);
   const activeLifestylePicker = LIFESTYLE_PICKERS.find(item => item.label === activeChip);
@@ -106,19 +114,22 @@ export default function PreferencesSheet({
       <div className="prefs-sheet-topbar">
         <button
           type="button"
-          className="btn-text-action"
+          className="prefs-back-btn"
           onClick={onClose}
-          style={{ color: 'var(--ink)', fontWeight: 700, fontSize: 15 }}
+          aria-label="Back"
         >
-          ← My Preferences
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M19 12H5M12 19l-7-7 7-7" />
+          </svg>
+          <span>My Preferences</span>
         </button>
-        <button type="button" className="btn-primary" style={{ minHeight: 38, padding: '8px 18px' }} onClick={onClose}>
-          Done
+        <button type="button" className="btn-text-action" style={{ fontWeight: 700, fontSize: 15, color: 'var(--ink)' }} onClick={onClose}>
+          {saving ? <VeloInlineSpinner size={13} label="Saving…" /> : 'Done'}
         </button>
       </div>
 
       <div className="prefs-sheet-body">
-        {/* Video 1 Sentence Card */}
+        {/* Natural-language inline filter sentence */}
         <div className="prefs-sentence-card">
           Looking for{' '}
           <select
@@ -127,28 +138,29 @@ export default function PreferencesSheet({
             onChange={e => onChange({ ...prefs, lookingForAudience: e.target.value })}
             aria-label="Looking for audience"
           >
-            <option value="Everyone">Everyone</option>
-            <option value="Women">Women</option>
-            <option value="Men">Men</option>
-            <option value="Non-binary">Non-binary</option>
+            <option value="Everyone">Everyone ›</option>
+            <option value="Women">Women ›</option>
+            <option value="Men">Men ›</option>
+            <option value="Non-binary">Non-binary ›</option>
           </select>{' '}
           in{' '}
           <button
             type="button"
             className="prefs-inline-pill"
-            style={{ fontWeight: 700, cursor: 'pointer' }}
             onClick={() => setShowLocationSheet(true)}
           >
-            {prefs.cityFilter || currentCity || 'All Cities'} ▾
+            <span>{prefs.cityFilter || currentCity || 'All Cities'}</span>
+            <span aria-hidden="true">›</span>
           </button>{' '}
           ages{' '}
           <span className="prefs-inline-pill tabular-nums">
-            {prefs.ageMin} - {prefs.ageMax}
+            <span>{prefs.ageMin} - {prefs.ageMax}</span>
+            <span aria-hidden="true">›</span>
           </span>{' '}
           who are within{' '}
           <span className="prefs-inline-pill tabular-nums">
-            {prefs.maxDistance}
-            {distanceUnit}.
+            <span>{prefs.maxDistance}{distanceUnit}.</span>
+            <span aria-hidden="true">›</span>
           </span>
         </div>
 
@@ -164,24 +176,46 @@ export default function PreferencesSheet({
             <input
               type="range"
               min={5}
-              max={150}
-              value={prefs.maxDistance}
+              max={200}
+              value={Math.min(200, Math.max(5, prefs.maxDistance))}
               className="velo-range"
               onChange={e => onChange({ ...prefs, maxDistance: Number(e.target.value) })}
               aria-label="Maximum distance"
             />
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, gap: 10 }}>
               <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                Show people further away if I run out of profiles to see
+                {prefs.distanceOnlyInRange
+                  ? `Only suggest people within ${prefs.maxDistance} ${distanceUnit}`
+                  : `Prioritize within ${prefs.maxDistance} ${distanceUnit}, expand if stack runs out`}
               </span>
               <button
                 type="button"
                 role="switch"
+                aria-label="Show people further away if I run out of profiles"
                 aria-checked={!prefs.distanceOnlyInRange}
                 className={`velo-switch${!prefs.distanceOnlyInRange ? ' on' : ''}`}
                 onClick={() => onChange({ ...prefs, distanceOnlyInRange: !prefs.distanceOnlyInRange })}
               />
             </div>
+            {onUpdateLocation && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, gap: 10 }}>
+                <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                  {hasLocation ? 'GPS distance active on your account' : 'Enable GPS so distance range matches accurately'}
+                </span>
+                <button
+                  type="button"
+                  className="pref-chip"
+                  disabled={locating}
+                  style={{ minHeight: 30, padding: '4px 11px', fontSize: 12 }}
+                  onClick={() => {
+                    setLocating(true);
+                    void Promise.resolve(onUpdateLocation()).finally(() => setLocating(false));
+                  }}
+                >
+                  {locating ? <VeloInlineSpinner size={12} label="Locating…" /> : hasLocation ? 'Refresh GPS' : 'Use GPS'}
+                </button>
+              </div>
+            )}
           </div>
 
           <div>
@@ -244,102 +278,105 @@ export default function PreferencesSheet({
           </div>
         </div>
 
-        {/* VELO Gold Banner */}
-        <div className="pref-plus-banner">
-          <div>
-            <span className="velo-free-banner-tag" style={{ color: '#b45309' }}>
-              VELO GOLD
-            </span>
-            <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--ink-secondary)' }}>
-              Get better matches with premium preferences &amp; Passport Mode.
-            </p>
+        {/* VELO Gold Promo Block */}
+        <div className="pref-gold-promo">
+          <div className="pref-gold-brand-row">
+            <span className="pref-gold-wordmark">VELO</span>
+            <span className="pref-gold-pill">GOLD</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="pref-avatar-stack" aria-hidden="true">
-              <Image src={amaraPortrait} alt="" width={32} height={32} />
-              <Image src={zuriPortrait} alt="" width={32} height={32} />
-              <Image src={ethanPortrait} alt="" width={32} height={32} />
+          <h3 className="pref-gold-heading">Unlock VELO Gold perks</h3>
+          <p className="pref-gold-copy">
+            See Who Likes You, Unlimited Rewinds, and Super Likes included in one package with VELO Gold.
+          </p>
+          <div className="pref-gold-foot">
+            <div className="pref-avatar-stack is-large" aria-hidden="true">
+              <Image src={amaraPortrait} alt="" width={48} height={48} />
+              <Image src={zuriPortrait} alt="" width={48} height={48} />
+              <Image src={ethanPortrait} alt="" width={48} height={48} />
             </div>
             <button
               type="button"
-              className="velo-free-badge"
-              style={{ border: '1px solid #f59e0b', cursor: 'pointer' }}
+              className="btn-dark-pill pref-unlock-btn"
               onClick={() => setShowTierSheet(true)}
             >
-              Upgrade
+              Unlock
             </button>
           </div>
         </div>
 
-        {/* Basics White Card */}
-        <section className="pref-card" aria-label="Basics preferences">
-          <div className="pref-card-head">
-            <span aria-hidden="true">🪪</span>
-            <h3>Basics</h3>
-          </div>
-          <p className="pref-card-sub">Tap any filter to fine-tune who you see in discovery.</p>
+        {/* Basics Section */}
+        <section className="pref-section-clean" aria-label="Basics preferences">
+          <h3 className="pref-section-title">Basics</h3>
           <div className="pref-chips-wrap">
             <button
               type="button"
               className={`pref-chip${prefs.selectedInterests.length > 0 ? ' selected' : ''}`}
               onClick={() => setActiveChip(current => (current === 'Interests' ? null : 'Interests'))}
             >
-              Interests{prefs.selectedInterests.length > 0 ? ` (${prefs.selectedInterests.length})` : ''}
+              <span>Interests{prefs.selectedInterests.length > 0 ? ` (${prefs.selectedInterests.length})` : ''}</span>
+              <span className="pref-chip-plus" aria-hidden="true">{prefs.selectedInterests.length > 0 ? '✓' : '+'}</span>
             </button>
             <button
               type="button"
               className={`pref-chip${prefs.lookingForGoal ? ' selected' : ''}`}
               onClick={() => setActiveChip(current => (current === 'Looking for' ? null : 'Looking for'))}
             >
-              {prefs.lookingForGoal || 'Looking for'}
+              <span>{prefs.lookingForGoal || 'Looking for'}</span>
+              <span className="pref-chip-plus" aria-hidden="true">{prefs.lookingForGoal ? '✓' : '+'}</span>
             </button>
             <button
               type="button"
               className={`pref-chip${prefs.selectedLanguages.length > 0 ? ' selected' : ''}`}
               onClick={() => setActiveChip(current => (current === 'Add languages' ? null : 'Add languages'))}
             >
-              {prefs.selectedLanguages.length > 0 ? prefs.selectedLanguages.join(', ') : 'Add languages'}
+              <span>{prefs.selectedLanguages.length > 0 ? prefs.selectedLanguages.join(', ') : 'Add languages'}</span>
+              <span className="pref-chip-plus" aria-hidden="true">{prefs.selectedLanguages.length > 0 ? '✓' : '+'}</span>
             </button>
             <button
               type="button"
               className={`pref-chip${prefs.zodiac ? ' selected' : ''}`}
               onClick={() => setActiveChip(current => (current === 'Zodiac' ? null : 'Zodiac'))}
             >
-              {prefs.zodiac || 'Zodiac'}
+              <span>{prefs.zodiac || 'Zodiac'}</span>
+              <span className="pref-chip-plus" aria-hidden="true">{prefs.zodiac ? '✓' : '+'}</span>
             </button>
             <button
               type="button"
               className={`pref-chip${prefs.education ? ' selected' : ''}`}
               onClick={() => setActiveChip(current => (current === 'Education' ? null : 'Education'))}
             >
-              {prefs.education || 'Education'}
+              <span>{prefs.education || 'Education'}</span>
+              <span className="pref-chip-plus" aria-hidden="true">{prefs.education ? '✓' : '+'}</span>
             </button>
             <button
               type="button"
               className={`pref-chip${prefs.familyPlans ? ' selected' : ''}`}
               onClick={() => setActiveChip(current => (current === 'Family Plans' ? null : 'Family Plans'))}
             >
-              {prefs.familyPlans || 'Family Plans'}
+              <span>{prefs.familyPlans || 'Family Plans'}</span>
+              <span className="pref-chip-plus" aria-hidden="true">{prefs.familyPlans ? '✓' : '+'}</span>
             </button>
             <button
               type="button"
               className={`pref-chip${prefs.hasBioOnly ? ' selected' : ''}`}
               onClick={() => onChange({ ...prefs, hasBioOnly: !prefs.hasBioOnly })}
             >
-              Bio {prefs.hasBioOnly ? '✓' : ''}
+              <span>Bio</span>
+              <span className="pref-chip-plus" aria-hidden="true">{prefs.hasBioOnly ? '✓' : '+'}</span>
             </button>
             <button
               type="button"
               className={`pref-chip${prefs.minPhotos > 1 ? ' selected' : ''}`}
               onClick={() => onChange({ ...prefs, minPhotos: prefs.minPhotos >= 4 ? 1 : prefs.minPhotos + 1 })}
             >
-              Number of Photos ({prefs.minPhotos}+)
+              <span>Number of Photos{prefs.minPhotos > 1 ? ` (${prefs.minPhotos}+)` : ''}</span>
+              <span className="pref-chip-plus" aria-hidden="true">{prefs.minPhotos > 1 ? '✓' : '+'}</span>
             </button>
           </div>
 
           {activeBasicsPicker && (
-            <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-              <p style={{ margin: '0 0 8px', fontSize: 12, fontWeight: 700, color: 'var(--ink)' }}>
+            <div className="pref-picker-drawer">
+              <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
                 Select {activeBasicsPicker.label}
               </p>
               <div className="pref-chips-wrap">
@@ -369,12 +406,9 @@ export default function PreferencesSheet({
           )}
         </section>
 
-        {/* Lifestyle White Card */}
-        <section className="pref-card" aria-label="Lifestyle preferences">
-          <div className="pref-card-head">
-            <span aria-hidden="true">✨</span>
-            <h3>Lifestyle</h3>
-          </div>
+        {/* Lifestyle Section */}
+        <section className="pref-section-clean" aria-label="Lifestyle preferences">
+          <h3 className="pref-section-title">Lifestyle</h3>
           <div className="pref-chips-wrap">
             {LIFESTYLE_PICKERS.map(item => {
               const chosen = prefs[item.key] as string;
@@ -385,16 +419,17 @@ export default function PreferencesSheet({
                   className={`pref-chip${chosen ? ' selected' : ''}`}
                   onClick={() => setActiveChip(current => (current === item.label ? null : item.label))}
                 >
-                  {chosen || item.label}
+                  <span>{chosen || item.label}</span>
+                  <span className="pref-chip-plus" aria-hidden="true">{chosen ? '✓' : '+'}</span>
                 </button>
               );
             })}
           </div>
 
           {activeLifestylePicker && (
-            <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-              <p style={{ margin: '0 0 8px', fontSize: 12, fontWeight: 700, color: 'var(--ink)' }}>
-                {activeLifestylePicker.label}
+            <div className="pref-picker-drawer">
+              <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
+                Select {activeLifestylePicker.label}
               </p>
               <div className="pref-chips-wrap">
                 {activeLifestylePicker.options.map(option => {
@@ -415,12 +450,9 @@ export default function PreferencesSheet({
           )}
         </section>
 
-        {/* Connect Duolingo & Spotify Cards (Video 1 0:06-0:15) */}
-        <section className="pref-card" aria-label="Connected apps preferences" style={{ display: 'grid', gap: 10 }}>
-          <div className="pref-card-head">
-            <span aria-hidden="true">🔗</span>
-            <h3>Connect Apps</h3>
-          </div>
+        {/* Connect Apps */}
+        <section className="pref-section-clean" aria-label="Connected apps preferences" style={{ display: 'grid', gap: 10 }}>
+          <h3 className="pref-section-title">Connect</h3>
           <button
             type="button"
             className="connect-app-card"

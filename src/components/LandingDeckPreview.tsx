@@ -196,7 +196,7 @@ export default function LandingDeckPreview() {
               onClick={handleRewind}
               disabled={!history.length}
               aria-label="Rewind last pass"
-              title="Free rewind"
+              title="Rewind · VELO Gold"
             >
               ↩
             </button>
@@ -222,7 +222,7 @@ export default function LandingDeckPreview() {
           </Link>
         </div>
       ) : (
-        <p className="deck-caption">Drag card left/right or tap ✕ · ↩ Free Rewind · ♥</p>
+        <p className="deck-caption">Drag card left/right or tap ✕ · ↩ Rewind · ♥</p>
       )}
     </div>
   );

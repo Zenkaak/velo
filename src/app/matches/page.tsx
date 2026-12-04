@@ -186,8 +186,13 @@ export default function MatchesPage() {
     const nextSettings = { ...settings, mutedMatchIds: nextIds };
     setSettings(nextSettings);
     writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+    const prevSettings = settings;
     if (memberIdRef.current) {
-      void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(() => undefined);
+      void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(err => {
+        setSettings(prevSettings);
+        writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
+        setError(err instanceof Error ? err.message : 'Could not update mute setting.');
+      });
     }
     setNotice(
       currentlyMuted
@@ -226,225 +231,109 @@ export default function MatchesPage() {
   const newMatches = filteredMatches.filter(match => !match.latestMessage);
   const conversations = filteredMatches.filter(match => Boolean(match.latestMessage));
 
+  const placeholderSlots = Math.max(0, 3 - newMatches.length);
+
   return (
-    <div className="member-shell">
+    <div className="member-shell chat-screen-shell">
       <MemberNav />
-      <main className="page-main page-main-narrow">
-        <div className="page-header" style={{ borderBottom: 0, paddingBottom: 4, marginBottom: 12 }}>
-          <div>
+      <main className="chat-inbox-page">
+        <div className="chat-inbox-top">
+          <header className="chat-inbox-header">
             <h1>Chat</h1>
-          </div>
-          <div className="matches-header-actions">
-            <button
-              type="button"
-              className="icon-plain-btn"
-              aria-label="Safety Center"
-              onClick={() => setSafetyOpen(true)}
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+            <div className="matches-header-actions">
+              <button
+                type="button"
+                className="icon-plain-btn chat-header-icon"
+                aria-label="Safety Center"
+                onClick={() => setSafetyOpen(true)}
               >
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              className="icon-plain-btn"
-              aria-label="Double Date Friends"
-              onClick={() => setFriendsOpen(true)}
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 21.5s7.5-3.6 7.5-9.5V5.2L12 2.5 4.5 5.2V12c0 5.9 7.5 9.5 7.5 9.5Z" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="icon-plain-btn chat-header-icon"
+                aria-label="Double Date Friends"
+                onClick={() => setFriendsOpen(true)}
               >
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                <svg
+                  width="23"
+                  height="23"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.85"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="9.5" cy="14" r="5.5" />
+                  <path d="M7.5 14.8c.5.9 1.2 1.3 2 1.3s1.5-.4 2-1.3" />
+                  <circle cx="8" cy="12.7" r="0.55" fill="currentColor" stroke="none" />
+                  <circle cx="11" cy="12.7" r="0.55" fill="currentColor" stroke="none" />
+                  <path d="M12.2 8.9a5 5 0 1 1 2.7 6.8" />
+                  <circle cx="15.3" cy="9.2" r="0.5" fill="currentColor" stroke="none" />
+                  <circle cx="17.7" cy="9.7" r="0.5" fill="currentColor" stroke="none" />
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          {error && (
+            <p className="banner-error" role="alert" style={{ marginBottom: 12 }}>
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p className="banner-notice" role="status" style={{ marginBottom: 12 }}>
+              {notice}
+            </p>
+          )}
+
+          <div className="chat-search-pill">
+            <span className="chat-search-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.8-3.8" />
               </svg>
-            </button>
+            </span>
+            <input
+              type="search"
+              aria-label="Search matches"
+              value={searchQuery}
+              onChange={event => setSearchQuery(event.target.value)}
+              placeholder={`Search ${matches.length} ${matches.length === 1 ? 'Match' : 'Matches'}`}
+            />
           </div>
-        </div>
 
-        {error && (
-          <p className="banner-error" role="alert">
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p className="banner-notice" role="status">
-            {notice}
-          </p>
-        )}
-
-        {loading ? (
-          <p className="status-text">Loading matches…</p>
-        ) : matches.length === 0 ? (
-          <>
-            <div className="matches-search-wrap">
-              <span className="matches-search-icon" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m21 21-4.3-4.3" />
-                </svg>
-              </span>
-              <input
-                type="search"
-                aria-label="Search matches"
-                className="matches-search-input"
-                value={searchQuery}
-                onChange={event => setSearchQuery(event.target.value)}
-                placeholder="Search 0 Matches"
-              />
-            </div>
-
-            {pendingLikesCount > 0 && (
-              <section aria-label="New matches">
-                <p className="matches-section-label">New Matches</p>
-                <div className="new-matches-strip">
-                  {likesUnlocked ? (
-                    <Link href="/notifications" className="new-match-tile">
-                      <div
-                        className="new-match-avatar"
-                        style={{
-                          background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
-                          color: '#7c2d12',
-                        }}
-                      >
-                        <svg width="28" height="28" viewBox="0 0 24 24" fill="#d97706" aria-hidden="true">
-                          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                        </svg>
-                      </div>
-                      <strong className="tabular-nums">
-                        {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
-                      </strong>
-                    </Link>
-                  ) : (
-                    <button
-                      type="button"
-                      className="new-match-tile"
-                      style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
-                      onClick={() => setUpgradeTierOpen(true)}
-                    >
-                      <div
-                        className="new-match-avatar is-blurred"
-                        style={{
-                          position: 'relative',
-                          background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
-                          color: '#7c2d12',
-                        }}
-                      >
-                        <img src="/portraits/lady-1.jpg" alt="" />
-                        <span
-                          style={{
-                            position: 'absolute',
-                            inset: 0,
-                            display: 'grid',
-                            placeItems: 'center',
-                            background: 'rgba(245, 158, 11, 0.25)',
-                          }}
-                        >
-                          <svg width="28" height="28" viewBox="0 0 24 24" fill="#f59e0b" aria-hidden="true">
-                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                          </svg>
-                        </span>
-                      </div>
-                      <strong className="tabular-nums">
-                        {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
-                      </strong>
-                    </button>
-                  )}
-                </div>
-              </section>
-            )}
-
-            <div className="empty-state" style={{ border: 0, background: 'transparent', paddingBlock: 28 }}>
-              <div style={{ margin: '0 auto 14px', width: 112, height: 112, display: 'grid', placeItems: 'center' }} aria-hidden="true">
-                <svg width="108" height="108" viewBox="0 0 120 120" fill="none">
-                  <defs>
-                    <linearGradient id="dice-top" x1="28" y1="18" x2="92" y2="54" gradientUnits="userSpaceOnUse">
-                      <stop offset="0%" stopColor="#60a5fa" />
-                      <stop offset="100%" stopColor="#2563eb" />
-                    </linearGradient>
-                    <linearGradient id="dice-left" x1="22" y1="42" x2="60" y2="104" gradientUnits="userSpaceOnUse">
-                      <stop offset="0%" stopColor="#3b82f6" />
-                      <stop offset="100%" stopColor="#1d4ed8" />
-                    </linearGradient>
-                    <linearGradient id="dice-right" x1="60" y1="42" x2="98" y2="102" gradientUnits="userSpaceOnUse">
-                      <stop offset="0%" stopColor="#1d4ed8" />
-                      <stop offset="100%" stopColor="#1e3a8a" />
-                    </linearGradient>
-                  </defs>
-                  <path d="M60 16 96 36 60 56 24 36 60 16Z" fill="url(#dice-top)" />
-                  <path d="M24 36 60 56v46L24 82V36Z" fill="url(#dice-left)" />
-                  <path d="M96 36 60 56v46l36-20V36Z" fill="url(#dice-right)" />
-                  <path d="M60 32c1.2-1.4 3.4-1.2 4.3.3.8 1.4.2 3.2-1 4.4L60 39.5l-3.3-2.8c-1.2-1.2-1.8-3-1-4.4.9-1.5 3.1-1.7 4.3-.3Z" fill="#ffffff" />
-                  <path d="M36 52c.9-1 2.5-.9 3.1.2.6 1 .1 2.3-.7 3.2L36 57.4l-2.4-2c-.8-.9-1.3-2.2-.7-3.2.6-1.1 2.2-1.2 3.1-.2Z" fill="#ffffff" />
-                  <path d="M48 72c.9-1 2.5-.9 3.1.2.6 1 .1 2.3-.7 3.2L48 77.4l-2.4-2c-.8-.9-1.3-2.2-.7-3.2.6-1.1 2.2-1.2 3.1-.2Z" fill="#ffffff" />
-                  <path d="M78 58c.9-1 2.5-.9 3.1.2.6 1 .1 2.3-.7 3.2L78 63.4l-2.4-2c-.8-.9-1.3-2.2-.7-3.2.6-1.1 2.2-1.2 3.1-.2Z" fill="#ffffff" />
-                  <path d="M78 78c.9-1 2.5-.9 3.1.2.6 1 .1 2.3-.7 3.2L78 83.4l-2.4-2c-.8-.9-1.3-2.2-.7-3.2.6-1.1 2.2-1.2 3.1-.2Z" fill="#ffffff" />
-                </svg>
-              </div>
-              <h2 style={{ fontSize: 24 }}>Get Swiping</h2>
-              <p>
-                When you match with other users they’ll appear here where you can send them a message.
-              </p>
-              <Link className="btn-dark-pill" href="/discover" style={{ maxWidth: 240, marginInline: 'auto' }}>
-                Start Swiping
-              </Link>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="matches-search-wrap">
-              <span className="matches-search-icon" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m21 21-4.3-4.3" />
-                </svg>
-              </span>
-              <input
-                type="search"
-                aria-label="Search matches"
-                className="matches-search-input"
-                value={searchQuery}
-                onChange={event => setSearchQuery(event.target.value)}
-                placeholder={`Search ${matches.length} ${matches.length === 1 ? 'match' : 'matches'}…`}
-              />
-            </div>
-
-            {(newMatches.length > 0 || pendingLikesCount > 0) && (
-              <section aria-label="New matches">
-                <p className="matches-section-label tabular-nums">
-                  New Matches{newMatches.length > 0 ? ` · ${newMatches.length}` : ''}
-                </p>
-                <div className="new-matches-strip">
+          <section aria-label="New matches" className="chat-new-matches-section">
+            <h2 className="chat-section-heading">New Matches</h2>
+            <div className="chat-matches-rail">
+              {loading ? (
+                [0, 1, 2, 3].map(idx => (
+                  <div key={`rail-skel-${idx}`} className="chat-match-card" aria-hidden="true">
+                    <div className="chat-match-frame is-skeleton" />
+                    <span className="chat-match-skeleton-label" />
+                  </div>
+                ))
+              ) : (
+                <>
                   {pendingLikesCount > 0 &&
                     (likesUnlocked ? (
-                      <Link href="/notifications" className="new-match-tile">
-                        <div
-                          className="new-match-avatar"
-                          style={{
-                            background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
-                            color: '#7c2d12',
-                          }}
-                        >
-                          <svg width="28" height="28" viewBox="0 0 24 24" fill="#d97706" aria-hidden="true">
-                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                          </svg>
+                      <Link href="/notifications" className="chat-match-card">
+                        <div className="chat-match-frame is-gold">
+                          <img src="/portraits/lady-1.jpg" alt="" />
                         </div>
                         <strong className="tabular-nums">
                           {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
@@ -453,43 +342,26 @@ export default function MatchesPage() {
                     ) : (
                       <button
                         type="button"
-                        className="new-match-tile"
-                        style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
+                        className="chat-match-card"
                         onClick={() => setUpgradeTierOpen(true)}
                       >
-                        <div
-                          className="new-match-avatar is-blurred"
-                          style={{
-                            position: 'relative',
-                            background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
-                            color: '#7c2d12',
-                          }}
-                        >
+                        <div className="chat-match-frame is-gold is-blurred">
                           <img src="/portraits/lady-1.jpg" alt="" />
-                          <span
-                            style={{
-                              position: 'absolute',
-                              inset: 0,
-                              display: 'grid',
-                              placeItems: 'center',
-                              background: 'rgba(245, 158, 11, 0.25)',
-                            }}
-                          >
-                            <svg width="28" height="28" viewBox="0 0 24 24" fill="#f59e0b" aria-hidden="true">
-                              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                            </svg>
-                          </span>
                         </div>
                         <strong className="tabular-nums">
                           {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
                         </strong>
                       </button>
                     ))}
+
                   {newMatches.map(match => (
-                    <div key={match.id} className="new-match-tile">
-                      <Link href={`/messages/${match.id}`} className="new-match-avatar">
+                    <div key={match.id} className="chat-match-card">
+                      <Link href={`/messages/${match.id}`} className="chat-match-frame">
                         {match.person.avatar_url && !brokenImages[match.person.id] ? (
-                          <Image unoptimized width={1200} height={1200}
+                          <Image
+                            unoptimized
+                            width={360}
+                            height={480}
                             src={match.person.avatar_url}
                             alt={`${match.person.display_name} portrait`}
                             loading="lazy"
@@ -500,7 +372,9 @@ export default function MatchesPage() {
                             }
                           />
                         ) : (
-                          <span>{match.person.display_name.slice(0, 1).toUpperCase()}</span>
+                          <span className="chat-match-initial">
+                            {match.person.display_name.slice(0, 1).toUpperCase()}
+                          </span>
                         )}
                       </Link>
                       <button
@@ -513,236 +387,246 @@ export default function MatchesPage() {
                       </button>
                     </div>
                   ))}
-                </div>
-              </section>
-            )}
 
-            <section aria-label="Messages">
-              <p className="matches-section-label tabular-nums">
-                Messages · {conversations.length}
-              </p>
+                  {Array.from({ length: placeholderSlots }).map((_, idx) => (
+                    <Link
+                      key={`slot-${idx}`}
+                      href="/discover"
+                      className="chat-match-card is-placeholder"
+                      aria-label="Swipe to discover new matches"
+                    >
+                      <div className="chat-match-frame is-empty" />
+                    </Link>
+                  ))}
+                </>
+              )}
+            </div>
+          </section>
+        </div>
+
+        <section className="chat-messages-sheet" aria-label="Messages">
+          <h2 className="chat-section-heading chat-sheet-heading">Messages</h2>
+
+          {loading ? (
+            <div className="chat-skeleton-list" aria-busy="true">
+              {[0, 1, 2, 3].map(idx => (
+                <div key={idx} className="chat-skeleton-row">
+                  <span className="chat-skeleton-circle" />
+                  <div className="chat-skeleton-lines">
+                    <span style={{ width: '38%' }} />
+                    <span style={{ width: '64%' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="chat-thread-list">
               {!likesUnlocked && pendingLikesCount > 0 && !normalizedQuery && (
                 <button
                   type="button"
-                  className="team-velo-row"
-                  style={{ width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', textAlign: 'left', cursor: 'pointer', borderColor: '#fde68a' }}
+                  className="chat-thread-row is-button"
                   onClick={() => setUpgradeTierOpen(true)}
                 >
-                  <span className="inbox-avatar" style={{ border: '2px solid #f59e0b', padding: 2, background: '#fef3c7' }}>
-                    <span
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        borderRadius: '50%',
-                        background: 'linear-gradient(145deg, #fde68a, #f59e0b)',
-                        filter: 'blur(3px)',
-                        display: 'block',
-                      }}
-                    />
-                  </span>
-                  <div className="inbox-copy">
-                    <div className="inbox-title-row">
-                      <span
-                        style={{ width: 92, height: 14, borderRadius: 999, background: '#e5e7eb', display: 'inline-block' }}
-                        aria-hidden="true"
-                      />
-                      <span className="likes-you-badge">Likes you</span>
-                    </div>
-                    <span className="inbox-snippet" style={{ display: 'block' }}>
-                      {pendingLikesCount} {pendingLikesCount === 1 ? 'person' : 'people'} recently active, match now!
+                  <span className="chat-thread-avatar-wrap">
+                    <span className="chat-thread-avatar is-blurred">
+                      <img src="/portraits/lady-2.jpg" alt="" />
                     </span>
+                    <span className="chat-online-dot" aria-hidden="true" />
+                  </span>
+                  <div className="chat-thread-body">
+                    <div className="chat-thread-title-line">
+                      <strong className="chat-thread-name">Someone new</strong>
+                      <span className="chat-likes-you-pill">Likes you</span>
+                    </div>
+                    <p className="chat-thread-preview">
+                      Recently active, match now!
+                    </p>
                   </div>
                 </button>
               )}
+
+              {conversations.map(match => {
+                const sentByMe = Boolean(
+                  match.latestMessage && match.latestMessage.sender_id !== match.person.id
+                );
+                const firstName = match.person.display_name.split(' ')[0] || match.person.display_name;
+                return (
+                  <article
+                    className={`chat-thread-row${match.unreadCount > 0 ? ' is-unread' : ''}`}
+                    key={match.id}
+                  >
+                    <Link href={`/messages/${match.id}`} className="chat-thread-avatar-wrap">
+                      <span className="chat-thread-avatar">
+                        {match.person.avatar_url && !brokenImages[match.person.id] ? (
+                          <Image
+                            unoptimized
+                            width={240}
+                            height={240}
+                            src={match.person.avatar_url}
+                            alt={`${match.person.display_name} avatar`}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenImages(current => ({ ...current, [match.person.id]: true }))
+                            }
+                          />
+                        ) : (
+                          <span>{firstName.slice(0, 1).toUpperCase()}</span>
+                        )}
+                      </span>
+                    </Link>
+
+                    <div className="chat-thread-body">
+                      <div className="chat-thread-title-line">
+                        <button
+                          type="button"
+                          className="chat-thread-name-btn"
+                          onClick={() => setDetailMatch(match)}
+                        >
+                          {firstName}
+                        </button>
+                        {match.unreadCount > 0 && (
+                          <span className="chat-unread-dot" aria-label={`${match.unreadCount} unread`} />
+                        )}
+                      </div>
+                      <Link href={`/messages/${match.id}`} className="chat-thread-preview">
+                        {sentByMe && (
+                          <svg
+                            className="chat-reply-arrow"
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.1"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-label="You replied"
+                          >
+                            <polyline points="9 14 4 9 9 4" />
+                            <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+                          </svg>
+                        )}
+                        <span>{match.latestMessage?.body || 'Say hello'}</span>
+                      </Link>
+                    </div>
+
+                    <div className="chat-thread-end">
+                      <div className="inbox-menu-wrap">
+                        <button
+                          type="button"
+                          className="inbox-menu-btn chat-row-menu-btn"
+                          aria-label={`Safety options for ${match.person.display_name}`}
+                          aria-expanded={openMenuId === match.id}
+                          onClick={() =>
+                            setOpenMenuId(current => (current === match.id ? null : match.id))
+                          }
+                        >
+                          ⋯
+                        </button>
+                        {openMenuId === match.id && (
+                          <div className="inbox-popover">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                toggleMuteMatch(match);
+                              }}
+                            >
+                              {settings.mutedMatchIds.includes(match.id) ||
+                              settings.mutedMatchIds.includes(match.person.id)
+                                ? 'Unmute'
+                                : 'Mute'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setDetailMatch(match);
+                              }}
+                            >
+                              View profile
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setReportingPerson(match.person);
+                              }}
+                            >
+                              Report
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setBlockingPerson(match.person);
+                              }}
+                            >
+                              Block
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+
               {!teamVeloDismissed && !normalizedQuery && (
-                <div className="team-velo-row">
+                <div className="chat-thread-row">
                   <button
                     type="button"
+                    className="chat-thread-main-btn"
                     onClick={() => setTeamVeloOpen(true)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 12,
-                      flex: 1,
-                      minWidth: 0,
-                      border: 0,
-                      background: 'transparent',
-                      padding: 0,
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                    }}
                   >
-                    <span
-                      className="inbox-avatar"
-                      style={{
-                        background: 'linear-gradient(135deg, #ff4458 0%, #d61f5a 100%)',
-                        color: '#ffffff',
-                        fontWeight: 800,
-                        fontSize: 18,
-                      }}
-                    >
-                      V
-                    </span>
-                    <div className="inbox-copy">
-                      <div className="inbox-title-row">
-                        <h2 style={{ fontSize: 15, margin: 0 }}>Team VELO</h2>
-                        <span className="velo-free-badge" style={{ fontSize: 10, padding: '2px 7px' }}>
-                          Tips
-                        </span>
-                      </div>
-                      <span className="inbox-snippet" style={{ display: 'block' }}>
-                        Welcome to VELO! Tap for 3 ways to turn matches into dates.
+                    <span className="chat-thread-avatar-wrap">
+                      <span className="chat-thread-avatar is-brand">
+                        <svg width="30" height="30" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
+                          <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
+                        </svg>
                       </span>
+                    </span>
+                    <div className="chat-thread-body">
+                      <div className="chat-thread-title-line">
+                        <strong className="chat-thread-name">Team VELO</strong>
+                      </div>
+                      <p className="chat-thread-preview">
+                        Welcome to VELO! Come back here for tips to make your matches count.
+                      </p>
                     </div>
                   </button>
                   <button
                     type="button"
-                    className="btn-text-action"
-                    style={{ fontSize: 12, color: 'var(--ink-muted)' }}
+                    className="inbox-menu-btn chat-row-menu-btn"
                     onClick={() => setTeamVeloDismissed(true)}
-                    aria-label="Dismiss Team VELO card"
+                    aria-label="Hide Team VELO message"
+                    title="Hide"
                   >
-                    Hide
+                    ×
                   </button>
                 </div>
               )}
-              {conversations.length > 0 ? (
-                <div className="inbox-list">
-                  {conversations.map(match => (
-                    <article
-                      className={match.unreadCount > 0 ? 'inbox-row unread' : 'inbox-row'}
-                      key={match.id}
-                    >
-                      <div className="inbox-main-link">
-                        <Link href={`/messages/${match.id}`} className="inbox-avatar">
-                          {match.person.avatar_url && !brokenImages[match.person.id] ? (
-                            <Image unoptimized width={1200} height={1200}
-                              src={match.person.avatar_url}
-                              alt={`${match.person.display_name} avatar`}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              onError={() =>
-                                setBrokenImages(current => ({ ...current, [match.person.id]: true }))
-                              }
-                            />
-                          ) : (
-                            <span>{match.person.display_name.slice(0, 1).toUpperCase()}</span>
-                          )}
-                        </Link>
-                        <div className="inbox-copy">
-                          <div className="inbox-title-row">
-                            <h2 className="tabular-nums">
-                              <button
-                                type="button"
-                                className="name-detail-btn"
-                                onClick={() => setDetailMatch(match)}
-                              >
-                                {match.person.display_name}, {match.person.age}
-                              </button>
-                            </h2>
-                            <span className="inbox-city">{match.person.city}</span>
-                          </div>
-                          <Link href={`/messages/${match.id}`} className="inbox-snippet" style={{ display: 'block' }}>
-                            {match.latestMessage
-                              ? (match.latestMessage.sender_id === match.person.id ? '' : 'You: ') +
-                                match.latestMessage.body
-                              : 'Say hello'}
-                          </Link>
-                        </div>
-                      </div>
 
-                      <div className="inbox-right">
-                        <div className="inbox-meta">
-                          {match.latestMessage && (
-                            <time className="tabular-nums">
-                              {new Date(match.latestMessage.created_at).toLocaleDateString(
-                                undefined,
-                                {
-                                  month: 'short',
-                                  day: 'numeric',
-                                }
-                              )}
-                            </time>
-                          )}
-                          {match.unreadCount > 0 && (
-                            <span className="inbox-unread-count tabular-nums">
-                              {match.unreadCount > 99 ? '99+' : match.unreadCount} new
-                            </span>
-                          )}
-                        </div>
-                        <div className="inbox-menu-wrap">
-                          <button
-                            type="button"
-                            className="inbox-menu-btn"
-                            aria-label={`Safety options for ${match.person.display_name}`}
-                            aria-expanded={openMenuId === match.id}
-                            onClick={() =>
-                              setOpenMenuId(current => (current === match.id ? null : match.id))
-                            }
-                          >
-                            ⋯
-                          </button>
-                          {openMenuId === match.id && (
-                            <div className="inbox-popover">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  toggleMuteMatch(match);
-                                }}
-                              >
-                                {settings.mutedMatchIds.includes(match.id) || settings.mutedMatchIds.includes(match.person.id)
-                                  ? 'Unmute'
-                                  : 'Mute'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setDetailMatch(match);
-                                }}
-                              >
-                                View profile
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setReportingPerson(match.person);
-                                }}
-                              >
-                                Report
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setBlockingPerson(match.person);
-                                }}
-                              >
-                                Block
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              ) : (
-                <div className="surface-card">
-                  <h2>{normalizedQuery ? 'No matching chats.' : 'Start a conversation.'}</h2>
+              {conversations.length === 0 && (
+                <div className="chat-empty-inline">
+                  <h3>{normalizedQuery ? 'No matching chats' : 'Get Swiping'}</h3>
                   <p>
                     {normalizedQuery
                       ? 'Try searching another name, city, or keyword.'
-                      : 'Tap any new match above to send your first message.'}
+                      : 'When you match with other members, they will appear here ready to message.'}
                   </p>
+                  {!normalizedQuery && (
+                    <Link className="btn-dark-pill" href="/discover" style={{ maxWidth: 210, marginInline: 'auto' }}>
+                      Start Swiping
+                    </Link>
+                  )}
                 </div>
               )}
-            </section>
-          </>
-        )}
+            </div>
+          )}
+        </section>
 
         {detailMatch && (
           <MemberProfileModal
@@ -949,13 +833,21 @@ export default function MatchesPage() {
           <TierPerksSheet
             initialTier="gold"
             onConfirm={tier => {
+              const prevSettings = settings;
               const nextSettings = { ...settings, membershipTier: tier };
               setSettings(nextSettings);
               writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
               if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(() => undefined);
+                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings })
+                  .then(() => {
+                    setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked! See Who Likes You, Rewind, and Super Likes are active.`);
+                  })
+                  .catch(err => {
+                    setSettings(prevSettings);
+                    writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
+                    setError(err instanceof Error ? err.message : 'Could not save your membership tier.');
+                  });
               }
-              setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked! Your Likes are now visible.`);
             }}
             onClose={() => setUpgradeTierOpen(false)}
           />

@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { ExploreCategorySvg, type ExploreArtId } from '@/components/ExploreArtwork';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ExploreArtId } from '@/components/ExploreArtwork';
 import { isSafeImageUrl } from '@/lib/velo-local';
 
 export type ExplorePersonCardItem = {
@@ -23,122 +23,171 @@ export type ExplorePersonCardItem = {
 
 type QuickFilter = 'all' | 'active' | 'nearby' | 'photos';
 
+export function ExploreRadarLoader({
+  avatarUrl,
+  label = 'Finding people near you...',
+}: {
+  avatarUrl?: string | null;
+  label?: string;
+}) {
+  const safeAvatar = isSafeImageUrl(avatarUrl) ? avatarUrl : null;
+  return (
+    <div className="exp-radar-wrap" role="status" aria-live="polite">
+      <div className="exp-radar-rings">
+        <span className="exp-radar-ring r1" aria-hidden="true" />
+        <span className="exp-radar-ring r2" aria-hidden="true" />
+        <div className="exp-radar-avatar">
+          {safeAvatar ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={safeAvatar} alt="" referrerPolicy="no-referrer" />
+          ) : (
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
+            </svg>
+          )}
+        </div>
+      </div>
+      <p className="exp-radar-text">{label}</p>
+    </div>
+  );
+}
+
 export function ExploreCategoryHeader({
   title,
-  art,
-  totalCount,
-  activeNowCount,
   viewMode,
   onBack,
   onToggleView,
   onOpenBoost,
   onOpenPrefs,
   hasFilters = false,
+  canRewind = false,
+  onRewind,
 }: {
   title: string;
   art?: ExploreArtId;
-  totalCount: number;
-  activeNowCount: number;
+  totalCount?: number;
+  activeNowCount?: number;
   viewMode: 'grid' | 'stack';
   onBack: () => void;
   onToggleView: (mode: 'grid' | 'stack') => void;
   onOpenBoost: () => void;
   onOpenPrefs: () => void;
   hasFilters?: boolean;
+  canRewind?: boolean;
+  onRewind?: () => void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onDown(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMenuOpen(false);
+    }
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+
   return (
-    <header className="exp-hero-bar">
-      <div className="exp-hero-left">
+    <header className="exp-sheet-topbar">
+      <button
+        type="button"
+        className="exp-sheet-close"
+        aria-label="Close category and return to Explore"
+        onClick={onBack}
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+
+      <h1 className="exp-sheet-title">{title}</h1>
+
+      <div className="exp-sheet-actions">
         <button
           type="button"
-          className="exp-back-btn"
-          aria-label="Back to Explore categories"
-          onClick={onBack}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-        </button>
-        {art && (
-          <div className="exp-hero-art" aria-hidden="true">
-            <ExploreCategorySvg art={art} />
-          </div>
-        )}
-        <div className="exp-hero-copy">
-          <h1>{title}</h1>
-          <p className="exp-hero-meta tabular-nums">
-            <span>{totalCount} {totalCount === 1 ? 'person' : 'people'}</span>
-            {activeNowCount > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{activeNowCount} active now</span>
-              </>
-            )}
-          </p>
-        </div>
-      </div>
-
-      <div className="exp-hero-controls">
-        <div className="exp-view-switch" role="tablist" aria-label="View mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'grid'}
-            className={viewMode === 'grid' ? 'active' : ''}
-            onClick={() => onToggleView('grid')}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-              <rect x="3" y="3" width="7" height="7" rx="1.5" />
-              <rect x="14" y="3" width="7" height="7" rx="1.5" />
-              <rect x="3" y="14" width="7" height="7" rx="1.5" />
-              <rect x="14" y="14" width="7" height="7" rx="1.5" />
-            </svg>
-            <span>Grid</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'stack'}
-            className={viewMode === 'stack' ? 'active' : ''}
-            onClick={() => onToggleView('stack')}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-              <rect x="5" y="4" width="14" height="16" rx="2.5" />
-              <path d="M9 2h6" />
-            </svg>
-            <span>Stack</span>
-          </button>
-        </div>
-
-        <button
-          type="button"
-          className="exp-icon-btn exp-boost-btn"
+          className="exp-sheet-icon exp-sheet-boost"
           aria-label="Boost profile spotlight"
           title="Boost"
           onClick={onOpenBoost}
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
           </svg>
         </button>
 
-        <button
-          type="button"
-          className="exp-icon-btn"
-          aria-label="Open My Preferences"
-          title="Preferences"
-          onClick={onOpenPrefs}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <line x1="4" y1="6" x2="20" y2="6" />
-            <circle cx="9" cy="6" r="2" fill="currentColor" />
-            <line x1="4" y1="12" x2="20" y2="12" />
-            <circle cx="15" cy="12" r="2" fill="currentColor" />
-            <line x1="4" y1="18" x2="20" y2="18" />
-            <circle cx="10" cy="18" r="2" fill="currentColor" />
-          </svg>
-          {hasFilters && <span className="swipe-filter-dot" aria-hidden="true" />}
-        </button>
+        <div className="exp-sheet-menu-wrap" ref={menuRef}>
+          <button
+            type="button"
+            className="exp-sheet-icon"
+            aria-label="Category options and preferences"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(open => !open)}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="19" cy="12" r="2" />
+            </svg>
+            {hasFilters && <span className="swipe-filter-dot" aria-hidden="true" />}
+          </button>
+
+          {menuOpen && (
+            <div className="exp-sheet-popover" role="menu" aria-label="Category options">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenPrefs();
+                }}
+              >
+                My Preferences{hasFilters ? ' · Active' : ''}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onToggleView(viewMode === 'stack' ? 'grid' : 'stack');
+                }}
+              >
+                {viewMode === 'stack' ? 'Browse as Grid' : 'Swipe Card Stack'}
+              </button>
+              {canRewind && onRewind && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onRewind();
+                  }}
+                >
+                  Rewind last pass
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onBack();
+                }}
+              >
+                Back to Explore
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );
@@ -383,8 +432,8 @@ export default function ExplorePeopleGrid({
                           type="button"
                           className="exp-act-btn exp-act-star"
                           disabled={busyId === person.id}
-                          aria-label={`Priority like ${person.name}`}
-                          title="Priority like"
+                          aria-label={`Super Like ${person.name}`}
+                          title="Super Like · VELO Gold"
                           onClick={() => onPriorityLike(person.id)}
                         >
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

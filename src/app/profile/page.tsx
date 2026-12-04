@@ -8,7 +8,13 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
-import { cleanProfileExtras, loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import {
+  cleanProfileExtras,
+  loadMemberSettings,
+  saveMemberSettings,
+  syncAudienceToProfile,
+} from '@/lib/member-settings';
+import { ProfilePageSkeleton, SettingsSkeleton } from '@/components/VeloLoader';
 import type { HighlightPickerKey, InterestTabKey } from '@/components/InterestTabsSheet';
 import {
   DEFAULT_PREFS,
@@ -18,7 +24,9 @@ import {
   PROFILE_CACHE_KEY,
   PROFILE_EXTRAS_KEY,
   SETTINGS_STORAGE_KEY,
+  audienceToInterestedIn,
   clearVeloLocalCaches,
+  interestedInToAudience,
   isSafeImageUrl,
   normalizePrefs,
   normalizeProfileExtras,
@@ -33,7 +41,7 @@ import {
 
 const SettingsView = dynamic(() => import('@/components/SettingsView'), {
   ssr: false,
-  loading: () => <p className="status-text">Loading settings…</p>,
+  loading: () => <SettingsSkeleton />,
 });
 const PushNotificationToggle = dynamic(() => import('@/components/PushNotificationToggle'), { ssr: false });
 const BoostSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.BoostSheet), { ssr: false });
@@ -456,6 +464,16 @@ export default function ProfilePage() {
         updated_at: new Date().toISOString(),
       });
       if (error) throw error;
+      const syncedAudience = interestedInToAudience(interestedIn);
+      const syncedPrefs =
+        prefs.lookingForAudience !== syncedAudience
+          ? { ...prefs, lookingForAudience: syncedAudience }
+          : prefs;
+      if (syncedPrefs !== prefs) {
+        setPrefs(syncedPrefs);
+        writeLocalState(PREFS_STORAGE_KEY, syncedPrefs);
+        await saveMemberSettings(supabase, profile.id, { preferences: syncedPrefs });
+      }
       const updatedProfile: Profile = {
         ...profile,
         display_name: name.trim(),
@@ -472,7 +490,7 @@ export default function ProfilePage() {
         window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
           id: profile.id,
           profile: updatedProfile,
-          preferences: prefs,
+          preferences: syncedPrefs,
           settings,
           extras,
         }));
@@ -553,7 +571,7 @@ export default function ProfilePage() {
       <MemberNav isAdmin={isAdmin} />
       <main className="page-main page-main-narrow">
         {loading ? (
-          <p className="status-text">Loading profile…</p>
+          <ProfilePageSkeleton />
         ) : !profile ? (
           <p className="banner-error" role="alert">
             {message || 'Could not load your profile.'}
@@ -571,16 +589,31 @@ export default function ProfilePage() {
             onEditProfile={() => setView('edit')}
             onOpenMode={() => router.push('/discover')}
             onPrefsChange={next => {
+              const prevPrefs = prefs;
               setPrefs(next);
               if (!profile?.id) {
                 setMessage('Sign in again before changing preferences.');
                 return;
               }
-              void saveMemberSettings(createClient(), profile.id, { preferences: next })
+              const client = createClient();
+              const audienceChanged = next.lookingForAudience !== prevPrefs.lookingForAudience;
+              if (audienceChanged) {
+                setInterestedIn(audienceToInterestedIn(next.lookingForAudience));
+              }
+              void Promise.all([
+                saveMemberSettings(client, profile.id, { preferences: next }),
+                audienceChanged
+                  ? syncAudienceToProfile(client, profile.id, next.lookingForAudience)
+                  : Promise.resolve(),
+              ])
                 .then(() => writeLocalState(PREFS_STORAGE_KEY, next))
-                .catch(error => setMessage(error instanceof Error ? error.message : 'Could not save preferences. Please retry.'));
+                .catch(error => {
+                  setPrefs(prevPrefs);
+                  setMessage(error instanceof Error ? error.message : 'Could not save preferences. Please retry.');
+                });
             }}
             onSettingsChange={next => {
+              const prevSettings = settings;
               setSettings(next);
               if (!profile?.id) {
                 setMessage('Sign in again before changing settings.');
@@ -588,19 +621,24 @@ export default function ProfilePage() {
               }
               void saveMemberSettings(createClient(), profile.id, { settings: next })
                 .then(() => writeLocalState(SETTINGS_STORAGE_KEY, next))
-                .catch(error => setMessage(error instanceof Error ? error.message : 'Could not save settings. Please retry.'));
+                .catch(error => {
+                  setSettings(prevSettings);
+                  setMessage(error instanceof Error ? error.message : 'Could not save settings. Please retry.');
+                });
             }}
             onShowMeChange={audience => {
-              const normalized = audience.toLowerCase();
+              const normalized = audienceToInterestedIn(audience);
+              const label = interestedInToAudience(normalized);
+              const nextPrefs = { ...prefs, lookingForAudience: label };
               setInterestedIn(normalized);
+              setPrefs(nextPrefs);
+              writeLocalState(PREFS_STORAGE_KEY, nextPrefs);
               if (profile?.id) {
-                void createClient()
-                  .from('profiles')
-                  .update({ interested_in: [normalized], updated_at: new Date().toISOString() })
-                  .eq('id', profile.id)
-                  .then(({ error: updateError }) => {
-                    if (updateError) setMessage(updateError.message);
-                  });
+                const client = createClient();
+                void Promise.all([
+                  syncAudienceToProfile(client, profile.id, label),
+                  saveMemberSettings(client, profile.id, { preferences: nextPrefs }),
+                ]).catch(err => setMessage(err instanceof Error ? err.message : 'Could not update Show Me preference.'));
               }
             }}
             onLogout={() => void logout()}
@@ -1042,7 +1080,7 @@ export default function ProfilePage() {
                     ? `VELO ${safeTier.toUpperCase()} · ACTIVE`
                     : 'VELO GOLD · UNLOCK LIKES'}
                 </span>
-                <p>See who likes you, free rewinds, Priority Likes, and Boosts.</p>
+                <p>See who likes you, Unlimited Rewinds, Super Likes, and Boosts.</p>
               </div>
               <span className="velo-free-badge">View Plans ›</span>
             </button>
@@ -1055,7 +1093,7 @@ export default function ProfilePage() {
                 onClick={() => setTierSheetOpen(true)}
               >
                 <strong>Super Likes</strong>
-                <span>Get packs</span>
+                <span>With Gold</span>
               </button>
               <button
                 type="button"

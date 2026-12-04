@@ -27,11 +27,13 @@ import {
 import {
   EXPLORE_CATEGORIES_LIST,
   ExploreCategorySvg,
+  formatExploreCount,
   matchesExploreCategoryClient,
   type ExploreArtId,
 } from '@/components/ExploreArtwork';
 import ExplorePeopleGrid, {
   ExploreCategoryHeader,
+  ExploreRadarLoader,
   type ExplorePersonCardItem,
 } from '@/components/ExplorePeopleGrid';
 import {
@@ -42,6 +44,8 @@ import {
   PREFS_STORAGE_KEY,
   PROFILE_EXTRAS_KEY,
   SETTINGS_STORAGE_KEY,
+  hasGoldAccess,
+  maxDistanceToKm,
   normalizePrefs,
   normalizeProfileExtras,
   normalizeSettings,
@@ -368,12 +372,19 @@ function BottomTabIcon({ name, filled = false }: { name: TabKey; filled?: boolea
     );
   }
   if (name === 'explore') {
+    if (filled) {
+      return (
+        <svg width={22} height={22} viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.5" fill="currentColor" />
+          <polygon points="15.8 8.2 13.7 13.7 8.2 15.8 10.3 10.3 15.8 8.2" fill="#ffffff" />
+          <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+        </svg>
+      );
+    }
     return (
       <svg {...props}>
-        <rect x="3" y="3" width="7.5" height="7.5" rx="2" />
-        <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" />
-        <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" />
-        <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" />
+        <circle cx="12" cy="12" r="9" />
+        <polygon points="15.8 8.2 13.7 13.7 8.2 15.8 10.3 10.3 15.8 8.2" strokeWidth={1.8} />
       </svg>
     );
   }
@@ -387,7 +398,7 @@ function BottomTabIcon({ name, filled = false }: { name: TabKey; filled?: boolea
   if (name === 'chat') {
     return (
       <svg {...props}>
-        <path d="M21 14.5a2.5 2.5 0 0 1-2.5 2.5H8l-5 4V5.5A2.5 2.5 0 0 1 5.5 3h13A2.5 2.5 0 0 1 21 5.5z" />
+        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
       </svg>
     );
   }
@@ -445,7 +456,17 @@ export default function VeloShowcaseApp() {
   const [reportingChatPerson, setReportingChatPerson] = useState<ShowcaseProfile | null>(null);
   const [blockingChatPerson, setBlockingChatPerson] = useState<ShowcaseProfile | null>(null);
   const [teamVeloOpen, setTeamVeloOpen] = useState(false);
+  const [teamVeloDismissed, setTeamVeloDismissed] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
+  const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
+  const [exploreRadar, setExploreRadar] = useState(false);
+  const radarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const goldUnlocked = hasGoldAccess(settings.membershipTier);
+
+  function openGoldPrompt(reason: string) {
+    setTierPrompt(reason);
+    setTierOpen(true);
+  }
 
   const [hangouts, setHangouts] = useState<HangoutEventCard[]>(INITIAL_HANGOUTS);
   const [joinedHangoutIds, setJoinedHangoutIds] = useState<string[]>([]);
@@ -457,7 +478,21 @@ export default function VeloShowcaseApp() {
     setExtras(normalizeProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS)));
     setSettings(normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS)));
     setFriends(readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
+    return () => {
+      if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
+    };
   }, []);
+
+  function openExploreCategory(dbId: string) {
+    if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
+    setExploreFilter(dbId);
+    setDecidedIds([]);
+    setFeedMode('foryou');
+    setCardSlide(0);
+    setActiveTab('swipe');
+    setExploreRadar(true);
+    radarTimerRef.current = setTimeout(() => setExploreRadar(false), 520);
+  }
 
   useEffect(() => {
     if (!guestEditOpen) return;
@@ -542,13 +577,14 @@ export default function VeloShowcaseApp() {
   }, [router]);
 
   const swipePool = useMemo(() => {
+    const limitKm = maxDistanceToKm(prefs.maxDistance, settings.distanceUnit);
     let remaining = SHOWCASE_PROFILES.filter(p => !decidedIds.includes(p.id));
     if (prefs.cityFilter.trim()) {
       const q = prefs.cityFilter.trim().toLowerCase();
       remaining = remaining.filter(p => p.city.toLowerCase().includes(q));
     }
     if (prefs.distanceOnlyInRange) {
-      remaining = remaining.filter(p => p.distanceMiles <= prefs.maxDistance);
+      remaining = remaining.filter(p => p.distanceMiles * 1.60934 <= limitKm);
     }
     if (prefs.ageOnlyInRange) {
       remaining = remaining.filter(p => p.age >= prefs.ageMin && p.age <= prefs.ageMax);
@@ -563,6 +599,40 @@ export default function VeloShowcaseApp() {
       remaining = remaining.filter(p =>
         p.lookingFor.toLowerCase().includes(prefs.lookingForGoal.toLowerCase())
       );
+    }
+    if (
+      prefs.education ||
+      prefs.familyPlans ||
+      prefs.communicationStyle ||
+      prefs.loveStyle ||
+      prefs.pets ||
+      prefs.drinking ||
+      prefs.smoking ||
+      prefs.workout ||
+      prefs.socialMedia ||
+      prefs.selectedLanguages.length > 0
+    ) {
+      remaining = remaining.filter(p => {
+        const ex = toModalData(p).profile_extras;
+        if (prefs.education && (ex?.education ?? '').toLowerCase() !== prefs.education.toLowerCase()) return false;
+        if (prefs.familyPlans && (ex?.familyPlans ?? '').toLowerCase() !== prefs.familyPlans.toLowerCase()) return false;
+        if (prefs.communicationStyle && (ex?.communicationStyle ?? '').toLowerCase() !== prefs.communicationStyle.toLowerCase()) return false;
+        if (prefs.loveStyle && (ex?.loveStyle ?? '').toLowerCase() !== prefs.loveStyle.toLowerCase()) return false;
+        if (prefs.pets && (ex?.pets ?? '').toLowerCase() !== prefs.pets.toLowerCase()) return false;
+        if (prefs.drinking && (ex?.drinking ?? '').toLowerCase() !== prefs.drinking.toLowerCase()) return false;
+        if (prefs.smoking && (ex?.smoking ?? '').toLowerCase() !== prefs.smoking.toLowerCase()) return false;
+        if (prefs.workout && (ex?.workout ?? '').toLowerCase() !== prefs.workout.toLowerCase()) return false;
+        if (prefs.socialMedia && (ex?.socialMedia ?? '').toLowerCase() !== prefs.socialMedia.toLowerCase()) return false;
+        if (
+          prefs.selectedLanguages.length > 0 &&
+          !prefs.selectedLanguages.some(lang =>
+            (ex?.languages ?? []).some(l => l.toLowerCase() === lang.toLowerCase())
+          )
+        ) {
+          return false;
+        }
+        return true;
+      });
     }
     if (prefs.selectedInterests.length > 0) {
       remaining = remaining.filter(p =>
@@ -590,26 +660,27 @@ export default function VeloShowcaseApp() {
     if (prefs.minPhotos > 1) {
       remaining = remaining.filter(p => p.images.length >= prefs.minPhotos);
     }
-    if (prefs.sortOrder === 'age-youngest') remaining = [...remaining].sort((a, b) => a.age - b.age);
-    if (prefs.sortOrder === 'age-oldest') remaining = [...remaining].sort((a, b) => b.age - a.age);
-    if (prefs.sortOrder === 'name') remaining = [...remaining].sort((a, b) => a.name.localeCompare(b.name));
+    remaining = [...remaining].sort((a, b) => {
+      if (!prefs.distanceOnlyInRange) {
+        const dDiff = (a.distanceMiles * 1.60934 > limitKm ? 1 : 0) - (b.distanceMiles * 1.60934 > limitKm ? 1 : 0);
+        if (dDiff !== 0) return dDiff;
+      }
+      if (!prefs.ageOnlyInRange) {
+        const aDiff = (a.age < prefs.ageMin || a.age > prefs.ageMax ? 1 : 0) - (b.age < prefs.ageMin || b.age > prefs.ageMax ? 1 : 0);
+        if (aDiff !== 0) return aDiff;
+      }
+      if (prefs.sortOrder === 'age-youngest') return a.age - b.age;
+      if (prefs.sortOrder === 'age-oldest') return b.age - a.age;
+      if (prefs.sortOrder === 'name') return a.name.localeCompare(b.name);
+      return 0;
+    });
     return remaining;
   }, [
     decidedIds,
     exploreFilter,
     feedMode,
-    prefs.ageMax,
-    prefs.ageMin,
-    prefs.ageOnlyInRange,
-    prefs.cityFilter,
-    prefs.distanceOnlyInRange,
-    prefs.hasBioOnly,
-    prefs.lookingForGoal,
-    prefs.maxDistance,
-    prefs.minPhotos,
-    prefs.selectedInterests,
-    prefs.sortOrder,
-    prefs.zodiac,
+    prefs,
+    settings.distanceUnit,
     zodiacFilter,
   ]);
 
@@ -658,7 +729,10 @@ export default function VeloShowcaseApp() {
         return true;
       });
     }
-    if (likesFilter === 'yourtype') return base.filter(p => p.distanceMiles <= prefs.maxDistance);
+    if (likesFilter === 'yourtype') {
+      const limitKm = maxDistanceToKm(prefs.maxDistance, settings.distanceUnit);
+      return base.filter(p => p.distanceMiles * 1.60934 <= limitKm);
+    }
     if (likesFilter === 'recent') return [...base].sort((a, b) => a.activeMinutesAgo - b.activeMinutesAgo);
     if (likesFilter === 'distance') return [...base].sort((a, b) => a.distanceMiles - b.distanceMiles);
     if (likesFilter === 'online') return [...base].sort((a, b) => a.activeMinutesAgo - b.activeMinutesAgo);
@@ -684,6 +758,12 @@ export default function VeloShowcaseApp() {
   );
 
   function actOnCard(person: ShowcaseProfile, action: 'like' | 'pass' | 'super', opener?: string) {
+    if (action === 'super' && !hasGoldAccess(settings.membershipTier)) {
+      openGoldPrompt(
+        'Super Like is included with VELO Gold — on the same package as See Who Likes You and Unlimited Rewinds.'
+      );
+      return;
+    }
     setDragOffset(0);
     setCardSlide(0);
     setDecidedIds(prev => (prev.includes(person.id) ? prev : [...prev, person.id]));
@@ -703,18 +783,24 @@ export default function VeloShowcaseApp() {
     } else {
       setToast(
         action === 'super'
-          ? `Priority like sent to ${person.name}. Join VELO free to save your likes.`
+          ? `Super Like sent to ${person.name}! Join VELO to save your likes.`
           : `Liked ${person.name}.`
       );
     }
   }
 
   function rewindLast() {
+    if (!hasGoldAccess(settings.membershipTier)) {
+      openGoldPrompt(
+        'Rewind is included with VELO Gold — on the same package as See Who Likes You and Super Likes.'
+      );
+      return;
+    }
     if (!passHistory.length) return;
     const lastId = passHistory[passHistory.length - 1];
     setPassHistory(prev => prev.slice(0, -1));
     setDecidedIds(prev => prev.filter(id => id !== lastId));
-    setToast('Free rewind restored the last profile.');
+    setToast('Rewound your last pass.');
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLElement>) {
@@ -744,14 +830,22 @@ export default function VeloShowcaseApp() {
   }
 
   const isDarkStage = activeTab === 'swipe' && feedMode !== 'grid' && !exploreFilter;
+  const isExploreSheet = activeTab === 'swipe' && Boolean(exploreFilter);
+  const isChatInbox = activeTab === 'chat' && !activeChatPerson;
   const darkClass = isDarkStage ? ' is-dark' : '';
   const swipeStamp = dragOffset > 40 ? 'like' : dragOffset < -40 ? 'pass' : null;
   const likesUnlocked = settings.membershipTier === 'gold' || settings.membershipTier === 'platinum';
   const distanceLabel = (miles: number) =>
     settings.distanceUnit === 'km' ? `${Math.round(miles * 1.6)} km away` : `${miles} miles away`;
+  const chatOccupiedSlots = (pendingLikes.length > 0 ? 1 : 0) + filteredMatchedProfiles.length;
+  const chatPlaceholderSlots = chatSearch.trim() ? 0 : Math.max(0, 4 - chatOccupiedSlots);
 
   return (
-    <div className={`member-shell${darkClass}`}>
+    <div
+      className={`member-shell${darkClass}${isExploreSheet ? ' is-explore-sheet' : ''}${
+        isChatInbox ? ' chat-screen-shell' : ''
+      }`}
+    >
       <header className={`member-topbar${darkClass}`}>
         <div className="member-topbar-inner">
           <Link className="brand" href="/">
@@ -772,7 +866,11 @@ export default function VeloShowcaseApp() {
                 type="button"
                 onClick={() => {
                   setActiveTab(item.key);
-                  if (item.key !== 'swipe') setExploreFilter(null);
+                  if (item.key !== 'swipe') {
+                    if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
+                    setExploreRadar(false);
+                    setExploreFilter(null);
+                  }
                   setProfileSubView('main');
                 }}
                 className={activeTab === item.key ? 'member-link active' : 'member-link'}
@@ -792,7 +890,13 @@ export default function VeloShowcaseApp() {
       </header>
 
       {activeTab === 'swipe' ? (
-        <main className={feedMode === 'grid' ? 'page-main' : 'swipe-main'}>
+        <main
+          className={
+            feedMode === 'grid'
+              ? `page-main${isExploreSheet ? ' exp-sheet-grid-main' : ''}`
+              : `swipe-main${isExploreSheet ? ' exp-sheet-main' : ''}`
+          }
+        >
           {exploreFilter ? (
             <ExploreCategoryHeader
               title={exploreCards.find(c => c.dbId === exploreFilter)?.title ?? 'Explore'}
@@ -800,7 +904,11 @@ export default function VeloShowcaseApp() {
               totalCount={swipePool.length}
               activeNowCount={swipePool.filter(p => p.activeMinutesAgo <= 60).length}
               viewMode={feedMode === 'grid' ? 'grid' : 'stack'}
+              canRewind={passHistory.length > 0}
+              onRewind={rewindLast}
               onBack={() => {
+                if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
+                setExploreRadar(false);
                 setExploreFilter(null);
                 setActiveTab('explore');
               }}
@@ -927,7 +1035,9 @@ export default function VeloShowcaseApp() {
             </div>
           )}
 
-          {feedMode === 'grid' ? (
+          {isExploreSheet && exploreRadar && feedMode !== 'grid' ? (
+            <ExploreRadarLoader avatarUrl={guestPhotos[0]} />
+          ) : feedMode === 'grid' ? (
             <ExplorePeopleGrid
               items={swipePool.map((person): ExplorePersonCardItem => ({
                 id: person.id,
@@ -969,6 +1079,8 @@ export default function VeloShowcaseApp() {
               onBrowseCategories={
                 exploreFilter
                   ? () => {
+                      if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
+                      setExploreRadar(false);
                       setExploreFilter(null);
                       setActiveTab('explore');
                     }
@@ -976,9 +1088,9 @@ export default function VeloShowcaseApp() {
               }
             />
           ) : topCard ? (
-            <div className="swipe-stage-layout single-column">
+            <div className={`swipe-stage-layout single-column${isExploreSheet ? ' exp-deck-layout' : ''}`}>
               <div className="swipe-deck-column">
-                <div className="swipe-card-stack">
+                <div className={`swipe-card-stack${isExploreSheet ? ' exp-deck-stack' : ''}`}>
                   {nextCard && (
                     <div className="swipe-card-behind" aria-hidden="true">
                       <img src={nextCard.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
@@ -986,7 +1098,7 @@ export default function VeloShowcaseApp() {
                   )}
 
                   <article
-                    className="swipe-card"
+                    className={`swipe-card${isExploreSheet ? ' exp-video-card' : ''}`}
                     key={topCard.id}
                     style={{
                       transform: `translate3d(${dragOffset}px, ${Math.abs(dragOffset) * 0.05}px, 0) rotate(${dragOffset * 0.03}deg)`,
@@ -1036,14 +1148,39 @@ export default function VeloShowcaseApp() {
                       />
                     </div>
 
-                    {swipeStamp === 'like' && <span className="swipe-stamp swipe-stamp-like">LIKE</span>}
-                    {swipeStamp === 'pass' && <span className="swipe-stamp swipe-stamp-pass">NOPE</span>}
+                    {swipeStamp === 'like' &&
+                      (isExploreSheet ? (
+                        <span className="exp-drag-stamp is-like" aria-hidden="true">
+                          <svg width="56" height="56" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                          </svg>
+                        </span>
+                      ) : (
+                        <span className="swipe-stamp swipe-stamp-like">LIKE</span>
+                      ))}
+                    {swipeStamp === 'pass' &&
+                      (isExploreSheet ? (
+                        <span className="exp-drag-stamp is-pass" aria-hidden="true">
+                          <svg width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round">
+                            <path d="M18 6 6 18M6 6l12 12" />
+                          </svg>
+                        </span>
+                      ) : (
+                        <span className="swipe-stamp swipe-stamp-pass">NOPE</span>
+                      ))}
 
                     <div className="swipe-card-scrim" />
 
-                    <div className="swipe-card-bottom">
+                    <div className={`swipe-card-bottom${isExploreSheet ? ' is-explore-bottom' : ''}`}>
                       <div className="swipe-card-overlay">
-                        {feedMode === 'doubledate' && nextCard ? (
+                        {isExploreSheet ? (
+                          topCard.activeMinutesAgo <= 60 ? (
+                            <div className="exp-card-status-pill">
+                              <span className="swipe-active-dot" aria-hidden="true" />
+                              <span>Active</span>
+                            </div>
+                          ) : null
+                        ) : feedMode === 'doubledate' && nextCard ? (
                           <span className="double-date-banner-pill">🥂 Double Date · Match with pairs</span>
                         ) : feedMode === 'hangouts' ? (
                           <span
@@ -1132,11 +1269,13 @@ export default function VeloShowcaseApp() {
                               </span>
                               <p className="swipe-section-value">{topCard.lookingFor}</p>
                             </div>
-                            <div className="swipe-card-chips">
-                              <span className="swipe-card-chip accent">{topCard.city}</span>
-                              <span className="swipe-card-chip tabular-nums">{distanceLabel(topCard.distanceMiles)}</span>
-                              <span className="swipe-card-chip tabular-nums">📷 {topCard.images.length} photos</span>
-                            </div>
+                            {!isExploreSheet && (
+                              <div className="swipe-card-chips">
+                                <span className="swipe-card-chip accent">{topCard.city}</span>
+                                <span className="swipe-card-chip tabular-nums">{distanceLabel(topCard.distanceMiles)}</span>
+                                <span className="swipe-card-chip tabular-nums">📷 {topCard.images.length} photos</span>
+                              </div>
+                            )}
                           </>
                         ) : cardSlide % 3 === 1 ? (
                           <>
@@ -1165,72 +1304,150 @@ export default function VeloShowcaseApp() {
                         )}
                       </div>
 
-                      <div className={`swipe-action-dock${exploreFilter ? ' light-dock' : ''}`} aria-label="Profile decisions">
-                        <button
-                          type="button"
-                          className="dock-btn dock-btn-sm dock-btn-rewind"
-                          onClick={rewindLast}
-                          disabled={!passHistory.length}
-                          aria-label="Free rewind"
-                        >
-                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                            <path d="M3 7v6h6" />
-                            <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
-                          </svg>
-                        </button>
-                        <button
-                          type="button"
-                          className="dock-btn dock-btn-lg dock-btn-pass"
-                          onClick={() => actOnCard(topCard, 'pass')}
-                          aria-label={`Pass on ${topCard.name}`}
-                        >
-                          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
-                            <path d="M18 6 6 18M6 6l12 12" />
-                          </svg>
-                        </button>
-                        <button
-                          type="button"
-                          className="dock-btn dock-btn-sm dock-btn-super"
-                          onClick={() => actOnCard(topCard, 'super')}
-                          aria-label={`Priority like ${topCard.name}`}
-                        >
-                          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                          </svg>
-                        </button>
-                        <button
-                          type="button"
-                          className="dock-btn dock-btn-lg dock-btn-like"
-                          onClick={() => actOnCard(topCard, 'like')}
-                          aria-label={`Like ${topCard.name}`}
-                        >
-                          <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                          </svg>
-                        </button>
-                        <button
-                          type="button"
-                          className="dock-btn dock-btn-sm dock-btn-impression"
-                          onClick={() => {
-                            setImpressionTarget(topCard);
-                            setImpressionText('');
-                          }}
-                          aria-label={`First Impression to ${topCard.name}`}
-                        >
-                          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
-                          </svg>
-                        </button>
-                      </div>
+                      {!isExploreSheet && (
+                        <div className="swipe-action-dock" aria-label="Profile decisions">
+                          <button
+                            type="button"
+                            className="dock-btn dock-btn-sm dock-btn-rewind"
+                            onClick={rewindLast}
+                            disabled={goldUnlocked && !passHistory.length}
+                            aria-label={goldUnlocked ? 'Rewind last pass' : 'Rewind last pass (VELO Gold)'}
+                            title={goldUnlocked ? 'Rewind last pass' : 'Rewind · VELO Gold'}
+                          >
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                              <path d="M3 7v6h6" />
+                              <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                            </svg>
+                            {!goldUnlocked && (
+                              <span className="dock-gold-dot" aria-hidden="true">★</span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className="dock-btn dock-btn-lg dock-btn-pass"
+                            onClick={() => actOnCard(topCard, 'pass')}
+                            aria-label={`Pass on ${topCard.name}`}
+                          >
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
+                              <path d="M18 6 6 18M6 6l12 12" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            className="dock-btn dock-btn-sm dock-btn-super"
+                            onClick={() => actOnCard(topCard, 'super')}
+                            aria-label={goldUnlocked ? `Super Like ${topCard.name}` : `Super Like ${topCard.name} (VELO Gold)`}
+                            title={goldUnlocked ? 'Super Like' : 'Super Like · VELO Gold'}
+                          >
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                              <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                            </svg>
+                            {!goldUnlocked && (
+                              <span className="dock-gold-dot" aria-hidden="true">★</span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className="dock-btn dock-btn-lg dock-btn-like"
+                            onClick={() => actOnCard(topCard, 'like')}
+                            aria-label={`Like ${topCard.name}`}
+                          >
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            className="dock-btn dock-btn-sm dock-btn-impression"
+                            onClick={() => {
+                              setImpressionTarget(topCard);
+                              setImpressionText('');
+                            }}
+                            aria-label={`First Impression to ${topCard.name}`}
+                          >
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                              <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+                            </svg>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </article>
+
+                  {isExploreSheet && (
+                    <div className="swipe-action-dock light-dock exp-floating-dock" aria-label="Profile decisions">
+                      <button
+                        type="button"
+                        className="dock-btn dock-btn-sm exp-dock-rewind"
+                        onClick={rewindLast}
+                        disabled={goldUnlocked && !passHistory.length}
+                        aria-label={goldUnlocked ? 'Rewind last pass' : 'Rewind last pass (VELO Gold)'}
+                        title={goldUnlocked ? 'Rewind last pass' : 'Rewind · VELO Gold'}
+                      >
+                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M3 7v6h6" />
+                          <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                        </svg>
+                        {!goldUnlocked && (
+                          <span className="dock-gold-dot" aria-hidden="true">★</span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="dock-btn dock-btn-lg exp-dock-pass"
+                        onClick={() => actOnCard(topCard, 'pass')}
+                        aria-label={`Pass on ${topCard.name}`}
+                      >
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+                          <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="dock-btn dock-btn-sm exp-dock-super"
+                        onClick={() => actOnCard(topCard, 'super')}
+                        aria-label={goldUnlocked ? `Super Like ${topCard.name}` : `Super Like ${topCard.name} (VELO Gold)`}
+                        title={goldUnlocked ? 'Super Like' : 'Super Like · VELO Gold'}
+                      >
+                        <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                        </svg>
+                        {!goldUnlocked && (
+                          <span className="dock-gold-dot" aria-hidden="true">★</span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="dock-btn dock-btn-lg exp-dock-like"
+                        onClick={() => actOnCard(topCard, 'like')}
+                        aria-label={`Like ${topCard.name}`}
+                      >
+                        <svg width="29" height="29" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="dock-btn dock-btn-sm exp-dock-impression"
+                        onClick={() => {
+                          setImpressionTarget(topCard);
+                          setImpressionText('');
+                        }}
+                        aria-label={`First Impression to ${topCard.name}`}
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+                        </svg>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           ) : (
             <div className="empty-state">
               <h2>Ready for real local matches?</h2>
-              <p>Create your free VELO profile to discover verified members near you with zero paywalls.</p>
+              <p>Create your free VELO profile to discover verified members near you and chat with mutual matches.</p>
               <div className="card-action-row" style={{ justifyContent: 'center' }}>
                 <button
                   type="button"
@@ -1255,7 +1472,7 @@ export default function VeloShowcaseApp() {
         <main className="page-main page-main-narrow">
           <div className="explore-header">
             <h1>Explore</h1>
-            <p>Find people with similar relationship goals</p>
+            <p className="explore-subtitle">Find people with similar relationship goals</p>
           </div>
           <div className="explore-grid">
             {exploreCards.map(card => (
@@ -1263,19 +1480,14 @@ export default function VeloShowcaseApp() {
                 key={card.id}
                 type="button"
                 className="explore-tile"
-                onClick={() => {
-                  setExploreFilter(card.dbId);
-                  setDecidedIds([]);
-                  setFeedMode('grid');
-                  setActiveTab('swipe');
-                }}
+                onClick={() => openExploreCategory(card.dbId)}
               >
                 <div className="explore-tile-art">
                   <ExploreCardArt id={card.art} />
                 </div>
                 <div className="explore-tile-foot">
                   <strong>{card.title}</strong>
-                  <span className="explore-tile-count tabular-nums">{card.count}</span>
+                  <span className="explore-tile-count tabular-nums">{formatExploreCount(card.count)}</span>
                 </div>
               </button>
             ))}
@@ -1421,37 +1633,42 @@ export default function VeloShowcaseApp() {
           )}
         </main>
       ) : activeTab === 'chat' ? (
-        <main className="page-main page-main-narrow">
-          <div className="page-header" style={{ borderBottom: 0, paddingBottom: 4, marginBottom: 12 }}>
-            <div>
-              <h1>Chat</h1>
+        activeChatPerson ? (
+          <main className="page-main page-main-narrow">
+            <div className="page-header" style={{ borderBottom: 0, paddingBottom: 4, marginBottom: 12 }}>
+              <div>
+                <h1>Chat</h1>
+              </div>
+              <div className="matches-header-actions">
+                <button
+                  type="button"
+                  className="icon-plain-btn chat-header-icon"
+                  aria-label="Safety Center"
+                  onClick={() => setSafetyOpen(true)}
+                >
+                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 21.5s7.5-3.6 7.5-9.5V5.2L12 2.5 4.5 5.2V12c0 5.9 7.5 9.5 7.5 9.5Z" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="icon-plain-btn chat-header-icon"
+                  aria-label="Double Date Friends"
+                  onClick={() => setFriendsOpen(true)}
+                >
+                  <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="9.5" cy="14" r="5.5" />
+                    <path d="M7.5 14.8c.5.9 1.2 1.3 2 1.3s1.5-.4 2-1.3" />
+                    <circle cx="8" cy="12.7" r="0.55" fill="currentColor" stroke="none" />
+                    <circle cx="11" cy="12.7" r="0.55" fill="currentColor" stroke="none" />
+                    <path d="M12.2 8.9a5 5 0 1 1 2.7 6.8" />
+                    <circle cx="15.3" cy="9.2" r="0.5" fill="currentColor" stroke="none" />
+                    <circle cx="17.7" cy="9.7" r="0.5" fill="currentColor" stroke="none" />
+                  </svg>
+                </button>
+              </div>
             </div>
-            <div className="matches-header-actions">
-              <button
-                type="button"
-                className="icon-plain-btn"
-                aria-label="Safety Center"
-                onClick={() => setSafetyOpen(true)}
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className="icon-plain-btn"
-                aria-label="Double Date Friends"
-                onClick={() => setFriendsOpen(true)}
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                </svg>
-              </button>
-            </div>
-          </div>
 
-          {activeChatPerson ? (
             <div className="chat-shell">
               <div className="chat-header">
                 <button
@@ -1629,290 +1846,354 @@ export default function VeloShowcaseApp() {
                 </button>
               </form>
             </div>
-          ) : (
-            <>
-              <div className="matches-search-wrap">
-                <span className="matches-search-icon" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+          </main>
+        ) : (
+          <main className="chat-inbox-page">
+            <div className="chat-inbox-top">
+              <header className="chat-inbox-header">
+                <h1>Chat</h1>
+                <div className="matches-header-actions">
+                  <button
+                    type="button"
+                    className="icon-plain-btn chat-header-icon"
+                    aria-label="Safety Center"
+                    onClick={() => setSafetyOpen(true)}
+                  >
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 21.5s7.5-3.6 7.5-9.5V5.2L12 2.5 4.5 5.2V12c0 5.9 7.5 9.5 7.5 9.5Z" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-plain-btn chat-header-icon"
+                    aria-label="Double Date Friends"
+                    onClick={() => setFriendsOpen(true)}
+                  >
+                    <svg
+                      width="23"
+                      height="23"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.85"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="9.5" cy="14" r="5.5" />
+                      <path d="M7.5 14.8c.5.9 1.2 1.3 2 1.3s1.5-.4 2-1.3" />
+                      <circle cx="8" cy="12.7" r="0.55" fill="currentColor" stroke="none" />
+                      <circle cx="11" cy="12.7" r="0.55" fill="currentColor" stroke="none" />
+                      <path d="M12.2 8.9a5 5 0 1 1 2.7 6.8" />
+                      <circle cx="15.3" cy="9.2" r="0.5" fill="currentColor" stroke="none" />
+                      <circle cx="17.7" cy="9.7" r="0.5" fill="currentColor" stroke="none" />
+                    </svg>
+                  </button>
+                </div>
+              </header>
+
+              <div className="chat-search-pill">
+                <span className="chat-search-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round">
                     <circle cx="11" cy="11" r="7" />
-                    <path d="m21 21-4.3-4.3" />
+                    <path d="m20 20-3.8-3.8" />
                   </svg>
                 </span>
                 <input
                   type="search"
                   aria-label="Search matches"
-                  className="matches-search-input"
                   value={chatSearch}
                   onChange={event => setChatSearch(event.target.value)}
                   placeholder={`Search ${matchedProfiles.length} ${matchedProfiles.length === 1 ? 'Match' : 'Matches'}`}
                 />
               </div>
 
-              <section aria-label="New matches">
-                <p className="matches-section-label">New Matches</p>
-                <div className="new-matches-strip">
-                  <button
-                    type="button"
-                    onClick={() => (likesUnlocked ? setActiveTab('likes') : setTierOpen(true))}
-                    className="new-match-tile"
-                    style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
-                  >
-                    <div
-                      className={`new-match-avatar${!likesUnlocked ? ' is-blurred' : ''}`}
-                      style={{
-                        position: 'relative',
-                        background: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)',
-                        color: '#7c2d12',
-                      }}
+              <section aria-label="New matches" className="chat-new-matches-section">
+                <h2 className="chat-section-heading">New Matches</h2>
+                <div className="chat-matches-rail">
+                  {pendingLikes.length > 0 && (
+                    <button
+                      type="button"
+                      className="chat-match-card"
+                      onClick={() => (likesUnlocked ? setActiveTab('likes') : setTierOpen(true))}
                     >
-                      {!likesUnlocked && <img src={pendingLikes[0]?.images[0] ?? '/portraits/lady-1.jpg'} alt="" />}
-                      <span
-                        style={{
-                          position: !likesUnlocked ? 'absolute' : 'static',
-                          inset: 0,
-                          display: 'grid',
-                          placeItems: 'center',
-                          background: !likesUnlocked ? 'rgba(245, 158, 11, 0.25)' : 'transparent',
-                        }}
-                      >
-                        <svg width="28" height="28" viewBox="0 0 24 24" fill={likesUnlocked ? '#d97706' : '#f59e0b'} aria-hidden="true">
-                          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                        </svg>
-                      </span>
-                    </div>
-                    <strong className="tabular-nums">{pendingLikes.length} Likes</strong>
-                  </button>
+                      <div className={`chat-match-frame is-gold${!likesUnlocked ? ' is-blurred' : ''}`}>
+                        <img src={pendingLikes[0]?.images[0] ?? '/portraits/lady-1.jpg'} alt="" />
+                      </div>
+                      <strong className="tabular-nums">
+                        {pendingLikes.length} {pendingLikes.length === 1 ? 'Like' : 'Likes'}
+                      </strong>
+                    </button>
+                  )}
 
                   {filteredMatchedProfiles.map(person => (
-                    <div key={person.id} className="new-match-tile">
+                    <div key={person.id} className="chat-match-card">
                       <button
                         type="button"
-                        className="new-match-avatar"
-                        style={{ border: 0, padding: 0, cursor: 'pointer', position: 'relative' }}
+                        className="chat-match-frame"
                         onClick={() => setActiveChatId(person.id)}
+                        style={{ border: 0, padding: 0, cursor: 'pointer' }}
                       >
-                        <img src={person.images[0]} alt={person.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+                        <img src={person.images[0]} alt={person.name} />
                       </button>
-                      <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(person)}>
+                      <button
+                        type="button"
+                        className="name-detail-btn"
+                        style={{ justifyContent: 'center' }}
+                        onClick={() => setDetailPerson(person)}
+                      >
                         <strong>{person.name.split(' ')[0]}</strong>
                       </button>
                     </div>
                   ))}
+
+                  {Array.from({ length: chatPlaceholderSlots }).map((_, idx) => (
+                    <button
+                      key={`slot-${idx}`}
+                      type="button"
+                      className="chat-match-card is-placeholder"
+                      aria-label="Swipe to discover new matches"
+                      onClick={() => setActiveTab('swipe')}
+                    >
+                      <div className="chat-match-frame is-empty" />
+                    </button>
+                  ))}
                 </div>
               </section>
+            </div>
 
-              <section aria-label="Messages" style={{ marginTop: 14 }}>
-                <p className="matches-section-label tabular-nums">
-                  Messages · {filteredMatchedProfiles.length}
-                </p>
+            <section className="chat-messages-sheet" aria-label="Messages">
+              <h2 className="chat-section-heading chat-sheet-heading">Messages</h2>
+              <div className="chat-thread-list">
                 {!likesUnlocked && pendingLikes.length > 0 && !chatSearch.trim() && (
                   <button
                     type="button"
-                    className="team-velo-row"
-                    style={{
-                      width: '100%',
-                      maxWidth: '100%',
-                      minWidth: 0,
-                      overflow: 'hidden',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      borderColor: '#fde68a',
-                    }}
+                    className="chat-thread-row is-button"
                     onClick={() => setTierOpen(true)}
                   >
-                    <span className="inbox-avatar" style={{ border: '2px solid #f59e0b', padding: 2, background: '#fef3c7' }}>
-                      <img
-                        src={pendingLikes[0]?.images[0] ?? '/portraits/lady-1.jpg'}
-                        alt=""
-                        style={{ filter: 'blur(6px)', borderRadius: '50%' }}
-                      />
-                    </span>
-                    <div className="inbox-copy">
-                      <div className="inbox-title-row">
-                        <span
-                          style={{ width: 92, height: 14, borderRadius: 999, background: '#e5e7eb', display: 'inline-block' }}
-                          aria-hidden="true"
-                        />
-                        <span className="likes-you-badge">Likes you</span>
-                      </div>
-                      <span className="inbox-snippet" style={{ display: 'block' }}>
-                        {pendingLikes.length} {pendingLikes.length === 1 ? 'person' : 'people'} recently active, match now!
+                    <span className="chat-thread-avatar-wrap">
+                      <span className="chat-thread-avatar is-blurred">
+                        <img src={pendingLikes[1]?.images[0] ?? pendingLikes[0]?.images[0] ?? '/portraits/lady-2.jpg'} alt="" />
                       </span>
+                      <span className="chat-online-dot" aria-hidden="true" />
+                    </span>
+                    <div className="chat-thread-body">
+                      <div className="chat-thread-title-line">
+                        <strong className="chat-thread-name">Someone new</strong>
+                        <span className="chat-likes-you-pill">Likes you</span>
+                      </div>
+                      <p className="chat-thread-preview">
+                        Recently active, match now!
+                      </p>
                     </div>
                   </button>
                 )}
-                {!chatSearch.trim() && (
-                  <div className="team-velo-row">
+
+                {filteredMatchedProfiles.map(person => {
+                  const msgs = chatHistory[person.id] ?? [];
+                  const lastMsg = msgs[msgs.length - 1];
+                  const isPersonMuted = settings.mutedMatchIds.includes(person.id);
+                  const isPopoverOpen = inboxMenuId === person.id;
+                  const firstName = person.name.split(' ')[0] || person.name;
+                  return (
+                    <article key={person.id} className="chat-thread-row">
+                      <button
+                        type="button"
+                        className="chat-thread-avatar-wrap"
+                        style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
+                        onClick={() => setActiveChatId(person.id)}
+                        aria-label={`Open chat with ${person.name}`}
+                      >
+                        <span className="chat-thread-avatar">
+                          <img src={person.images[0]} alt={person.name} />
+                        </span>
+                      </button>
+
+                      <div className="chat-thread-body">
+                        <div className="chat-thread-title-line">
+                          <button
+                            type="button"
+                            className="chat-thread-name-btn"
+                            onClick={() => setDetailPerson(person)}
+                          >
+                            {firstName}
+                          </button>
+                          {isPersonMuted && (
+                            <span
+                              className="velo-free-badge"
+                              style={{ fontSize: 10, padding: '1px 6px', background: '#f3f4f6', color: '#4b5563' }}
+                            >
+                              Muted
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="chat-thread-preview"
+                          style={{ border: 0, background: 'transparent', padding: 0, textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                          onClick={() => setActiveChatId(person.id)}
+                        >
+                          {lastMsg?.fromMe && (
+                            <svg
+                              className="chat-reply-arrow"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.1"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-label="You replied"
+                            >
+                              <polyline points="9 14 4 9 9 4" />
+                              <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+                            </svg>
+                          )}
+                          <span>{lastMsg ? lastMsg.text : 'Say hello'}</span>
+                        </button>
+                      </div>
+
+                      <div className="chat-thread-end">
+                        <div className="inbox-menu-wrap">
+                          <button
+                            type="button"
+                            className="inbox-menu-btn chat-row-menu-btn"
+                            aria-label={`Conversation options for ${person.name}`}
+                            aria-expanded={isPopoverOpen}
+                            onClick={() => setInboxMenuId(curr => (curr === person.id ? null : person.id))}
+                          >
+                            ⋯
+                          </button>
+                          {isPopoverOpen && (
+                            <div className="inbox-popover" role="menu" aria-label="Conversation options">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  const nextIds = isPersonMuted
+                                    ? settings.mutedMatchIds.filter(id => id !== person.id)
+                                    : [...settings.mutedMatchIds, person.id];
+                                  const nextSettings = { ...settings, mutedMatchIds: nextIds };
+                                  setSettings(nextSettings);
+                                  writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+                                  setInboxMenuId(null);
+                                  setToast(
+                                    isPersonMuted
+                                      ? `Notifications unmuted for ${firstName}.`
+                                      : `${firstName} is muted. You can still message anytime.`
+                                  );
+                                }}
+                              >
+                                {isPersonMuted ? 'Unmute' : 'Mute'}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setInboxMenuId(null);
+                                  setDetailPerson(person);
+                                }}
+                              >
+                                View profile
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setInboxMenuId(null);
+                                  setReportingChatPerson(person);
+                                }}
+                              >
+                                Report
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setInboxMenuId(null);
+                                  setBlockingChatPerson(person);
+                                }}
+                              >
+                                Block
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+
+                {!teamVeloDismissed && !chatSearch.trim() && (
+                  <div className="chat-thread-row">
                     <button
                       type="button"
+                      className="chat-thread-main-btn"
                       onClick={() => setTeamVeloOpen(true)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        flex: 1,
-                        minWidth: 0,
-                        maxWidth: '100%',
-                        overflow: 'hidden',
-                        border: 0,
-                        background: 'transparent',
-                        padding: 0,
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                      }}
                     >
-                      <span
-                        className="inbox-avatar"
-                        style={{
-                          background: 'linear-gradient(135deg, #ff4458 0%, #d61f5a 100%)',
-                          color: '#ffffff',
-                          fontWeight: 800,
-                          fontSize: 18,
-                        }}
-                      >
-                        V
-                      </span>
-                      <div className="inbox-copy">
-                        <div className="inbox-title-row">
-                          <h2 style={{ fontSize: 15, margin: 0 }}>Team VELO</h2>
-                          <span className="velo-free-badge" style={{ fontSize: 10, padding: '2px 7px' }}>
-                            Tips
-                          </span>
-                        </div>
-                        <span className="inbox-snippet" style={{ display: 'block' }}>
-                          Welcome to VELO! Tap for 3 ways to turn matches into real dates.
+                      <span className="chat-thread-avatar-wrap">
+                        <span className="chat-thread-avatar is-brand">
+                          <svg width="30" height="30" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
+                            <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
+                          </svg>
                         </span>
+                      </span>
+                      <div className="chat-thread-body">
+                        <div className="chat-thread-title-line">
+                          <strong className="chat-thread-name">Team VELO</strong>
+                        </div>
+                        <p className="chat-thread-preview">
+                          Welcome to VELO! Come back here for tips to make your matches count.
+                        </p>
                       </div>
                     </button>
-                  </div>
-                )}
-                {filteredMatchedProfiles.length > 0 ? (
-                  <div className="inbox-list">
-                    {filteredMatchedProfiles.map(person => {
-                      const msgs = chatHistory[person.id] ?? [];
-                      const lastMsg = msgs[msgs.length - 1];
-                      const isPersonMuted = settings.mutedMatchIds.includes(person.id);
-                      const isPopoverOpen = inboxMenuId === person.id;
-                      return (
-                        <article key={person.id} className="inbox-row">
-                          <div className="inbox-main-link">
-                            <button
-                              type="button"
-                              className="inbox-avatar"
-                              style={{ border: 0, padding: 0, cursor: 'pointer' }}
-                              onClick={() => setActiveChatId(person.id)}
-                            >
-                              <img src={person.images[0]} alt={person.name} />
-                            </button>
-                            <div className="inbox-copy">
-                              <div className="inbox-title-row">
-                                <h2 className="tabular-nums">
-                                  <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(person)}>
-                                    {person.name}, {person.age}
-                                  </button>
-                                </h2>
-                                <span className="inbox-city">{person.city}</span>
-                                {isPersonMuted && (
-                                  <span
-                                    className="velo-free-badge"
-                                    style={{ fontSize: 10, padding: '1px 6px', background: '#f3f4f6', color: '#4b5563' }}
-                                  >
-                                    Muted
-                                  </span>
-                                )}
-                              </div>
-                              <button
-                                type="button"
-                                className="inbox-snippet"
-                                style={{ border: 0, background: 'transparent', padding: 0, textAlign: 'left', cursor: 'pointer', width: '100%' }}
-                                onClick={() => setActiveChatId(person.id)}
-                              >
-                                {lastMsg ? (lastMsg.fromMe ? `You: ${lastMsg.text}` : lastMsg.text) : 'Tap to say hello'}
-                              </button>
-                            </div>
-                          </div>
-                          <div className="inbox-right">
-                            <button
-                              type="button"
-                              className="btn-secondary"
-                              style={{ minHeight: 34, padding: '4px 12px', fontSize: 12 }}
-                              onClick={() => setActiveChatId(person.id)}
-                            >
-                              Chat
-                            </button>
-                            <div className="inbox-menu-wrap">
-                              <button
-                                type="button"
-                                className="inbox-menu-btn"
-                                aria-label={`Conversation options for ${person.name}`}
-                                aria-expanded={isPopoverOpen}
-                                onClick={() => setInboxMenuId(curr => (curr === person.id ? null : person.id))}
-                              >
-                                ⋯
-                              </button>
-                              {isPopoverOpen && (
-                                <div className="inbox-popover" role="menu" aria-label="Conversation options">
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      const nextIds = isPersonMuted
-                                        ? settings.mutedMatchIds.filter(id => id !== person.id)
-                                        : [...settings.mutedMatchIds, person.id];
-                                      const nextSettings = { ...settings, mutedMatchIds: nextIds };
-                                      setSettings(nextSettings);
-                                      writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-                                      setInboxMenuId(null);
-                                      setToast(
-                                        isPersonMuted
-                                          ? `Notifications unmuted for ${person.name.split(' ')[0]}.`
-                                          : `${person.name.split(' ')[0]} is muted. You can still message anytime.`
-                                      );
-                                    }}
-                                  >
-                                    {isPersonMuted ? 'Unmute' : 'Mute'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setInboxMenuId(null);
-                                      setBlockingChatPerson(person);
-                                    }}
-                                  >
-                                    Block
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setInboxMenuId(null);
-                                      setReportingChatPerson(person);
-                                    }}
-                                  >
-                                    Report
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="empty-state" style={{ border: 0, background: 'transparent', paddingBlock: 24 }}>
-                    <h2 style={{ fontSize: 22 }}>Get Swiping</h2>
-                    <p>When you match with people in Swipe, they’ll appear here to chat.</p>
-                    <button type="button" className="btn-dark-pill" style={{ maxWidth: 220, marginInline: 'auto' }} onClick={() => setActiveTab('swipe')}>
-                      Start Swiping
+                    <button
+                      type="button"
+                      className="inbox-menu-btn chat-row-menu-btn"
+                      onClick={() => setTeamVeloDismissed(true)}
+                      aria-label="Hide Team VELO message"
+                      title="Hide"
+                    >
+                      ×
                     </button>
                   </div>
                 )}
-              </section>
-            </>
-          )}
-        </main>
+
+                {filteredMatchedProfiles.length === 0 && (
+                  <div className="chat-empty-inline">
+                    <h3>{chatSearch.trim() ? 'No matching chats' : 'Get Swiping'}</h3>
+                    <p>
+                      {chatSearch.trim()
+                        ? 'Try searching another name, city, or keyword.'
+                        : 'When you match with people in Swipe, they’ll appear here to chat.'}
+                    </p>
+                    {!chatSearch.trim() && (
+                      <button
+                        type="button"
+                        className="btn-dark-pill"
+                        style={{ maxWidth: 210, marginInline: 'auto' }}
+                        onClick={() => setActiveTab('swipe')}
+                      >
+                        Start Swiping
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          </main>
+        )
       ) : (
         <main className="page-main page-main-narrow">
           {profileSubView === 'settings' ? (
@@ -2171,7 +2452,7 @@ export default function VeloShowcaseApp() {
                       ? `VELO ${settings.membershipTier.toUpperCase()} · ACTIVE`
                       : 'VELO GOLD · UNLOCK LIKES'}
                   </span>
-                  <p>See who likes you, free rewinds, Priority Likes, and Boosts.</p>
+                  <p>See who likes you, Unlimited Rewinds, Super Likes, and Boosts.</p>
                 </div>
                 <span className="velo-free-badge">View Plans ›</span>
               </button>
@@ -2551,13 +2832,17 @@ export default function VeloShowcaseApp() {
       {tierOpen && (
         <TierPerksSheet
           initialTier="gold"
+          promptReason={tierPrompt}
           onConfirm={tier => {
             const nextSettings = { ...settings, membershipTier: tier };
             setSettings(nextSettings);
             writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
             setToast(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked!`);
           }}
-          onClose={() => setTierOpen(false)}
+          onClose={() => {
+            setTierOpen(false);
+            setTierPrompt(undefined);
+          }}
         />
       )}
 

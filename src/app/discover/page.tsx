@@ -13,16 +13,25 @@ import MemberProfileModal, {
   isActiveNow,
   type MemberProfileModalData,
 } from '@/components/MemberProfileModal';
-import { cleanProfileExtras, loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import {
+  cleanProfileExtras,
+  loadMemberSettings,
+  saveMemberSettings,
+  syncAudienceToProfile,
+  syncMemberLocation,
+} from '@/lib/member-settings';
 import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
+import { SwipeDeckSkeleton, VeloInlineSpinner, VeloSyncPill } from '@/components/VeloLoader';
 import {
   EXPLORE_CATEGORIES_LIST,
   ExploreCategorySvg,
+  formatExploreCount,
   matchesExploreCategoryClient,
   type ExploreArtId,
 } from '@/components/ExploreArtwork';
 import ExplorePeopleGrid, {
   ExploreCategoryHeader,
+  ExploreRadarLoader,
   type ExplorePersonCardItem,
 } from '@/components/ExplorePeopleGrid';
 import {
@@ -33,7 +42,11 @@ import {
   PREFS_STORAGE_KEY,
   PROFILE_EXTRAS_KEY,
   SETTINGS_STORAGE_KEY,
+  audienceToInterestedIn,
+  hasGoldAccess,
+  interestedInToAudience,
   isSafeImageUrl,
+  maxDistanceToKm,
   normalizePrefs,
   normalizeProfileExtras,
   normalizeSettings,
@@ -69,6 +82,8 @@ type MyProfile = {
   interested_in: string[];
   is_complete: boolean;
   city?: string | null;
+  avatar_url?: string | null;
+  has_location?: boolean;
 };
 
 type ExploreCounts = {
@@ -184,13 +199,19 @@ function DiscoverContent() {
 
   const memberIdRef = useRef<string | null>(null);
   const prefsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPrefsRef = useRef<VeloPrefsState | null>(null);
+  const lastSavedAudienceRef = useRef<string>(DEFAULT_PREFS.lookingForAudience);
+  const geoSyncedRef = useRef(false);
   const feedRequestSeq = useRef(0);
   const pendingSwipeIds = useRef<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'deck' | 'explore' | 'grid'>(
     urlTab === 'explore' ? 'explore' : 'deck'
   );
   const [exploreTag, setExploreTag] = useState<ExploreCategory | null>(null);
+  const [radarActive, setRadarActive] = useState(false);
+  const radarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [prefsSaving, setPrefsSaving] = useState(false);
   const [hangoutsOpen, setHangoutsOpen] = useState(false);
   const [hangoutTopic, setHangoutTopic] = useState('Trivia Night');
   const [hangoutEvents, setHangoutEvents] = useState<HangoutEvent[]>([]);
@@ -200,6 +221,7 @@ function DiscoverContent() {
   const [boostOpen, setBoostOpen] = useState(false);
   const [boostActive, setBoostActive] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
+  const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
   const [impressionsLeft, setImpressionsLeft] = useState(5);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailMember, setDetailMember] = useState<Member | null>(null);
@@ -208,14 +230,28 @@ function DiscoverContent() {
   const [impressionDraft, setImpressionDraft] = useState('');
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [feedRefreshing, setFeedRefreshing] = useState(false);
   const [categoryLoading, setCategoryLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState('');
-  const [, setNotice] = useState('');
+  const [notice, setNotice] = useState('');
   const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string } | null>(null);
   const [error, setError] = useState('');
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Member | null>(null);
+
+  const goldUnlocked = hasGoldAccess(settings.membershipTier);
+
+  const openGoldPrompt = useCallback((reason: string) => {
+    setTierPrompt(reason);
+    setTierOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(''), 3800);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -236,12 +272,21 @@ function DiscoverContent() {
       tag?: string;
       exploreDbId?: string;
       initial?: boolean;
+      silent?: boolean;
     } = {}) => {
-      const { offset = 0, append = false, tag = feedTag, exploreDbId = exploreTag?.dbId ?? '', initial = false } = opts;
+      const {
+        offset = 0,
+        append = false,
+        tag = feedTag,
+        exploreDbId = exploreTag?.dbId ?? '',
+        initial = false,
+        silent = false,
+      } = opts;
       const reqId = ++feedRequestSeq.current;
       if (append) setLoadingMore(true);
       else if (initial) setLoading(true);
       else if (exploreDbId) setCategoryLoading(true);
+      else if (!silent) setFeedRefreshing(true);
       setError('');
       try {
         const supabase = createClient();
@@ -263,6 +308,7 @@ function DiscoverContent() {
         });
 
         let feedRes;
+        let loadedMemberSettings: Awaited<ReturnType<typeof loadMemberSettings>> | null = null;
         if (initial) {
           const [fRes, memberSettings, impressionsResult] = await Promise.all([
             rpcPromise,
@@ -270,6 +316,7 @@ function DiscoverContent() {
             Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
           ]);
           feedRes = fRes;
+          loadedMemberSettings = memberSettings;
           if (!impressionsResult?.error) {
             setImpressionsLeft(Number(impressionsResult?.data ?? 5));
           }
@@ -287,10 +334,13 @@ function DiscoverContent() {
             ? memberSettings.double_date_friends
             : readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []);
 
+          lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
           setPrefs(initialPrefs);
           setSettings(initialSettings);
           setProfileExtras(initialExtras);
           setFriends(initialFriends);
+          writeLocalState(PREFS_STORAGE_KEY, initialPrefs);
+          writeLocalState(SETTINGS_STORAGE_KEY, initialSettings);
           setBoostActive(Boolean(initialSettings.boostExpiresAt && new Date(initialSettings.boostExpiresAt).getTime() > Date.now()));
           if (!memberSettings) {
             void saveMemberSettings(supabase, session.user.id, {
@@ -325,6 +375,12 @@ function DiscoverContent() {
           city: null,
         };
 
+        if (initial && !loadedMemberSettings?.preferences?.lookingForAudience && me.interested_in?.length) {
+          const fromProfile = interestedInToAudience(me.interested_in);
+          lastSavedAudienceRef.current = fromProfile;
+          setPrefs(curr => ({ ...curr, lookingForAudience: fromProfile }));
+        }
+
         if (reqId !== feedRequestSeq.current && !initial) return;
         setMyProfile(me);
         setTotalAvailable(Number(feed.total_available ?? feed.people?.length ?? 0));
@@ -341,12 +397,41 @@ function DiscoverContent() {
         } else {
           setMembers(incoming);
         }
+
+        // Silently sync GPS once per session only when browser permission is already granted
+        if (initial && !geoSyncedRef.current && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+          geoSyncedRef.current = true;
+          const permApi = navigator.permissions;
+          if (permApi?.query) {
+            void permApi
+              .query({ name: 'geolocation' as PermissionName })
+              .then(status => {
+                if (status.state !== 'granted') return;
+                navigator.geolocation.getCurrentPosition(
+                  pos => {
+                    void syncMemberLocation(createClient(), pos.coords.latitude, pos.coords.longitude)
+                      .then(() => {
+                        setMyProfile(curr => (curr ? { ...curr, has_location: true } : curr));
+                        void fetchFeedPage({ offset: 0, append: false, tag, exploreDbId, silent: true });
+                      })
+                      .catch(() => undefined);
+                  },
+                  () => undefined,
+                  { maximumAge: 10 * 60 * 1000, timeout: 6000 }
+                );
+              })
+              .catch(() => undefined);
+          }
+        }
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not load people right now.');
       } finally {
         if (initial) setLoading(false);
         if (append) setLoadingMore(false);
-        if (reqId === feedRequestSeq.current) setCategoryLoading(false);
+        if (reqId === feedRequestSeq.current) {
+          setCategoryLoading(false);
+          setFeedRefreshing(false);
+        }
       }
     },
     [exploreTag?.dbId, feedTag, router]
@@ -438,8 +523,23 @@ function DiscoverContent() {
   }, [activePool, exploreCounts]);
 
   const visibleMembers = useMemo(() => {
+    const limitKm = maxDistanceToKm(prefs.maxDistance, settings.distanceUnit);
+    const wantAudience = audienceToInterestedIn(prefs.lookingForAudience);
+
     const filtered = activePool.filter(person => {
       if (exploreTag && !matchesExploreCategoryClient(person, exploreTag.dbId)) {
+        return false;
+      }
+      if (wantAudience !== 'everyone') {
+        const g = preferenceForGender(person.gender);
+        if (g && g !== wantAudience) return false;
+      }
+      if (
+        prefs.distanceOnlyInRange &&
+        typeof person.distance_km === 'number' &&
+        !Number.isNaN(person.distance_km) &&
+        person.distance_km > limitKm
+      ) {
         return false;
       }
       if (
@@ -455,24 +555,47 @@ function DiscoverContent() {
         return false;
       }
       if (prefs.hasBioOnly && (person.bio ?? '').trim().length < 35) return false;
+      const ex = person.profile_extras;
       if (
         prefs.lookingForGoal &&
-        !(person.profile_extras?.relationshipGoal ?? '')
-          .toLowerCase()
-          .includes(prefs.lookingForGoal.toLowerCase())
+        !(ex?.relationshipGoal ?? '').toLowerCase().includes(prefs.lookingForGoal.toLowerCase())
       ) {
         return false;
       }
-      if (
-        prefs.zodiac &&
-        !(person.profile_extras?.zodiac ?? '').toLowerCase().includes(prefs.zodiac.toLowerCase())
-      ) {
+      if (prefs.zodiac && !(ex?.zodiac ?? '').toLowerCase().includes(prefs.zodiac.toLowerCase())) {
+        return false;
+      }
+      if (prefs.education && (ex?.education ?? '').toLowerCase() !== prefs.education.toLowerCase()) {
+        return false;
+      }
+      if (prefs.familyPlans && (ex?.familyPlans ?? '').toLowerCase() !== prefs.familyPlans.toLowerCase()) {
+        return false;
+      }
+      if (prefs.communicationStyle && (ex?.communicationStyle ?? '').toLowerCase() !== prefs.communicationStyle.toLowerCase()) {
+        return false;
+      }
+      if (prefs.loveStyle && (ex?.loveStyle ?? '').toLowerCase() !== prefs.loveStyle.toLowerCase()) {
+        return false;
+      }
+      if (prefs.pets && (ex?.pets ?? '').toLowerCase() !== prefs.pets.toLowerCase()) {
+        return false;
+      }
+      if (prefs.drinking && (ex?.drinking ?? '').toLowerCase() !== prefs.drinking.toLowerCase()) {
+        return false;
+      }
+      if (prefs.smoking && (ex?.smoking ?? '').toLowerCase() !== prefs.smoking.toLowerCase()) {
+        return false;
+      }
+      if (prefs.workout && (ex?.workout ?? '').toLowerCase() !== prefs.workout.toLowerCase()) {
+        return false;
+      }
+      if (prefs.socialMedia && (ex?.socialMedia ?? '').toLowerCase() !== prefs.socialMedia.toLowerCase()) {
         return false;
       }
       if (
         prefs.selectedLanguages.length > 0 &&
         !prefs.selectedLanguages.some(lang =>
-          (person.profile_extras?.languages ?? []).some(l => l.toLowerCase() === lang.toLowerCase())
+          (ex?.languages ?? []).some(l => l.toLowerCase() === lang.toLowerCase())
         )
       ) {
         return false;
@@ -487,12 +610,12 @@ function DiscoverContent() {
       }
       if (feedTag === 'music') {
         const hasMusic =
-          Boolean(person.profile_extras?.listening || person.profile_extras?.topArtists) ||
+          Boolean(ex?.listening || ex?.topArtists) ||
           Boolean(person.interests?.some(v => /music|jazz|soul|afro|concert|vinyl/i.test(v)));
         if (!hasMusic) return false;
       }
       if (feedTag === 'astrology') {
-        const z = person.profile_extras?.zodiac ?? '';
+        const z = ex?.zodiac ?? '';
         if (!z) return false;
         if (zodiacFilter !== 'All Signs' && !z.toLowerCase().includes(zodiacFilter.toLowerCase())) {
           return false;
@@ -504,15 +627,28 @@ function DiscoverContent() {
       return true;
     });
 
-    if (prefs.sortOrder === 'age-youngest') filtered.sort((a, b) => a.age - b.age);
-    else if (prefs.sortOrder === 'age-oldest') filtered.sort((a, b) => b.age - a.age);
-    else if (prefs.sortOrder === 'name') filtered.sort((a, b) => a.display_name.localeCompare(b.display_name));
-    else if (feedTag === 'recent') {
-      filtered.sort(
-        (a, b) =>
-          new Date(b.last_active_at ?? 0).getTime() - new Date(a.last_active_at ?? 0).getTime()
-      );
-    }
+    const outOfDistRank = (p: Member) =>
+      typeof p.distance_km === 'number' && !Number.isNaN(p.distance_km) && p.distance_km > limitKm ? 1 : 0;
+    const outOfAgeRank = (p: Member) =>
+      p.age < prefs.ageMin || p.age > prefs.ageMax ? 1 : 0;
+
+    filtered.sort((a, b) => {
+      if (!prefs.distanceOnlyInRange) {
+        const dDiff = outOfDistRank(a) - outOfDistRank(b);
+        if (dDiff !== 0) return dDiff;
+      }
+      if (!prefs.ageOnlyInRange) {
+        const aDiff = outOfAgeRank(a) - outOfAgeRank(b);
+        if (aDiff !== 0) return aDiff;
+      }
+      if (prefs.sortOrder === 'age-youngest') return a.age - b.age;
+      if (prefs.sortOrder === 'age-oldest') return b.age - a.age;
+      if (prefs.sortOrder === 'name') return a.display_name.localeCompare(b.display_name);
+      if (feedTag === 'recent') {
+        return new Date(b.last_active_at ?? 0).getTime() - new Date(a.last_active_at ?? 0).getTime();
+      }
+      return 0;
+    });
 
     if (pinnedId) {
       const idx = filtered.findIndex(person => person.id === pinnedId);
@@ -527,17 +663,8 @@ function DiscoverContent() {
     exploreTag,
     feedTag,
     pinnedId,
-    prefs.ageMax,
-    prefs.ageMin,
-    prefs.ageOnlyInRange,
-    prefs.cityFilter,
-    prefs.hasBioOnly,
-    prefs.lookingForGoal,
-    prefs.minPhotos,
-    prefs.selectedInterests,
-    prefs.selectedLanguages,
-    prefs.sortOrder,
-    prefs.zodiac,
+    prefs,
+    settings.distanceUnit,
     zodiacFilter,
   ]);
 
@@ -578,6 +705,13 @@ function DiscoverContent() {
   const like = useCallback(
     async (person: Member, openerMessage?: string, priorityLabel?: string) => {
       if (!myProfile || pendingSwipeIds.current.has(person.id)) return;
+      const isSuperLike = Boolean(priorityLabel && /super|priority/i.test(priorityLabel));
+      if (isSuperLike && !hasGoldAccess(settings.membershipTier)) {
+        openGoldPrompt(
+          'Super Like is included with VELO Gold — on the same package as See Who Likes You and Unlimited Rewinds.'
+        );
+        return;
+      }
       pendingSwipeIds.current.add(person.id);
 
       // Instant 0ms optimistic UI transition
@@ -589,7 +723,7 @@ function DiscoverContent() {
       if (pinnedId === person.id) setPinnedId(null);
       setDetailMember(curr => (curr?.id === person.id ? null : curr));
       if (priorityLabel) {
-        setNotice(`${priorityLabel} sent to ${person.display_name}!`);
+        setNotice(`${isSuperLike ? 'Super Like' : priorityLabel} sent to ${person.display_name}!`);
       } else {
         setNotice('');
       }
@@ -605,14 +739,27 @@ function DiscoverContent() {
           memberIdRef.current = session.user.id;
         }
 
-        const { data, error: swipeError } = await supabase.rpc('swipe_decision', {
+        const openerVal = openerMessage?.trim() ? openerMessage.trim().slice(0, 2000) : null;
+        let rpcResult = await supabase.rpc('swipe_decision', {
           p_target_id: person.id,
           p_action: 'like',
-          p_opener: openerMessage?.trim() ? openerMessage.trim().slice(0, 2000) : null,
+          p_opener: openerVal,
+          p_is_priority: isSuperLike,
         });
-        if (swipeError) throw swipeError;
+        if (
+          rpcResult.error &&
+          (rpcResult.error.code === 'PGRST202' || rpcResult.error.code === '42883')
+        ) {
+          // Fallback for databases that have not applied the 4-arg migration yet
+          rpcResult = await supabase.rpc('swipe_decision', {
+            p_target_id: person.id,
+            p_action: 'like',
+            p_opener: openerVal,
+          });
+        }
+        if (rpcResult.error) throw rpcResult.error;
 
-        const res = data as { matched?: boolean; match_id?: string | null } | null;
+        const res = rpcResult.data as { matched?: boolean; match_id?: string | null } | null;
         if (res?.matched) {
           if (res.match_id) {
             setMatchedChat({ matchId: String(res.match_id), name: person.display_name });
@@ -623,12 +770,17 @@ function DiscoverContent() {
       } catch (e) {
         // Roll back on persistence error
         setLikedIds(current => current.filter(itemId => itemId !== person.id));
-        setError(e instanceof Error ? e.message : 'Could not send your like. Please try again.');
+        const msg = e instanceof Error ? e.message : 'Could not send your like. Please try again.';
+        if (/velo gold/i.test(msg)) {
+          openGoldPrompt(msg);
+        } else {
+          setError(msg);
+        }
       } finally {
         pendingSwipeIds.current.delete(person.id);
       }
     },
-    [myProfile, pinnedId, router]
+    [myProfile, openGoldPrompt, pinnedId, router, settings.membershipTier]
   );
 
   const pass = useCallback(
@@ -672,6 +824,12 @@ function DiscoverContent() {
   );
 
   const rewindLastPass = useCallback(async () => {
+    if (!hasGoldAccess(settings.membershipTier)) {
+      openGoldPrompt(
+        'Rewind is included with VELO Gold — on the same package as See Who Likes You and Super Likes.'
+      );
+      return;
+    }
     if (!sessionPassHistory.length) return;
     const lastId = sessionPassHistory[sessionPassHistory.length - 1];
     if (pendingSwipeIds.current.has(lastId)) return;
@@ -687,31 +845,32 @@ function DiscoverContent() {
 
     try {
       const supabase = createClient();
-      const userId = memberIdRef.current;
-      let resolvedUserId = userId;
-      if (!resolvedUserId) {
+      if (!memberIdRef.current) {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.user) {
           router.replace('/auth');
           return;
         }
-        resolvedUserId = session.user.id;
-        memberIdRef.current = resolvedUserId;
+        memberIdRef.current = session.user.id;
       }
-      const { error: delError } = await supabase
-        .from('user_passes')
-        .delete()
-        .eq('user_id', resolvedUserId)
-        .eq('passed_user_id', lastId);
-      if (delError) throw delError;
+      const { error: rewindError } = await supabase.rpc('swipe_decision', {
+        p_target_id: lastId,
+        p_action: 'rewind',
+      });
+      if (rewindError) throw rewindError;
     } catch (e) {
       setPassedIds(current => (current.includes(lastId) ? current : [...current, lastId]));
       setSessionPassHistory(current => (current.includes(lastId) ? current : [...current, lastId]));
-      setError(e instanceof Error ? e.message : 'Could not rewind right now.');
+      const msg = e instanceof Error ? e.message : 'Could not rewind right now.';
+      if (/velo gold/i.test(msg)) {
+        openGoldPrompt(msg);
+      } else {
+        setError(msg);
+      }
     } finally {
       pendingSwipeIds.current.delete(lastId);
     }
-  }, [router, sessionPassHistory]);
+  }, [openGoldPrompt, router, sessionPassHistory, settings.membershipTier]);
 
   useEffect(() => {
     if (viewMode !== 'deck' || loading || !topCard || reportingPerson || blockingPerson || impressionPerson || prefsOpen || detailMember) {
@@ -817,9 +976,23 @@ function DiscoverContent() {
     prefs.cityFilter.trim() ||
       prefs.sortOrder !== 'recommended' ||
       prefs.hasBioOnly ||
-      prefs.ageOnlyInRange ||
+      prefs.minPhotos > 1 ||
+      prefs.maxDistance !== DEFAULT_PREFS.maxDistance ||
+      prefs.ageMin !== DEFAULT_PREFS.ageMin ||
+      prefs.ageMax !== DEFAULT_PREFS.ageMax ||
+      prefs.lookingForAudience !== DEFAULT_PREFS.lookingForAudience ||
       prefs.lookingForGoal ||
       prefs.zodiac ||
+      prefs.education ||
+      prefs.familyPlans ||
+      prefs.communicationStyle ||
+      prefs.loveStyle ||
+      prefs.pets ||
+      prefs.drinking ||
+      prefs.smoking ||
+      prefs.workout ||
+      prefs.socialMedia ||
+      prefs.selectedLanguages.length ||
       prefs.selectedInterests.length ||
       exploreTag ||
       (feedTag === 'astrology' && zodiacFilter !== 'All Signs')
@@ -831,23 +1004,137 @@ function DiscoverContent() {
     [hangoutEvents, hangoutTopic]
   );
 
-  function updatePrefs(next: VeloPrefsState) {
+  const persistPrefsAndRefresh = useCallback(
+    async (next: VeloPrefsState, opts: { refreshFeed?: boolean } = {}) => {
+      const userId = memberIdRef.current;
+      if (!userId) return;
+      const { refreshFeed = true } = opts;
+      setPrefsSaving(true);
+      try {
+        const client = createClient();
+        const audienceChanged = next.lookingForAudience !== lastSavedAudienceRef.current;
+        await Promise.all([
+          saveMemberSettings(client, userId, { preferences: next }),
+          audienceChanged ? syncAudienceToProfile(client, userId, next.lookingForAudience) : Promise.resolve(),
+        ]);
+        if (audienceChanged) {
+          lastSavedAudienceRef.current = next.lookingForAudience;
+          const normalized = audienceToInterestedIn(next.lookingForAudience);
+          setMyProfile(curr => (curr ? { ...curr, interested_in: [normalized] } : curr));
+        }
+        if (refreshFeed) {
+          await fetchFeedPage({
+            offset: 0,
+            append: false,
+            tag: feedTag,
+            exploreDbId: exploreTag?.dbId ?? '',
+          });
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not save discovery preferences to database.');
+      } finally {
+        setPrefsSaving(false);
+      }
+    },
+    [exploreTag?.dbId, feedTag, fetchFeedPage]
+  );
+
+  function updatePrefs(next: VeloPrefsState, immediate = false) {
     setPrefs(next);
     writeLocalState(PREFS_STORAGE_KEY, next);
-    if (prefsSaveTimer.current) clearTimeout(prefsSaveTimer.current);
+    pendingPrefsRef.current = next;
+    if (prefsSaveTimer.current) {
+      clearTimeout(prefsSaveTimer.current);
+      prefsSaveTimer.current = null;
+    }
+    if (immediate) {
+      pendingPrefsRef.current = null;
+      void persistPrefsAndRefresh(next, { refreshFeed: true });
+      return;
+    }
     prefsSaveTimer.current = setTimeout(() => {
-      if (memberIdRef.current) {
-        void saveMemberSettings(createClient(), memberIdRef.current, { preferences: next })
-          .catch(error => setError(error instanceof Error ? error.message : 'Could not save discovery preferences.'));
+      prefsSaveTimer.current = null;
+      const toSave = pendingPrefsRef.current;
+      pendingPrefsRef.current = null;
+      if (toSave) {
+        void persistPrefsAndRefresh(toSave, { refreshFeed: true });
       }
     }, 450);
   }
 
+  function flushPendingPrefs() {
+    if (prefsSaveTimer.current) {
+      clearTimeout(prefsSaveTimer.current);
+      prefsSaveTimer.current = null;
+    }
+    const toSave = pendingPrefsRef.current;
+    pendingPrefsRef.current = null;
+    if (toSave) {
+      void persistPrefsAndRefresh(toSave, { refreshFeed: true });
+    }
+  }
+
+  async function refreshMyLocation() {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setError('Location services are not supported on this device.');
+      return;
+    }
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          timeout: 10000,
+          maximumAge: 60 * 1000,
+        });
+      });
+      await syncMemberLocation(createClient(), pos.coords.latitude, pos.coords.longitude);
+      setMyProfile(curr => (curr ? { ...curr, has_location: true } : curr));
+      setNotice('Location updated — refreshing nearby matches.');
+      await fetchFeedPage({
+        offset: 0,
+        append: false,
+        tag: feedTag,
+        exploreDbId: exploreTag?.dbId ?? '',
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not access your GPS location. Check browser location permissions.'
+      );
+    }
+  }
+
+  const isExploreSheet = Boolean(exploreTag && viewMode !== 'explore');
+
+  useEffect(() => {
+    return () => {
+      if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
+      if (prefsSaveTimer.current) clearTimeout(prefsSaveTimer.current);
+    };
+  }, []);
+
+  function openExploreCategory(category: ExploreCategory) {
+    if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
+    setExploreTag(category);
+    setViewMode('deck');
+    setCardSlide(0);
+    setDetailsOpen(false);
+    setRadarActive(true);
+    radarTimerRef.current = setTimeout(() => setRadarActive(false), 520);
+    void fetchFeedPage({
+      offset: 0,
+      append: false,
+      tag: 'foryou',
+      exploreDbId: category.dbId,
+    });
+  }
+
   return (
-    <div className={`member-shell${isDarkStage ? ' is-dark' : ''}`}>
+    <div className={`member-shell${isDarkStage ? ' is-dark' : ''}${isExploreSheet ? ' is-explore-sheet' : ''}`}>
       <MemberNav variant={isDarkStage ? 'dark' : 'light'} />
-      <main className={viewMode === 'deck' ? 'swipe-main' : 'page-main'}>
-        {exploreTag && viewMode !== 'explore' ? (
+      <main className={viewMode === 'deck' ? `swipe-main${isExploreSheet ? ' exp-sheet-main' : ''}` : `page-main${isExploreSheet ? ' exp-sheet-grid-main' : ''}`}>
+        {isExploreSheet && exploreTag ? (
           <ExploreCategoryHeader
             title={exploreTag.title}
             art={exploreTag.art}
@@ -855,7 +1142,11 @@ function DiscoverContent() {
             activeNowCount={visibleMembers.filter(m => isActiveNow(m.last_active_at)).length}
             viewMode={viewMode === 'grid' ? 'grid' : 'stack'}
             hasFilters={hasFilters}
+            canRewind={!goldUnlocked || sessionPassHistory.length > 0}
+            onRewind={() => void rewindLastPass()}
             onBack={() => {
+              if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
+              setRadarActive(false);
               setExploreTag(null);
               setViewMode('explore');
               void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: '' });
@@ -1097,11 +1388,41 @@ function DiscoverContent() {
           </p>
         )}
 
+        {notice && !error && (
+          <p className="banner-notice" role="status" style={{ margin: '0 auto 10px', maxWidth: 420 }}>
+            {notice}
+          </p>
+        )}
+
+        {(feedRefreshing || prefsSaving) && !loading && !categoryLoading && (
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <VeloSyncPill
+              label={prefsSaving ? 'Saving preferences…' : 'Updating matches…'}
+              dark={isDarkStage}
+            />
+          </div>
+        )}
+
         {loading ? (
-          <p className="status-text">Finding compatible people…</p>
+          viewMode === 'explore' ? (
+            <section aria-label="Loading Explore categories" aria-busy="true">
+              <div className="explore-skeleton-sub" />
+              <div className="explore-grid">
+                {[0, 1, 2, 3, 4, 5].map(idx => (
+                  <div key={idx} className="explore-tile-skeleton" />
+                ))}
+              </div>
+            </section>
+          ) : (
+            <SwipeDeckSkeleton dark={isDarkStage} />
+          )
+        ) : isExploreSheet && (categoryLoading || radarActive) && viewMode === 'deck' ? (
+          <ExploreRadarLoader avatarUrl={myProfile?.avatar_url} />
+        ) : feedRefreshing && viewMode === 'deck' && visibleMembers.length === 0 ? (
+          <SwipeDeckSkeleton dark={isDarkStage} />
         ) : viewMode === 'explore' ? (
           <section aria-label="Explore categories">
-            <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--ink-muted)' }}>
+            <p className="explore-subtitle">
               Find people with similar relationship goals
             </p>
             <div className="explore-grid">
@@ -1110,37 +1431,30 @@ function DiscoverContent() {
                   key={category.id}
                   type="button"
                   className="explore-tile"
-                  onClick={() => {
-                    setExploreTag(category);
-                    setViewMode('grid');
-                    void fetchFeedPage({
-                      offset: 0,
-                      append: false,
-                      tag: 'foryou',
-                      exploreDbId: category.dbId,
-                    });
-                  }}
+                  onClick={() => openExploreCategory(category)}
                 >
                   <div className="explore-tile-art">
                     <ExploreIllustration art={category.art} />
                   </div>
                   <div className="explore-tile-foot">
                     <strong>{category.title}</strong>
-                    <span className="explore-tile-count tabular-nums">{category.count}</span>
+                    <span className="explore-tile-count tabular-nums">
+                      {formatExploreCount(category.count)}
+                    </span>
                   </div>
                 </button>
               ))}
             </div>
           </section>
-        ) : visibleMembers.length === 0 && !categoryLoading ? (
+        ) : visibleMembers.length === 0 && !categoryLoading && !feedRefreshing ? (
           <div className="empty-state">
             <h2>
-              {hasFilters ? 'No matches in this view.' : 'You have seen everyone for now.'}
+              {hasFilters ? 'No matches in this range.' : 'You have seen everyone for now.'}
             </h2>
             <p>
               {hasFilters
-                ? 'Adjust your preferences or switch back to For You to see more profiles.'
-                : 'Rewind your last pass for free or check your active matches.'}
+                ? `No profiles matched your current filters (within ${prefs.maxDistance} ${settings.distanceUnit}, ages ${prefs.ageMin}–${prefs.ageMax}). Widen your preferences or reset to see more people.`
+                : 'Check your active matches, or unlock VELO Gold to rewind your last pass.'}
             </p>
             <div className="card-action-row" style={{ justifyContent: 'center' }}>
               {sessionPassHistory.length > 0 && (
@@ -1149,7 +1463,7 @@ function DiscoverContent() {
                   className="btn-primary"
                   onClick={() => void rewindLastPass()}
                 >
-                  ↩ Rewind last pass
+                  {goldUnlocked ? '↩ Rewind last pass' : '↩ Rewind · VELO Gold'}
                 </button>
               )}
               {hasFilters && (
@@ -1157,13 +1471,14 @@ function DiscoverContent() {
                   type="button"
                   className="btn-secondary"
                   onClick={() => {
-                    updatePrefs(DEFAULT_PREFS);
+                    updatePrefs(DEFAULT_PREFS, true);
                     setExploreTag(null);
                     setZodiacFilter('All Signs');
-                    switchFeedTag('foryou');
+                    setFeedTag('foryou');
+                    setViewMode('deck');
                   }}
                 >
-                  Go to For You
+                  Reset filters
                 </button>
               )}
               {!hasFilters && members.length === 0 && (
@@ -1174,9 +1489,9 @@ function DiscoverContent() {
             </div>
           </div>
         ) : viewMode === 'deck' && topCard ? (
-          <div className="swipe-stage-layout single-column">
+          <div className={`swipe-stage-layout single-column${isExploreSheet ? ' exp-deck-layout' : ''}`}>
             <div className="swipe-deck-column">
-              <div className="swipe-card-stack">
+              <div className={`swipe-card-stack${isExploreSheet ? ' exp-deck-stack' : ''}`}>
                 {nextCard && isSafeImageUrl(nextCard.avatar_url) && !brokenImages[nextCard.id] && (
                   <div className="swipe-card-behind" aria-hidden="true">
                     <Image unoptimized width={1200} height={1200} src={nextCard.avatar_url} alt="" referrerPolicy="no-referrer" />
@@ -1184,7 +1499,7 @@ function DiscoverContent() {
                 )}
 
                 <article
-                  className="swipe-card"
+                  className={`swipe-card${isExploreSheet ? ' exp-video-card' : ''}`}
                   key={topCard.id}
                   style={{
                     transform: `translate3d(${dragOffset}px, ${Math.abs(dragOffset) * 0.05}px, 0) rotate(${dragOffset * 0.03}deg)`,
@@ -1264,18 +1579,39 @@ function DiscoverContent() {
                     />
                   </div>
 
-                  {swipeStamp === 'like' && (
-                    <span className="swipe-stamp swipe-stamp-like">LIKE</span>
-                  )}
-                  {swipeStamp === 'pass' && (
-                    <span className="swipe-stamp swipe-stamp-pass">NOPE</span>
-                  )}
+                  {swipeStamp === 'like' &&
+                    (isExploreSheet ? (
+                      <span className="exp-drag-stamp is-like" aria-hidden="true">
+                        <svg width="56" height="56" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                        </svg>
+                      </span>
+                    ) : (
+                      <span className="swipe-stamp swipe-stamp-like">LIKE</span>
+                    ))}
+                  {swipeStamp === 'pass' &&
+                    (isExploreSheet ? (
+                      <span className="exp-drag-stamp is-pass" aria-hidden="true">
+                        <svg width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round">
+                          <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                      </span>
+                    ) : (
+                      <span className="swipe-stamp swipe-stamp-pass">NOPE</span>
+                    ))}
 
                   <div className="swipe-card-scrim" />
 
-                  <div className="swipe-card-bottom">
+                  <div className={`swipe-card-bottom${isExploreSheet ? ' is-explore-bottom' : ''}`}>
                     <div className="swipe-card-overlay">
-                      {feedTag === 'doubledate' && nextCard ? (
+                      {isExploreSheet ? (
+                        isActiveNow(topCard.last_active_at) ? (
+                          <div className="exp-card-status-pill">
+                            <span className="swipe-active-dot" aria-hidden="true" />
+                            <span>Active</span>
+                          </div>
+                        ) : null
+                      ) : feedTag === 'doubledate' && nextCard ? (
                         <span className="double-date-banner-pill">🥂 Double Date · Match with pairs</span>
                       ) : feedTag === 'hangouts' ? (
                         <span className="double-date-banner-pill" style={{ borderColor: '#1ee598', color: '#6ee7b7', background: 'rgba(6,46,33,0.75)' }}>
@@ -1380,31 +1716,34 @@ function DiscoverContent() {
                             </span>
                             <p className="swipe-section-value">
                               {topCard.profile_extras?.relationshipGoal ||
+                                exploreTag?.title ||
                                 (topCard.interested_in?.[0]
                                   ? `Interested in ${topCard.interested_in[0]}`
                                   : 'Mutual connection')}
                             </p>
                           </div>
-                          <div className="swipe-card-chips">
-                            <span className="swipe-card-chip accent">{topCard.city}</span>
-                            <span className="swipe-card-chip tabular-nums">
-                              {formatDistanceLabel(topCard.distance_km, settings.distanceUnit)}
-                            </span>
-                            {topPhotos.length > 1 && (
+                          {!isExploreSheet && (
+                            <div className="swipe-card-chips">
+                              <span className="swipe-card-chip accent">{topCard.city}</span>
                               <span className="swipe-card-chip tabular-nums">
-                                📷 {topPhotos.length} photos
+                                {formatDistanceLabel(topCard.distance_km, settings.distanceUnit)}
                               </span>
-                            )}
-                            {feedTag === 'astrology' && zodiacBadge && (
-                              <span className="swipe-card-chip">{zodiacBadge}</span>
-                            )}
-                            {feedTag === 'music' && topCard.profile_extras?.topArtists && (
-                              <span className="swipe-card-chip">{topCard.profile_extras.topArtists}</span>
-                            )}
-                            {(topCard.interests ?? []).slice(0, 2).map(interest => (
-                              <span key={interest} className="swipe-card-chip">{interest}</span>
-                            ))}
-                          </div>
+                              {topPhotos.length > 1 && (
+                                <span className="swipe-card-chip tabular-nums">
+                                  📷 {topPhotos.length} photos
+                                </span>
+                              )}
+                              {feedTag === 'astrology' && zodiacBadge && (
+                                <span className="swipe-card-chip">{zodiacBadge}</span>
+                              )}
+                              {feedTag === 'music' && topCard.profile_extras?.topArtists && (
+                                <span className="swipe-card-chip">{topCard.profile_extras.topArtists}</span>
+                              )}
+                              {(topCard.interests ?? []).slice(0, 2).map(interest => (
+                                <span key={interest} className="swipe-card-chip">{interest}</span>
+                              ))}
+                            </div>
+                          )}
                         </>
                       ) : cardSlide % 3 === 1 ? (
                         <>
@@ -1437,78 +1776,165 @@ function DiscoverContent() {
                       )}
                     </div>
 
-                    <div className={`swipe-action-dock${exploreTag ? ' light-dock' : ''}`} aria-label="Profile decisions">
-                      <button
-                        type="button"
-                        className="dock-btn dock-btn-sm dock-btn-rewind"
-                        onClick={() => void rewindLastPass()}
-                        disabled={!sessionPassHistory.length || Boolean(busyId)}
-                        aria-label="Rewind last pass"
-                        title="Free rewind (Z)"
-                      >
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                          <path d="M3 7v6h6" />
-                          <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
-                        </svg>
-                      </button>
+                    {!isExploreSheet && (
+                      <div className="swipe-action-dock" aria-label="Profile decisions">
+                        <button
+                          type="button"
+                          className="dock-btn dock-btn-sm dock-btn-rewind"
+                          onClick={() => void rewindLastPass()}
+                          disabled={(goldUnlocked && !sessionPassHistory.length) || Boolean(busyId)}
+                          aria-label={goldUnlocked ? 'Rewind last pass' : 'Rewind last pass (VELO Gold)'}
+                          title={goldUnlocked ? 'Rewind last pass (Z)' : 'Rewind · VELO Gold'}
+                        >
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                            <path d="M3 7v6h6" />
+                            <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                          </svg>
+                          {!goldUnlocked && (
+                            <span className="dock-gold-dot" aria-hidden="true">★</span>
+                          )}
+                        </button>
 
-                      <button
-                        type="button"
-                        className="dock-btn dock-btn-lg dock-btn-pass"
-                        onClick={() => void pass(topCard.id)}
-                        disabled={busyId === topCard.id}
-                        aria-label={`Pass on ${topCard.display_name}`}
-                        title="Pass (Left arrow)"
-                      >
-                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
-                          <path d="M18 6 6 18M6 6l12 12" />
-                        </svg>
-                      </button>
+                        <button
+                          type="button"
+                          className="dock-btn dock-btn-lg dock-btn-pass"
+                          onClick={() => void pass(topCard.id)}
+                          disabled={busyId === topCard.id}
+                          aria-label={`Pass on ${topCard.display_name}`}
+                          title="Pass (Left arrow)"
+                        >
+                          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
+                            <path d="M18 6 6 18M6 6l12 12" />
+                          </svg>
+                        </button>
 
-                      <button
-                        type="button"
-                        className="dock-btn dock-btn-sm dock-btn-super"
-                        onClick={() => void like(topCard, undefined, 'Priority like')}
-                        disabled={busyId === topCard.id}
-                        aria-label={`Priority like ${topCard.display_name}`}
-                        title="Priority like"
-                      >
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                          <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                        </svg>
-                      </button>
+                        <button
+                          type="button"
+                          className="dock-btn dock-btn-sm dock-btn-super"
+                          onClick={() => void like(topCard, undefined, 'Super Like')}
+                          disabled={busyId === topCard.id}
+                          aria-label={goldUnlocked ? `Super Like ${topCard.display_name}` : `Super Like ${topCard.display_name} (VELO Gold)`}
+                          title={goldUnlocked ? 'Super Like' : 'Super Like · VELO Gold'}
+                        >
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                          </svg>
+                          {!goldUnlocked && (
+                            <span className="dock-gold-dot" aria-hidden="true">★</span>
+                          )}
+                        </button>
 
-                      <button
-                        type="button"
-                        className="dock-btn dock-btn-lg dock-btn-like"
-                        onClick={() => void like(topCard)}
-                        disabled={busyId === topCard.id}
-                        aria-label={`Like ${topCard.display_name}`}
-                        title="Like (Right arrow)"
-                      >
-                        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
-                          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                        </svg>
-                      </button>
+                        <button
+                          type="button"
+                          className="dock-btn dock-btn-lg dock-btn-like"
+                          onClick={() => void like(topCard)}
+                          disabled={busyId === topCard.id}
+                          aria-label={`Like ${topCard.display_name}`}
+                          title="Like (Right arrow)"
+                        >
+                          <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                          </svg>
+                        </button>
 
-                      <button
-                        type="button"
-                        className="dock-btn dock-btn-sm dock-btn-impression"
-                        onClick={() => {
-                          setImpressionPerson(topCard);
-                          setImpressionDraft('');
-                        }}
-                        disabled={busyId === topCard.id}
-                        aria-label={`Send First Impression to ${topCard.display_name}`}
-                        title="First Impression"
-                      >
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                          <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
-                        </svg>
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          className="dock-btn dock-btn-sm dock-btn-impression"
+                          onClick={() => {
+                            setImpressionPerson(topCard);
+                            setImpressionDraft('');
+                          }}
+                          disabled={busyId === topCard.id}
+                          aria-label={`Send First Impression to ${topCard.display_name}`}
+                          title="First Impression"
+                        >
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+                          </svg>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </article>
+
+                {isExploreSheet && (
+                  <div className="swipe-action-dock light-dock exp-floating-dock" aria-label="Profile decisions">
+                    <button
+                      type="button"
+                      className="dock-btn dock-btn-sm exp-dock-rewind"
+                      onClick={() => void rewindLastPass()}
+                      disabled={(goldUnlocked && !sessionPassHistory.length) || Boolean(busyId)}
+                      aria-label={goldUnlocked ? 'Rewind last pass' : 'Rewind last pass (VELO Gold)'}
+                      title={goldUnlocked ? 'Rewind last pass (Z)' : 'Rewind · VELO Gold'}
+                    >
+                      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M3 7v6h6" />
+                        <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                      </svg>
+                      {!goldUnlocked && (
+                        <span className="dock-gold-dot" aria-hidden="true">★</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="dock-btn dock-btn-lg exp-dock-pass"
+                      onClick={() => void pass(topCard.id)}
+                      disabled={busyId === topCard.id}
+                      aria-label={`Pass on ${topCard.display_name}`}
+                      title="Pass (Left arrow)"
+                    >
+                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round">
+                        <path d="M18 6 6 18M6 6l12 12" />
+                      </svg>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="dock-btn dock-btn-sm exp-dock-super"
+                      onClick={() => void like(topCard, undefined, 'Super Like')}
+                      disabled={busyId === topCard.id}
+                      aria-label={goldUnlocked ? `Super Like ${topCard.display_name}` : `Super Like ${topCard.display_name} (VELO Gold)`}
+                      title={goldUnlocked ? 'Super Like' : 'Super Like · VELO Gold'}
+                    >
+                      <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                      </svg>
+                      {!goldUnlocked && (
+                        <span className="dock-gold-dot" aria-hidden="true">★</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="dock-btn dock-btn-lg exp-dock-like"
+                      onClick={() => void like(topCard)}
+                      disabled={busyId === topCard.id}
+                      aria-label={`Like ${topCard.display_name}`}
+                      title="Like (Right arrow)"
+                    >
+                      <svg width="29" height="29" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                      </svg>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="dock-btn dock-btn-sm exp-dock-impression"
+                      onClick={() => {
+                        setImpressionPerson(topCard);
+                        setImpressionDraft('');
+                      }}
+                      disabled={busyId === topCard.id}
+                      aria-label={`Send First Impression to ${topCard.display_name}`}
+                      title="First Impression"
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M21.4 3.4a1 1 0 0 0-1.05-.24l-17 6.3a1 1 0 0 0-.06 1.85l6.86 2.86 2.86 6.86a1 1 0 0 0 .92.62h.04a1 1 0 0 0 .91-.69l6.3-17a1 1 0 0 0-.24-1.06l.46.5Z" />
+                      </svg>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1555,7 +1981,7 @@ function DiscoverContent() {
               }}
               onPriorityLike={id => {
                 const found = visibleMembers.find(m => m.id === id);
-                if (found) void like(found, undefined, 'Priority like');
+                if (found) void like(found, undefined, 'Super Like');
               }}
               onBrowseCategories={
                 exploreTag
@@ -1582,9 +2008,11 @@ function DiscoverContent() {
                     })
                   }
                 >
-                  {loadingMore
-                    ? 'Loading more profiles…'
-                    : `Load more profiles (${members.length} of ${totalAvailable})`}
+                  {loadingMore ? (
+                    <VeloInlineSpinner size={14} label="Loading more profiles…" />
+                  ) : (
+                    `Load more profiles (${members.length} of ${totalAvailable})`
+                  )}
                 </button>
               </div>
             )}
@@ -1598,7 +2026,7 @@ function DiscoverContent() {
             busy={busyId === detailMember.id}
             onClose={() => setDetailMember(null)}
             onLike={() => void like(detailMember)}
-            onPriorityLike={() => void like(detailMember, undefined, 'Priority like')}
+            onPriorityLike={() => void like(detailMember, undefined, 'Super Like')}
             onPass={() => void pass(detailMember.id)}
             onFirstImpression={() => {
               const target = detailMember;
@@ -1705,24 +2133,39 @@ function DiscoverContent() {
             prefs={prefs}
             currentCity={myProfile?.city ?? ''}
             distanceUnit={settings.distanceUnit}
-            onChange={updatePrefs}
+            saving={prefsSaving}
+            hasLocation={Boolean(myProfile?.has_location)}
+            onUpdateLocation={refreshMyLocation}
+            onChange={next => updatePrefs(next, false)}
             onReset={() => {
-              updatePrefs(DEFAULT_PREFS);
+              updatePrefs(DEFAULT_PREFS, true);
               setExploreTag(null);
               setZodiacFilter('All Signs');
-              switchFeedTag('foryou');
+              setFeedTag('foryou');
+              setViewMode('deck');
               setPrefsOpen(false);
             }}
             onUpgradeTier={tier => {
+              const prevSettings = settings;
               const nextSettings = { ...settings, membershipTier: tier };
               setSettings(nextSettings);
               writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
               if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(() => undefined);
+                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings })
+                  .then(() => {
+                    setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked and saved!`);
+                  })
+                  .catch(err => {
+                    setSettings(prevSettings);
+                    writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
+                    setError(err instanceof Error ? err.message : 'Could not save your membership tier.');
+                  });
               }
-              setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked!`);
             }}
-            onClose={() => setPrefsOpen(false)}
+            onClose={() => {
+              flushPendingPrefs();
+              setPrefsOpen(false);
+            }}
           />
         )}
 
@@ -1847,16 +2290,28 @@ function DiscoverContent() {
         {tierOpen && (
           <TierPerksSheet
             initialTier="gold"
+            promptReason={tierPrompt}
             onConfirm={tier => {
+              const prevSettings = settings;
               const nextSettings = { ...settings, membershipTier: tier };
               setSettings(nextSettings);
               writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
               if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(() => undefined);
+                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings })
+                  .then(() => {
+                    setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked and saved!`);
+                  })
+                  .catch(err => {
+                    setSettings(prevSettings);
+                    writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
+                    setError(err instanceof Error ? err.message : 'Could not save your membership tier.');
+                  });
               }
-              setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked!`);
             }}
-            onClose={() => setTierOpen(false)}
+            onClose={() => {
+              setTierOpen(false);
+              setTierPrompt(undefined);
+            }}
           />
         )}
 
@@ -1928,7 +2383,15 @@ function DiscoverContent() {
 
 export default function DiscoverPage() {
   return (
-    <Suspense fallback={<div className="member-shell is-dark" />}>
+    <Suspense
+      fallback={
+        <div className="member-shell is-dark">
+          <main className="swipe-main">
+            <SwipeDeckSkeleton dark />
+          </main>
+        </div>
+      }
+    >
       <DiscoverContent />
     </Suspense>
   );

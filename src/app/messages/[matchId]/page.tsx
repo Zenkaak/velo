@@ -9,6 +9,7 @@ import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
 import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import { ChatThreadSkeleton } from '@/components/VeloLoader';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
@@ -236,8 +237,13 @@ export default function ConversationPage() {
     const nextSettings = { ...settings, mutedMatchIds: nextIds };
     setSettings(nextSettings);
     writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+    const prevSettings = settings;
     if (userId) {
-      void saveMemberSettings(createClient(), userId, { settings: nextSettings }).catch(() => undefined);
+      void saveMemberSettings(createClient(), userId, { settings: nextSettings }).catch(err => {
+        setSettings(prevSettings);
+        writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
+        setError(err instanceof Error ? err.message : 'Could not save mute setting.');
+      });
     }
     setNotice(
       isMuted
@@ -295,7 +301,7 @@ export default function ConversationPage() {
         </div>
 
         {loading ? (
-          <p className="status-text">Opening your conversation…</p>
+          <ChatThreadSkeleton />
         ) : error && !person ? (
           <div className="empty-state">
             <h2>Conversation unavailable</h2>

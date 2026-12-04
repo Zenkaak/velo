@@ -2,6 +2,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  audienceToInterestedIn,
   normalizeProfileExtras,
   type VeloPrefsState,
   type VeloProfileExtras,
@@ -58,4 +59,39 @@ export async function saveMemberSettings(
     return;
   }
   if (insertError) throw insertError;
+}
+
+export async function syncAudienceToProfile(
+  client: SupabaseClient,
+  userId: string,
+  lookingForAudience: string
+) {
+  const normalized = audienceToInterestedIn(lookingForAudience);
+  const { error } = await client
+    .from('profiles')
+    .update({ interested_in: [normalized], updated_at: new Date().toISOString() })
+    .eq('id', userId);
+  if (error) throw error;
+}
+
+export async function syncMemberLocation(
+  client: SupabaseClient,
+  latitude: number,
+  longitude: number
+) {
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    throw new Error('Invalid location coordinates.');
+  }
+  const { error } = await client.rpc('update_member_presence', {
+    p_latitude: latitude,
+    p_longitude: longitude,
+  });
+  if (error) throw error;
 }

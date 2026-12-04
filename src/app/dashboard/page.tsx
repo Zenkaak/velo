@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import PushNotificationToggle from '@/components/PushNotificationToggle';
+import { DashboardSkeleton } from '@/components/VeloLoader';
 
 type Profile = {
   display_name: string | null;
@@ -118,7 +119,7 @@ export default function DashboardPage() {
         </div>
 
         {loading ? (
-          <p className="status-text">Loading overview…</p>
+          <DashboardSkeleton />
         ) : error ? (
           <p className="banner-error" role="alert">
             {error}

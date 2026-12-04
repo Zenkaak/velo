@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import authCouple from '@/assets/images/auth_editorial_couple_1796375634920.jpg';
+import { VeloInlineSpinner } from '@/components/VeloLoader';
 
 export default function AuthPage() {
   const router = useRouter();
@@ -148,7 +149,13 @@ export default function AuthPage() {
             </div>
 
             <button className="btn-primary auth-submit" disabled={busy}>
-              {busy ? 'Please wait…' : mode === 'signup' ? 'Create my account ↗' : 'Sign in ↗'}
+              {busy ? (
+                <VeloInlineSpinner label={mode === 'signup' ? 'Creating account…' : 'Signing in…'} />
+              ) : mode === 'signup' ? (
+                'Create my account ↗'
+              ) : (
+                'Sign in ↗'
+              )}
             </button>
           </form>
 

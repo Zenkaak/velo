@@ -6,6 +6,7 @@ import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.j
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
 import type { VeloFriend } from '@/lib/velo-local';
+import { HangoutsSkeleton } from '@/components/VeloLoader';
 
 export type HangoutEventCard = {
   id: string;
@@ -167,7 +168,7 @@ export function GroupHangoutsSheet({
         <div style={{ display: 'grid', gap: 10, marginTop: 20 }}>
           <h3 style={{ margin: 0, color: '#fff' }}>Upcoming hangouts</h3>
           {loadingEvents ? (
-            <p>Loading local plans…</p>
+            <HangoutsSkeleton count={2} />
           ) : events.length === 0 ? (
             <p>No upcoming hangouts yet. Be the first to host one.</p>
           ) : (
@@ -788,10 +789,12 @@ export function SuperLikesSheet({
 
 export function TierPerksSheet({
   initialTier = 'gold',
+  promptReason,
   onConfirm,
   onClose,
 }: {
   initialTier?: VeloTierId;
+  promptReason?: string;
   onConfirm?: (tier: VeloTierId, plan: string) => void;
   onClose: () => void;
 }) {
@@ -810,7 +813,7 @@ export function TierPerksSheet({
   > = {
     platinum: {
       label: 'VELO Platinum',
-      tagline: 'Upgrade your Likes and Super Likes with VELO Platinum.',
+      tagline: 'Everything in Gold plus top-ranked likes and weekly openers.',
       color: '#111827',
       plans: [
         { id: '1w', name: '1 Week', weekly: 'KES839.00/wk', total: 'KES839.00', badge: 'Popular' },
@@ -818,18 +821,18 @@ export function TierPerksSheet({
         { id: '6m', name: '6 Months', weekly: 'KES199.90/wk', total: 'KES4,799.00', badge: 'Best Value · Save 76%' },
       ],
       perks: [
-        'Unlimited Likes',
         'See Who Likes You',
-        'Priority Likes',
         'Unlimited Rewinds',
+        'Super Likes (Priority Likes)',
+        'Unlimited Likes',
         '1 Free Boost per month',
-        '3 Free Super Likes per week',
         '3 Free First Impressions per week',
+        'Unlimited Passport™ Mode',
       ],
     },
     gold: {
       label: 'VELO Gold',
-      tagline: 'See Who Likes You and match with them instantly with VELO Gold.',
+      tagline: 'See Who Likes You, Unlimited Rewinds, and Super Likes in one package.',
       color: '#d97706',
       plans: [
         { id: '1w', name: '1 Week', weekly: 'KES484.50/wk', total: 'KES484.50', badge: 'Popular' },
@@ -837,11 +840,11 @@ export function TierPerksSheet({
         { id: '6m', name: '6 Months', weekly: 'KES124.90/wk', total: 'KES2,997.60', badge: 'Best Value · Save 74%' },
       ],
       perks: [
-        'Unlimited Likes',
         'See Who Likes You',
         'Unlimited Rewinds',
+        'Super Likes (Priority Likes)',
+        'Unlimited Likes',
         '1 Free Boost per month',
-        '2 Free Super Likes per week',
         'Unlimited Passport™ Mode',
         'Control Your Profile & Who Sees You',
         'Hide Ads',
@@ -849,7 +852,7 @@ export function TierPerksSheet({
     },
     plus: {
       label: 'VELO Plus',
-      tagline: 'Unlimited swipes, rewinds, and Passport hopping without daily caps.',
+      tagline: 'Unlimited swipes and Passport hopping without daily caps.',
       color: '#e11d48',
       plans: [
         { id: '1w', name: '1 Week', weekly: 'KES290.00/wk', total: 'KES290.00', badge: 'Popular' },
@@ -858,7 +861,6 @@ export function TierPerksSheet({
       ],
       perks: [
         'Unlimited Likes',
-        'Unlimited Rewinds',
         'Unlimited Passport™ Mode',
         'Control Your Profile & Who Sees You',
         'Hide Ads',
@@ -911,6 +913,8 @@ export function TierPerksSheet({
             Plus
           </button>
         </div>
+
+        {promptReason && <p className="tier-prompt-banner">{promptReason}</p>}
 
         <span className="eyebrow-line" style={{ color: current.color }}>
           {current.label}

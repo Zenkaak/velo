@@ -12,6 +12,7 @@ import MemberProfileModal, {
 } from '@/components/MemberProfileModal';
 import { TierPerksSheet } from '@/components/SwipeExtrasModals';
 import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import { AlertsListSkeleton, LikesGridSkeleton } from '@/components/VeloLoader';
 import {
   DEFAULT_PREFS,
   DEFAULT_SETTINGS,
@@ -465,7 +466,7 @@ export default function NotificationsPage() {
         )}
 
         {loading ? (
-          <p className="status-text">Loading likes and alerts…</p>
+          tab === 'alerts' ? <AlertsListSkeleton count={5} /> : <LikesGridSkeleton count={4} />
         ) : tab === 'alerts' ? (
           items.length ? (
             <div className="notification-list">
@@ -706,11 +707,16 @@ export default function NotificationsPage() {
           <TierPerksSheet
             initialTier="gold"
             onConfirm={tier => {
+              const prevSettings = settings;
               const nextSettings = { ...settings, membershipTier: tier };
               setSettings(nextSettings);
               writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
               if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(() => undefined);
+                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(err => {
+                  setSettings(prevSettings);
+                  writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
+                  setError(err instanceof Error ? err.message : 'Could not save your membership tier.');
+                });
               }
             }}
             onClose={() => setUpgradeTierOpen(false)}

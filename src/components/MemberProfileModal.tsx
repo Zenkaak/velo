@@ -414,7 +414,7 @@ export default function MemberProfileModal({
                 disabled={busy}
                 onClick={onPriorityLike}
               >
-                ★ Priority
+                ★ Super Like
               </button>
             )}
             {onLike && (

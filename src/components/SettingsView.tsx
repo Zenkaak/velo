@@ -133,6 +133,7 @@ export default function SettingsView({
 
   // Interactive Videos 1-3 modals
   const [activeTierModal, setActiveTierModal] = useState<VeloTierId | null>(null);
+  const [tierPromptReason, setTierPromptReason] = useState<string | undefined>(undefined);
   const [showBoostSheet, setShowBoostSheet] = useState(false);
   const [showSuperLikesSheet, setShowSuperLikesSheet] = useState(false);
   const [showLocationSheet, setShowLocationSheet] = useState(false);
@@ -202,22 +203,43 @@ export default function SettingsView({
           <strong>VELO Platinum</strong>
           <span>Priority &amp; Openers</span>
         </button>
-        <button type="button" className="settings-tier-card gold" onClick={() => setActiveTierModal('gold')}>
+        <button
+          type="button"
+          className="settings-tier-card gold"
+          onClick={() => {
+            setTierPromptReason(undefined);
+            setActiveTierModal('gold');
+          }}
+        >
           <strong>VELO Gold</strong>
-          <span>See Who Likes You</span>
+          <span>Likes · Rewind · Super</span>
         </button>
-        <button type="button" className="settings-tier-card plus" onClick={() => setActiveTierModal('plus')}>
+        <button
+          type="button"
+          className="settings-tier-card plus"
+          onClick={() => {
+            setTierPromptReason(undefined);
+            setActiveTierModal('plus');
+          }}
+        >
           <strong>VELO Plus</strong>
           <span>Unlimited Swipes</span>
         </button>
       </div>
 
       <div className="settings-quick-tiles" aria-label="Quick discovery tools">
-        <button type="button" className="settings-quick-tile" onClick={() => setShowSuperLikesSheet(true)}>
+        <button
+          type="button"
+          className="settings-quick-tile"
+          onClick={() => {
+            setTierPromptReason('Super Likes and Unlimited Rewinds are included in VELO Gold — along with See Who Likes You.');
+            setActiveTierModal('gold');
+          }}
+        >
           <span className="settings-quick-tile-icon" aria-hidden="true">⭐</span>
           <div>
-            <strong>Get Super Likes</strong>
-            <span>Stand out fast</span>
+            <strong>Super Likes</strong>
+            <span>Included in Gold</span>
           </div>
         </button>
         <button type="button" className="settings-quick-tile" onClick={() => setShowBoostSheet(true)}>
@@ -698,14 +720,26 @@ export default function SettingsView({
             <button
               type="button"
               className={settings.distanceUnit === 'km' ? 'active' : ''}
-              onClick={() => onSettingsChange({ ...settings, distanceUnit: 'km' })}
+              onClick={() => {
+                if (settings.distanceUnit === 'km') return;
+                const converted = Math.min(200, Math.max(5, Math.round(prefs.maxDistance * 1.60934)));
+                onSettingsChange({ ...settings, distanceUnit: 'km' });
+                onPrefsChange({ ...prefs, maxDistance: converted });
+                setFeedbackNotice(`Distance unit set to kilometers (max distance: ${converted} km).`);
+              }}
             >
               Km.
             </button>
             <button
               type="button"
               className={settings.distanceUnit === 'mi' ? 'active' : ''}
-              onClick={() => onSettingsChange({ ...settings, distanceUnit: 'mi' })}
+              onClick={() => {
+                if (settings.distanceUnit === 'mi') return;
+                const converted = Math.min(200, Math.max(5, Math.round(prefs.maxDistance / 1.60934)));
+                onSettingsChange({ ...settings, distanceUnit: 'mi' });
+                onPrefsChange({ ...prefs, maxDistance: converted });
+                setFeedbackNotice(`Distance unit set to miles (max distance: ${converted} mi).`);
+              }}
             >
               Mi.
             </button>
@@ -925,11 +959,15 @@ export default function SettingsView({
       {activeTierModal && (
         <TierPerksSheet
           initialTier={activeTierModal}
+          promptReason={tierPromptReason}
           onConfirm={tier => {
             onSettingsChange({ ...settings, membershipTier: tier });
             setFeedbackNotice(`VELO ${tier.toUpperCase()} unlocked!`);
           }}
-          onClose={() => setActiveTierModal(null)}
+          onClose={() => {
+            setActiveTierModal(null);
+            setTierPromptReason(undefined);
+          }}
         />
       )}
 

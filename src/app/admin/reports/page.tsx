@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
+import { ReportsSkeleton } from '@/components/VeloLoader';
 
 type Report = {
   id: string;
@@ -194,7 +195,7 @@ export default function AdminReportsPage() {
         )}
 
         {loading ? (
-          <p className="status-text">Loading reports…</p>
+          <ReportsSkeleton count={3} />
         ) : reports.length === 0 ? (
           <div className="empty-state">
             <h2>No reports in this view.</h2>
