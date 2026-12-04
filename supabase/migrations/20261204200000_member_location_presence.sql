@@ -84,7 +84,7 @@ select jsonb_build_object(
     from people c
     where coalesce((select preferences->>'distanceOnlyInRange' from viewer),'true') <> 'true'
       or c.distance_km is null
-      or c.distance_km <= case when coalesce((select preferences->>'maxDistance' from viewer),'') ~ '^[0-9]+(\\.[0-9]+)? ((select preferences->>'maxDistance' from viewer))::double precision else 50 end
+      or c.distance_km <= case when coalesce((select preferences->>'maxDistance' from viewer),'') ~ '^[0-9]+([.][0-9]+)?$' then ((select preferences->>'maxDistance' from viewer))::double precision else 50 end
   ), '[]'::jsonb),
   'liked_ids', coalesce((select jsonb_agg(l.to_user) from public.likes l where l.from_user = (select id from viewer)), '[]'::jsonb),
   'blocked_ids', coalesce((select jsonb_agg(b.blocked_id) from public.user_blocks b where b.blocker_id = (select id from viewer)), '[]'::jsonb),
