@@ -12,14 +12,17 @@ alter table public.member_settings enable row level security;
 revoke all on table public.member_settings from anon, public;
 grant select, insert, update on table public.member_settings to authenticated;
 
+drop policy if exists "Members can read their own settings" on public.member_settings;
 create policy "Members can read their own settings"
 on public.member_settings for select to authenticated
 using ((select auth.uid()) = user_id);
 
+drop policy if exists "Members can create their own settings" on public.member_settings;
 create policy "Members can create their own settings"
 on public.member_settings for insert to authenticated
 with check ((select auth.uid()) = user_id);
 
+drop policy if exists "Members can update their own settings" on public.member_settings;
 create policy "Members can update their own settings"
 on public.member_settings for update to authenticated
 using ((select auth.uid()) = user_id)
@@ -36,6 +39,7 @@ begin
 end;
 $$;
 
+drop trigger if exists member_settings_updated_at on public.member_settings;
 create trigger member_settings_updated_at
 before update on public.member_settings
 for each row execute function public.set_member_settings_updated_at();
