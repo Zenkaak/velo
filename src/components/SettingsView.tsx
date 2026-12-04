@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { createClient } from '@/lib/supabase/client';
 import type { VeloPrefsState, VeloSettingsState } from '@/lib/velo-local';
 
 type Props = {
@@ -55,6 +56,8 @@ export default function SettingsView({
   const [contactDraft, setContactDraft] = useState('');
   const [phoneDraft, setPhoneDraft] = useState(settings.phoneNumber);
   const [supportDraft, setSupportDraft] = useState('');
+  const [supportBusy, setSupportBusy] = useState(false);
+  const [supportError, setSupportError] = useState('');
   const [feedbackNotice, setFeedbackNotice] = useState('');
 
   function openInfo(title: string, copy: string) {
@@ -134,23 +137,13 @@ export default function SettingsView({
           </div>
           <span className="settings-chevron">{isGuest ? '›' : '✓'}</span>
         </div>
-        <button
-          type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-          onClick={() =>
-            openInfo(
-              'Connected Accounts',
-              'Manage Google, Apple, Spotify, and Duolingo profile integrations from your VELO account.'
-            )
-          }
-        >
+        <div className="settings-menu-row" aria-disabled="true">
           <div>
             <strong>Connected Accounts</strong>
-            <span>Google · Apple {prefs.connectSpotify ? '· Spotify' : ''}</span>
+            <span>External account linking is not available yet</span>
           </div>
-          <span className="settings-chevron">›</span>
-        </button>
+          <span className="settings-chevron" aria-hidden="true">—</span>
+        </div>
       </div>
 
       {/* Discovery Settings (Video 2 0:46-0:49) */}
@@ -417,18 +410,6 @@ export default function SettingsView({
             onClick={() => onSettingsChange({ ...settings, photoVerifiedChat: !settings.photoVerifiedChat })}
           />
         </div>
-        <button
-          type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-          onClick={() => setModalTopic('blockContacts')}
-        >
-          <div>
-            <strong>Block Contacts</strong>
-            <span className="tabular-nums">{settings.blockedContacts.length} contacts hidden</span>
-          </div>
-          <span className="settings-chevron">›</span>
-        </button>
       </div>
 
       {/* Appearance, Haptics, Web Profile, Modes */}
@@ -859,25 +840,45 @@ export default function SettingsView({
                 <span className="eyebrow-line">Support</span>
                 <h2>Report a problem</h2>
                 <p className="report-lead">Tell us what happened and our team will look into it.</p>
+                {supportError && <p className="banner-error" role="alert">{supportError}</p>}
                 <form
-                  onSubmit={e => {
+                  onSubmit={async e => {
                     e.preventDefault();
-                    setFeedbackNotice('Thank you! Your report has been logged for our team.');
-                    setSupportDraft('');
-                    setModalTopic(null);
+                    if (supportBusy) return;
+                    setSupportBusy(true);
+                    setSupportError('');
+                    try {
+                      const supabase = createClient();
+                      const { data: { session }, error: authError } = await supabase.auth.getSession();
+                      if (authError || !session?.user) throw new Error('Please sign in again before contacting support.');
+                      const { error } = await supabase.from('support_tickets').insert({
+                        user_id: session.user.id,
+                        message: supportDraft.trim(),
+                      });
+                      if (error) throw error;
+                      setFeedbackNotice('Your support request was submitted successfully.');
+                      setSupportDraft('');
+                      setModalTopic(null);
+                    } catch (error) {
+                      setSupportError(error instanceof Error ? error.message : 'Could not submit your report.');
+                    } finally {
+                      setSupportBusy(false);
+                    }
                   }}
                 >
                   <textarea
                     rows={4}
                     required
+                    minLength={10}
+                    maxLength={4000}
                     value={supportDraft}
                     onChange={e => setSupportDraft(e.target.value)}
                     placeholder="Describe the issue..."
                   />
                   <div className="report-dialog-foot">
-                    <span />
-                    <button type="submit" className="btn-primary">
-                      Submit Report
+                    <span>10–4,000 characters</span>
+                    <button type="submit" className="btn-primary" disabled={supportBusy}>
+                      {supportBusy ? 'Submitting…' : 'Submit Report'}
                     </button>
                   </div>
                 </form>
