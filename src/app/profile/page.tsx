@@ -726,7 +726,7 @@ export default function ProfilePage() {
                   if (extraUrl) {
                     return (
                       <div key={idx} className="profile-photo-frame">
-                        <img
+                        <Image unoptimized width={1200} height={1200}
                           src={extraUrl}
                           alt={`Gallery photo ${idx + 2}`}
                           style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }}
