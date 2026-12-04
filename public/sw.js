@@ -4,8 +4,8 @@ self.addEventListener('push', event => {
   const title = data.title || 'VELO';
   const options = {
     body: data.body || 'You have a new message.',
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    icon: '/icon.svg',
+    badge: '/icon.svg',
     data: { url: data.url || '/notifications' },
     tag: 'velo-message'
   };
