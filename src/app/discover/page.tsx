@@ -37,6 +37,7 @@ type Member = {
   distance_km?: number | null;
   profile_extras?: {
     zodiac?: string | null;
+    relationshipGoal?: string | null;
     listening?: string | null;
     topArtists?: string | null;
     currentlyInto?: string | null;
@@ -66,9 +67,10 @@ type ExploreCategory = {
   id: string;
   title: string;
   count: number;
-  kind: 'all' | 'detailed' | 'under28' | '28plus' | 'city';
+  kind: 'interest' | 'goal' | 'city';
   art: 'coffee' | 'datenight' | 'longterm' | 'commitment' | 'spontaneous' | 'city';
   cityValue?: string;
+  matchValue?: string;
 };
 
 function preferenceForGender(gender: string | null) {
@@ -394,62 +396,36 @@ function DiscoverContent() {
   );
 
   const exploreCategories = useMemo<ExploreCategory[]>(() => {
-    const detailed = activePool.filter(p => (p.bio ?? '').trim().length >= 35).length;
-    const under28 = activePool.filter(p => p.age < 28).length;
-    const age28Plus = activePool.filter(p => p.age >= 28).length;
-
+    const matchesInterest = (person: Member, pattern: RegExp) =>
+      (person.interests ?? []).some(value => pattern.test(value)) ||
+      [person.profile_extras?.currentlyInto, person.profile_extras?.listening, person.profile_extras?.topArtists]
+        .some(value => Boolean(value && pattern.test(value)));
+    const definitions: Array<Omit<ExploreCategory, 'count'>> = [
+      { id: 'coffee', title: 'Coffee Date', kind: 'interest', matchValue: 'coffee|cafe|espresso', art: 'coffee' },
+      { id: 'datenight', title: 'Date Night', kind: 'interest', matchValue: 'date|dinner|restaurant|cinema|movie|jazz', art: 'datenight' },
+      { id: 'longterm', title: 'Long-term partner', kind: 'goal', matchValue: 'long.?term|life partner|marriage', art: 'longterm' },
+      { id: 'commitment', title: 'Serious commitment', kind: 'goal', matchValue: 'serious|committed|marriage|long.?term', art: 'commitment' },
+      { id: 'spontaneous', title: 'Spontaneous', kind: 'interest', matchValue: 'adventure|spontaneous|travel|road trip|outdoor|hiking', art: 'spontaneous' },
+    ];
+    const list: ExploreCategory[] = definitions.map(item => ({
+      ...item,
+      count: activePool.filter(person => item.kind === 'goal'
+        ? new RegExp(item.matchValue ?? '', 'i').test(person.profile_extras?.relationshipGoal ?? '')
+        : matchesInterest(person, new RegExp(item.matchValue ?? '', 'i'))).length,
+    }));
     const cityCounts = new Map<string, number>();
     for (const person of activePool) {
       const city = person.city?.trim();
       if (city) cityCounts.set(city, (cityCounts.get(city) ?? 0) + 1);
     }
     const topCity = [...cityCounts.entries()].sort((a, b) => b[1] - a[1])[0];
-
-    const list: ExploreCategory[] = [
-      {
-        id: 'coffee',
-        title: 'Coffee Date',
-        count: activePool.length,
-        kind: 'all',
-        art: 'coffee',
-      },
-      {
-        id: 'datenight',
-        title: 'Date Night',
-        count: detailed || activePool.length,
-        kind: 'detailed',
-        art: 'datenight',
-      },
-      {
-        id: 'longterm',
-        title: 'Long-term partner',
-        count: age28Plus || activePool.length,
-        kind: age28Plus ? '28plus' : 'all',
-        art: 'longterm',
-      },
-      {
-        id: 'commitment',
-        title: 'Serious commitment',
-        count: under28 || activePool.length,
-        kind: under28 ? 'under28' : 'all',
-        art: 'commitment',
-      },
-      {
-        id: 'spontaneous',
-        title: 'Spontaneous',
-        count: activePool.length,
-        kind: 'all',
-        art: 'spontaneous',
-      },
-      {
-        id: topCity ? `city-${topCity[0].toLowerCase()}` : 'outdoors',
-        title: topCity ? topCity[0] : 'Nature & Outdoors',
-        count: topCity ? topCity[1] : activePool.length,
-        kind: topCity ? 'city' : 'all',
-        art: 'city',
-        cityValue: topCity?.[0],
-      },
-    ];
+    list.push({
+      id: topCity ? 'city-' + topCity[0].toLowerCase() : 'outdoors',
+      title: topCity ? topCity[0] : 'Nature & Outdoors',
+      count: topCity ? topCity[1] : activePool.filter(person => matchesInterest(person, /outdoor|hiking|nature|camping|trail/i)).length,
+      kind: topCity ? 'city' : 'interest', art: 'city', cityValue: topCity?.[0],
+      matchValue: 'outdoor|hiking|nature|camping|trail',
+    });
     return list;
   }, [activePool]);
 
@@ -476,16 +452,15 @@ function DiscoverContent() {
       )) return false;
       if (feedTag === 'astrology' && !person.profile_extras?.zodiac) return false;
       if (exploreTag) {
-        if (exploreTag.kind === 'detailed' && (person.bio ?? '').trim().length < 35) return false;
-        if (exploreTag.kind === 'under28' && person.age >= 28) return false;
-        if (exploreTag.kind === '28plus' && person.age < 28) return false;
-        if (
-          exploreTag.kind === 'city' &&
-          exploreTag.cityValue &&
-          person.city.toLowerCase() !== exploreTag.cityValue.toLowerCase()
-        ) {
-          return false;
+        if (exploreTag.kind === 'goal' && !new RegExp(exploreTag.matchValue ?? '', 'i').test(person.profile_extras?.relationshipGoal ?? '')) return false;
+        if (exploreTag.kind === 'interest') {
+          const pattern = new RegExp(exploreTag.matchValue ?? '', 'i');
+          const hasMatch = (person.interests ?? []).some(value => pattern.test(value)) ||
+            [person.profile_extras?.currentlyInto, person.profile_extras?.listening, person.profile_extras?.topArtists]
+              .some(value => Boolean(value && pattern.test(value)));
+          if (!hasMatch) return false;
         }
+        if (exploreTag.kind === 'city' && exploreTag.cityValue && person.city.toLowerCase() !== exploreTag.cityValue.toLowerCase()) return false;
       }
       return true;
     });
