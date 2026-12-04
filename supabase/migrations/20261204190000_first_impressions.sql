@@ -21,11 +21,24 @@ begin
   if v_sender is null then raise exception 'Authentication required'; end if;
   if p_recipient_id is null or p_recipient_id = v_sender then raise exception 'Choose another member'; end if;
   if p_body is null or char_length(trim(p_body)) < 1 or char_length(trim(p_body)) > 500 then raise exception 'Message must be between 1 and 500 characters'; end if;
-  if not exists (select 1 from public.profiles p where p.id = p_recipient_id and p.is_complete is true) then raise exception 'This member is not available'; end if;
-  if exists (select 1 from public.user_blocks b where (b.blocker_id = v_sender and b.blocked_id = p_recipient_id) or (b.blocker_id = p_recipient_id and b.blocked_id = v_sender)) then raise exception 'This member is not available'; end if;
-  select count(*) into v_used from public.first_impressions where sender_id = v_sender and created_at >= date_trunc('day', now());
+  if not exists (select 1 from public.profiles p where p.id = v_sender and p.is_complete is true) then raise exception 'Complete your profile before sending a First Impression'; end if;
+  if not exists (
+    select 1 from public.profiles p left join public.member_settings ms on ms.user_id = p.id
+    where p.id = p_recipient_id and p.is_complete is true and p.birth_date is not null
+      and p.birth_date <= current_date - interval '18 years'
+      and p.birth_date >= current_date - interval '120 years'
+      and coalesce(ms.settings->>'enableDiscovery', 'true') <> 'false'
+      and (coalesce(ms.settings->>'visibility', 'standard') <> 'incognito'
+        or exists (select 1 from public.likes prior_like where prior_like.from_user = p.id and prior_like.to_user = v_sender))
+  ) then raise exception 'This member is not available'; end if;
+  if exists (select 1 from public.user_blocks b where
+    (b.blocker_id = v_sender and b.blocked_id = p_recipient_id) or
+    (b.blocker_id = p_recipient_id and b.blocked_id = v_sender)) then raise exception 'This member is not available'; end if;
+  select count(*) into v_used from public.first_impressions
+    where sender_id = v_sender and created_at >= date_trunc('day', now());
   if v_used >= 5 then raise exception 'You have used all 5 First Impressions for today'; end if;
-  insert into public.first_impressions(sender_id, recipient_id, body) values (v_sender, p_recipient_id, trim(p_body)) returning id into v_id;
+  insert into public.first_impressions(sender_id, recipient_id, body)
+    values (v_sender, p_recipient_id, trim(p_body)) returning id into v_id;
   insert into public.likes(from_user, to_user) values (v_sender, p_recipient_id) on conflict do nothing;
   return jsonb_build_object('id', v_id, 'remaining', 4 - v_used);
 end;
