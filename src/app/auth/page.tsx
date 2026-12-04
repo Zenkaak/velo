@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
@@ -34,7 +35,7 @@ export default function AuthPage() {
     <Link className="brand auth-brand auth-brand-top" href="/">VELO<span>.</span></Link>
     <div className="auth-layout">
       <aside className="auth-editorial">
-        <div className="auth-editorial-image"><img src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1200&q=90" alt="Editorial portrait" /></div>
+        <div className="auth-editorial-image"><Image src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1200&q=90" alt="Editorial portrait" width={1200} height={1600} priority sizes="(max-width: 760px) 100vw, 50vw" /></div>
         <div className="auth-editorial-shade"/>
         <div className="auth-editorial-copy"><span className="eyebrow">A MORE THOUGHTFUL WAY TO MEET</span><h2>Let the right<br/><em>things find you.</em></h2><p>Good chemistry starts with being yourself. The rest begins with a conversation.</p><div className="auth-editorial-foot"><span>01 / 03</span><i/><span>MEET WITH INTENTION</span></div></div>
       </aside>
