@@ -1,0 +1,30 @@
+name: Cloudflare compatibility assessment
+
+on:
+  push:
+    branches:
+      - migration/cloudflare-workers
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Check Next.js compatibility with vinext
+        run: npx --yes vinext@latest check
