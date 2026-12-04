@@ -1482,7 +1482,7 @@ function DiscoverContent() {
               <div className="impression-top">
                 <div>
                   <span className="impression-count-pill tabular-nums">
-                    ✈ {impressionsLeft} First Impressions left · 1/3
+                    ✈ {impressionsLeft} First Impressions left · {5 - impressionsLeft}/5 used
                   </span>
                   <p className="impression-title" style={{ marginTop: 8 }}>
                     Up to 5x your chances to match! Send {impressionPerson.display_name} an opener.
