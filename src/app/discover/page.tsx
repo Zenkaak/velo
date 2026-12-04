@@ -1600,14 +1600,19 @@ function DiscoverContent() {
             caption={profileExtras.photoPromptCaption}
             onSave={(title, caption) => {
               const next = { ...profileExtras, photoPromptTitle: title, photoPromptCaption: caption };
-              setProfileExtras(next);
-              writeLocalState(PROFILE_EXTRAS_KEY, next);
-              if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { profile_extras: cleanProfileExtras(next) })
-                  .catch(error => setError(error instanceof Error ? error.message : 'Could not save profile extras.'));
+              const userId = memberIdRef.current;
+              if (!userId) {
+                setError('Please sign in again before editing your profile.');
+                return;
               }
-              setPhotoPromptOpen(false);
-              setNotice(`Saved photo prompt: "${title}"`);
+              void saveMemberSettings(createClient(), userId, { profile_extras: cleanProfileExtras(next) })
+                .then(() => {
+                  setProfileExtras(next);
+                  writeLocalState(PROFILE_EXTRAS_KEY, next);
+                  setPhotoPromptOpen(false);
+                  setNotice(`Saved photo prompt: "${title}"`);
+                })
+                .catch(error => setError(error instanceof Error ? error.message : 'Could not save profile prompt.'));
             }}
             onClose={() => setPhotoPromptOpen(false)}
           />
@@ -1617,22 +1622,22 @@ function DiscoverContent() {
           <BoostSheet
             boostActive={boostActive}
             onActivate={() => {
+              const userId = memberIdRef.current;
+              if (!userId) {
+                setError('Please sign in again to activate Boost.');
+                return;
+              }
               const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
               const nextSettings = { ...settings, boostExpiresAt: expiresAt };
-              setSettings(nextSettings);
-              setBoostActive(true);
-              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-              if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings })
-                  .then(() => setNotice('Your profile Boost is active for 30 minutes and saved to your account.'))
-                  .catch(error => {
-                    setBoostActive(false);
-                    setError(error instanceof Error ? error.message : 'Could not activate your Boost.');
-                  });
-              } else {
-                setBoostActive(false);
-                setError('Please sign in again to activate Boost.');
-              }
+              void saveMemberSettings(createClient(), userId, { settings: nextSettings })
+                .then(() => {
+                  setSettings(nextSettings);
+                  setBoostActive(true);
+                  writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+                  setNotice('Your profile Boost is active for 30 minutes and saved to your account.');
+                  void load();
+                })
+                .catch(error => setError(error instanceof Error ? error.message : 'Could not activate your Boost.'));
             }}
             onClose={() => setBoostOpen(false)}
           />
