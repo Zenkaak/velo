@@ -16,3 +16,5 @@ drop policy if exists "Members can read own support tickets" on public.support_t
 create policy "Members can read own support tickets"
 on public.support_tickets for select to authenticated
 using ((select auth.uid()) = user_id or coalesce((select auth.jwt())->'app_metadata'->>'role' = 'admin', false));
+
+create index if not exists support_tickets_user_created_idx on public.support_tickets(user_id, created_at desc);
