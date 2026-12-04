@@ -5338,25 +5338,34 @@ h2 em {
 }
 
 .member-detail-scroll {
+  min-height: 0;
+  flex: 1 1 auto;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px 18px 20px;
   display: grid;
+  grid-auto-rows: max-content;
   gap: 16px;
 }
 
 .member-detail-gallery {
   position: relative;
   width: 100%;
+  height: auto;
+  min-height: 0;
   aspect-ratio: 4 / 5;
-  max-height: 440px;
+  max-height: min(440px, 58dvh);
+  flex: none;
   border-radius: 16px;
   overflow: hidden;
   background: #111827;
-  display: grid;
-  place-items: center;
+  display: block;
 }
 
 .member-detail-gallery img {
+  position: absolute;
+  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -6208,3 +6217,57 @@ h2 em {
 
 
 
+
+
+/* Keep the immersive swipe deck within the phone viewport; only profile details scroll. */
+@media (max-width: 640px) {
+  .member-shell.is-dark:has(.swipe-main) {
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .member-shell.is-dark .swipe-main {
+    min-height: 0;
+    overflow: hidden;
+    padding-bottom: 8px;
+  }
+
+  .member-shell.is-dark .swipe-stage-layout.single-column {
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: center;
+  }
+
+  .member-shell.is-dark .swipe-deck-column,
+  .member-shell.is-dark .swipe-card-stack {
+    min-height: 0;
+    max-height: 100%;
+  }
+
+  .member-shell.is-dark .swipe-card {
+    width: min(100%, calc((100dvh - 250px) * 0.645));
+    height: min(650px, calc(100dvh - 250px));
+    max-height: calc(100dvh - 250px);
+    aspect-ratio: 3 / 4.65;
+  }
+
+  .member-detail-backdrop {
+    position: fixed;
+    inset: 0;
+    height: 100dvh;
+    padding: max(8px, env(safe-area-inset-top)) 10px max(8px, env(safe-area-inset-bottom));
+    overflow: hidden;
+    align-items: stretch;
+  }
+
+  .member-detail-modal {
+    width: 100%;
+    max-height: 100%;
+    min-height: 0;
+  }
+
+  .member-detail-gallery {
+    max-height: min(440px, 48dvh);
+  }
+}
