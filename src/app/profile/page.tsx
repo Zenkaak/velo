@@ -939,7 +939,22 @@ export default function ProfilePage() {
             </div>
 
             {view === 'edit' && (
-              <section className="profile-form-card" aria-label="Edit profile details">
+              <div
+                className="profile-editor-backdrop"
+                role="presentation"
+                onMouseDown={event => {
+                  if (event.target === event.currentTarget) setView('main');
+                }}
+              >
+              <section className="profile-form-card profile-editor-modal" role="dialog" aria-modal="true" aria-label="Edit profile details">
+                <button
+                  type="button"
+                  className="report-close"
+                  onClick={() => setView('main')}
+                  aria-label="Close profile editor"
+                >
+                  ×
+                </button>
                 <div className="profile-progress-band">
                   <div className="progress-header">
                     <div>
@@ -964,6 +979,7 @@ export default function ProfilePage() {
                     <label htmlFor="profile-name">Display name</label>
                     <input
                       id="profile-name"
+                      autoFocus
                       required
                       maxLength={60}
                       value={name}
@@ -1058,6 +1074,7 @@ export default function ProfilePage() {
                   </div>
                 </form>
               </section>
+              </div>
             )}
           </>
         )}
