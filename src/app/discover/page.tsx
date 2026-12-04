@@ -345,6 +345,20 @@ function DiscoverContent() {
   }, [load]);
 
   useEffect(() => {
+    const refreshPresence = () => {
+      if (document.visibilityState === 'visible' && memberIdRef.current) {
+        void createClient().rpc('update_member_presence');
+      }
+    };
+    const interval = window.setInterval(refreshPresence, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', refreshPresence);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshPresence);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!hangoutsOpen || !memberIdRef.current) return;
     let active = true;
     setLoadingHangoutEvents(true);
