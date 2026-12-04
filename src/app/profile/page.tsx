@@ -39,6 +39,8 @@ type Profile = {
 
 type ProfileView = 'main' | 'preview' | 'edit' | 'settings';
 
+const PROFILE_CACHE_KEY = 'velo_profile_cache_v1';
+
 const MAX_PHOTO_SIZE = 5 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
@@ -185,6 +187,39 @@ export default function ProfilePage() {
           router.replace('/auth');
           return;
         }
+
+        // Hydrate the last profile snapshot immediately while the fresh database read runs.
+        // The user ID guard prevents showing another account's cached profile after a sign-in switch.
+        try {
+          const rawCache = window.localStorage.getItem(PROFILE_CACHE_KEY);
+          if (rawCache) {
+            const cached = JSON.parse(rawCache) as {
+              id?: string;
+              profile?: Profile;
+              preferences?: VeloPrefsState;
+              settings?: VeloSettingsState;
+              extras?: VeloProfileExtras;
+            };
+            if (cached.id === user.id && cached.profile) {
+              const snapshot = cached.profile;
+              setProfile(snapshot);
+              setName(snapshot.display_name ?? '');
+              setBirthDate(snapshot.birth_date ?? '');
+              setGender(snapshot.gender ?? '');
+              setInterestedIn(snapshot.interested_in?.[0] ?? '');
+              setCity(snapshot.city ?? '');
+              setBio(snapshot.bio ?? '');
+              setPreview(snapshot.avatar_url ?? '');
+              if (cached.preferences) setPrefs(cached.preferences);
+              if (cached.settings) setSettings(cached.settings);
+              if (cached.extras) setExtras(cached.extras);
+              setLoading(false);
+            }
+          }
+        } catch {
+          // A stale or malformed cache is ignored; the database remains authoritative.
+        }
+
         const [{ data, error }, memberSettings] = await Promise.all([
           supabase
             .from('profiles')
@@ -225,6 +260,17 @@ export default function ProfilePage() {
         setPrefs(initialPrefs);
         setSettings(initialSettings);
         setExtras(initialExtras);
+        try {
+          window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
+            id: user.id,
+            profile: current,
+            preferences: initialPrefs,
+            settings: initialSettings,
+            extras: initialExtras,
+          }));
+        } catch {
+          // Cache is an optimization only; persistence remains in Supabase.
+        }
         if (!memberSettings) {
           await saveMemberSettings(supabase, user.id, {
             preferences: initialPrefs,
