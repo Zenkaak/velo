@@ -371,11 +371,14 @@ function DiscoverContent() {
           blocked_ids: string[];
           passed_ids: string[];
         };
-        const me = feed.profile;
-        if (!me?.is_complete) {
-          router.replace('/profile');
-          return;
-        }
+        // Discovery tabs must never redirect members to Profile or force profile editing.
+        // Keep the feed route stable even when a member still has an incomplete profile.
+        const me = feed.profile ?? {
+          gender: null,
+          interested_in: [],
+          is_complete: false,
+          city: null,
+        };
 
         setMyProfile(me);
         setTotalAvailable(Number(feed.total_available ?? feed.people?.length ?? 0));
