@@ -35,6 +35,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Build app
+        run: npm run build
+
       - name: Install Vercel CLI
         run: npm install --global vercel@latest
 
