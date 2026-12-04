@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -196,7 +197,7 @@ export default function ConversationPage() {
                 style={{ border: 0, cursor: 'pointer', padding: 0 }}
               >
                 {person.avatar_url && !avatarBroken ? (
-                  <img
+                  <Image unoptimized width={1200} height={1200}
                     src={person.avatar_url}
                     alt={`${person.display_name} avatar`}
                     referrerPolicy="no-referrer"
