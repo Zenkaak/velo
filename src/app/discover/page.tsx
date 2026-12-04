@@ -84,6 +84,7 @@ type MyProfile = {
   city?: string | null;
   avatar_url?: string | null;
   has_location?: boolean;
+  is_verified?: boolean;
 };
 
 type ExploreCounts = {
@@ -160,7 +161,7 @@ function formatDistanceLabel(distanceKm: number | null | undefined, unit: 'km' |
 
 function VerifiedBadge() {
   return (
-    <span className="swipe-verified" title="Complete member profile">
+    <span className="swipe-verified" title="Video verified member">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M12 2l2.4 2.1 3.1-.4.9 3 2.7 1.6-.6 3.1 1.6 2.7-2.1 2.4.4 3.1-3 .9-1.6 2.7-3.1-.6-2.7 1.6-2.4-2.1-3.1.4-.9-3-2.7-1.6.6-3.1L2 12l2.1-2.4-.4-3.1 3-.9 1.6-2.7 3.1.6L12 2zm-1.1 13.4l5.2-5.2-1.4-1.4-3.8 3.8-1.8-1.8-1.4 1.4 3.2 3.2z" />
       </svg>
@@ -254,8 +255,35 @@ function DiscoverContent() {
   }, [notice]);
 
   const [dragOffset, setDragOffset] = useState(0);
+  const [dragY, setDragY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const pointerStartX = useRef<number | null>(null);
+  const [swipeExit, setSwipeExit] = useState<{ id: string; dir: 'left' | 'right' } | null>(null);
+  const swipeExitTimerRef = useRef<number | null>(null);
+  const swipeGestureRef = useRef<{
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: 'pending' | 'horizontal' | 'vertical';
+    lastX: number;
+    lastY: number;
+    tapZone: 'prev' | 'next' | null;
+  }>({
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    axis: 'pending',
+    lastX: 0,
+    lastY: 0,
+    tapZone: null,
+  });
+
+  useEffect(() => {
+    return () => {
+      if (swipeExitTimerRef.current) window.clearTimeout(swipeExitTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (urlTab === 'explore' && !exploreTag) {
@@ -872,6 +900,26 @@ function DiscoverContent() {
     }
   }, [openGoldPrompt, router, sessionPassHistory, settings.membershipTier]);
 
+  const triggerAnimatedSwipe = useCallback(
+    (person: Member, action: 'pass' | 'like') => {
+      if (swipeExit || pendingSwipeIds.current.has(person.id)) return;
+      const dir = action === 'like' ? 'right' : 'left';
+      setIsDragging(false);
+      setSwipeExit({ id: person.id, dir });
+      swipeExitTimerRef.current = window.setTimeout(() => {
+        setSwipeExit(null);
+        setDragOffset(0);
+        setDragY(0);
+        if (action === 'like') {
+          void like(person);
+        } else {
+          void pass(person.id);
+        }
+      }, 200);
+    },
+    [like, pass, swipeExit]
+  );
+
   useEffect(() => {
     if (viewMode !== 'deck' || loading || !topCard || reportingPerson || blockingPerson || impressionPerson || prefsOpen || detailMember) {
       return;
@@ -886,10 +934,10 @@ function DiscoverContent() {
       }
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        void pass(topCard.id);
+        triggerAnimatedSwipe(topCard, 'pass');
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
-        void like(topCard);
+        triggerAnimatedSwipe(topCard, 'like');
       } else if (event.key.toLowerCase() === 'z' && sessionPassHistory.length) {
         event.preventDefault();
         void rewindLastPass();
@@ -897,7 +945,7 @@ function DiscoverContent() {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [blockingPerson, detailMember, impressionPerson, like, loading, pass, prefsOpen, reportingPerson, rewindLastPass, sessionPassHistory.length, topCard, viewMode]);
+  }, [blockingPerson, detailMember, impressionPerson, loading, prefsOpen, reportingPerson, rewindLastPass, sessionPassHistory.length, topCard, triggerAnimatedSwipe, viewMode]);
 
   async function confirmBlock(person: Member) {
     setBusyId(person.id);
@@ -945,32 +993,94 @@ function DiscoverContent() {
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLElement>) {
-    if ((event.target as HTMLElement).closest('button, a')) return;
-    pointerStartX.current = event.clientX;
-    setIsDragging(true);
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (swipeExit) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    const tapZoneEl = target.closest('[data-tap-zone]') as HTMLElement | null;
+    if (!tapZoneEl && target.closest('button, a, input, select, textarea')) return;
+
+    swipeGestureRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startTime: performance.now(),
+      axis: 'pending',
+      lastX: 0,
+      lastY: 0,
+      tapZone: (tapZoneEl?.dataset.tapZone as 'prev' | 'next' | undefined) ?? null,
+    };
   }
 
   function onPointerMove(event: React.PointerEvent<HTMLElement>) {
-    if (pointerStartX.current === null) return;
-    setDragOffset(event.clientX - pointerStartX.current);
-  }
+    const g = swipeGestureRef.current;
+    if (g.pointerId !== event.pointerId) return;
+    const dx = event.clientX - g.startX;
+    const dy = event.clientY - g.startY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
 
-  function onPointerUp(person: Member) {
-    if (pointerStartX.current === null) return;
-    const delta = dragOffset;
-    pointerStartX.current = null;
-    setIsDragging(false);
-    if (delta > 84) {
-      void like(person);
-    } else if (delta < -84) {
-      void pass(person.id);
-    } else {
-      setDragOffset(0);
+    if (g.axis === 'pending') {
+      if (absX < 7 && absY < 7) return;
+      if (absY > absX * 1.15) {
+        g.axis = 'vertical';
+        g.pointerId = null;
+        return;
+      }
+      g.axis = 'horizontal';
+      setIsDragging(true);
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore if capture is unsupported
+      }
+    }
+
+    if (g.axis === 'horizontal') {
+      g.lastX = dx;
+      g.lastY = dy * 0.22;
+      setDragOffset(dx);
+      setDragY(dy * 0.22);
     }
   }
 
-  const swipeStamp = dragOffset > 40 ? 'like' : dragOffset < -40 ? 'pass' : null;
+  function onPointerUp(event: React.PointerEvent<HTMLElement>, person: Member) {
+    const g = swipeGestureRef.current;
+    if (g.pointerId !== event.pointerId) return;
+    const wasHorizontal = g.axis === 'horizontal';
+    const tapZone = g.tapZone;
+    const dx = g.lastX;
+    const elapsed = Math.max(16, performance.now() - g.startTime);
+    const velocity = dx / elapsed;
+
+    g.pointerId = null;
+    g.axis = 'pending';
+    setIsDragging(false);
+
+    if (wasHorizontal) {
+      if (dx > 78 || (velocity > 0.42 && dx > 36)) {
+        triggerAnimatedSwipe(person, 'like');
+      } else if (dx < -78 || (velocity < -0.42 && dx < -36)) {
+        triggerAnimatedSwipe(person, 'pass');
+      } else {
+        setDragOffset(0);
+        setDragY(0);
+      }
+      return;
+    }
+
+    if (tapZone) {
+      if (tapZone === 'prev') {
+        setCardSlide(prev => (prev === 0 ? 0 : prev - 1));
+      } else {
+        setCardSlide(prev => (prev + 1) % slideTotal);
+      }
+    }
+  }
+
+  const activeExitDir = topCard && swipeExit?.id === topCard.id ? swipeExit.dir : null;
+  const swipeProgress = activeExitDir ? 1 : Math.min(1, Math.abs(dragOffset) / 100);
+  const likeStampOpacity = activeExitDir === 'right' ? 1 : dragOffset > 16 ? Math.min(1, (dragOffset - 16) / 68) : 0;
+  const passStampOpacity = activeExitDir === 'left' ? 1 : dragOffset < -16 ? Math.min(1, (-dragOffset - 16) / 68) : 0;
   const isDarkStage = viewMode === 'deck' && !exploreTag;
   const hasFilters = Boolean(
     prefs.cityFilter.trim() ||
@@ -1493,25 +1603,41 @@ function DiscoverContent() {
             <div className="swipe-deck-column">
               <div className={`swipe-card-stack${isExploreSheet ? ' exp-deck-stack' : ''}`}>
                 {nextCard && isSafeImageUrl(nextCard.avatar_url) && !brokenImages[nextCard.id] && (
-                  <div className="swipe-card-behind" aria-hidden="true">
+                  <div
+                    className="swipe-card-behind"
+                    aria-hidden="true"
+                    style={{
+                      transform: `scale(${0.955 + swipeProgress * 0.045})`,
+                      opacity: 0.55 + swipeProgress * 0.45,
+                      transition: isDragging
+                        ? 'none'
+                        : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease',
+                    }}
+                  >
                     <Image unoptimized width={1200} height={1200} src={nextCard.avatar_url} alt="" referrerPolicy="no-referrer" />
                   </div>
                 )}
 
                 <article
-                  className={`swipe-card${isExploreSheet ? ' exp-video-card' : ''}`}
+                  className={`swipe-card${isExploreSheet ? ' exp-video-card' : ''}${isDragging ? ' is-dragging' : ''}`}
                   key={topCard.id}
                   style={{
-                    transform: `translate3d(${dragOffset}px, ${Math.abs(dragOffset) * 0.05}px, 0) rotate(${dragOffset * 0.03}deg)`,
+                    transform:
+                      activeExitDir === 'right'
+                        ? 'translate3d(130%, 26px, 0) rotate(18deg)'
+                        : activeExitDir === 'left'
+                          ? 'translate3d(-130%, 26px, 0) rotate(-18deg)'
+                          : `translate3d(${dragOffset}px, ${dragY + Math.abs(dragOffset) * 0.04}px, 0) rotate(${dragOffset * 0.042}deg)`,
+                    opacity: activeExitDir ? 0 : 1,
                     transition: isDragging
                       ? 'none'
-                      : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
+                      : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease',
                     touchAction: 'pan-y',
                   }}
                   onPointerDown={onPointerDown}
                   onPointerMove={onPointerMove}
-                  onPointerUp={() => onPointerUp(topCard)}
-                  onPointerCancel={() => onPointerUp(topCard)}
+                  onPointerUp={e => onPointerUp(e, topCard)}
+                  onPointerCancel={e => onPointerUp(e, topCard)}
                 >
                   {feedTag === 'doubledate' && nextCard ? (
                     <div className="double-date-split">
@@ -1569,35 +1695,86 @@ function DiscoverContent() {
                   <div className="swipe-card-tap-zones" aria-label="Cycle profile photos and highlights">
                     <button
                       type="button"
+                      data-tap-zone="prev"
                       aria-label="Previous photo"
-                      onClick={() => setCardSlide(prev => (prev === 0 ? 0 : prev - 1))}
+                      onClick={e => {
+                        if (e.detail === 0) setCardSlide(prev => (prev === 0 ? 0 : prev - 1));
+                      }}
                     />
                     <button
                       type="button"
+                      data-tap-zone="next"
                       aria-label="Next photo"
-                      onClick={() => setCardSlide(prev => (prev + 1) % slideTotal)}
+                      onClick={e => {
+                        if (e.detail === 0) setCardSlide(prev => (prev + 1) % slideTotal);
+                      }}
                     />
                   </div>
 
-                  {swipeStamp === 'like' &&
+                  {likeStampOpacity > 0 && (
+                    <div
+                      className="swipe-drag-tint is-like"
+                      aria-hidden="true"
+                      style={{ opacity: likeStampOpacity * 0.4 }}
+                    />
+                  )}
+                  {passStampOpacity > 0 && (
+                    <div
+                      className="swipe-drag-tint is-pass"
+                      aria-hidden="true"
+                      style={{ opacity: passStampOpacity * 0.4 }}
+                    />
+                  )}
+
+                  {likeStampOpacity > 0 &&
                     (isExploreSheet ? (
-                      <span className="exp-drag-stamp is-like" aria-hidden="true">
+                      <span
+                        className="exp-drag-stamp is-like"
+                        aria-hidden="true"
+                        style={{
+                          opacity: likeStampOpacity,
+                          transform: `scale(${0.82 + likeStampOpacity * 0.18})`,
+                        }}
+                      >
                         <svg width="56" height="56" viewBox="0 0 24 24" fill="currentColor">
                           <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
                         </svg>
                       </span>
                     ) : (
-                      <span className="swipe-stamp swipe-stamp-like">LIKE</span>
+                      <span
+                        className="swipe-stamp swipe-stamp-like"
+                        style={{
+                          opacity: likeStampOpacity,
+                          transform: `rotate(-12deg) scale(${0.86 + likeStampOpacity * 0.14})`,
+                        }}
+                      >
+                        LIKE
+                      </span>
                     ))}
-                  {swipeStamp === 'pass' &&
+                  {passStampOpacity > 0 &&
                     (isExploreSheet ? (
-                      <span className="exp-drag-stamp is-pass" aria-hidden="true">
+                      <span
+                        className="exp-drag-stamp is-pass"
+                        aria-hidden="true"
+                        style={{
+                          opacity: passStampOpacity,
+                          transform: `scale(${0.82 + passStampOpacity * 0.18})`,
+                        }}
+                      >
                         <svg width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round">
                           <path d="M18 6 6 18M6 6l12 12" />
                         </svg>
                       </span>
                     ) : (
-                      <span className="swipe-stamp swipe-stamp-pass">NOPE</span>
+                      <span
+                        className="swipe-stamp swipe-stamp-pass"
+                        style={{
+                          opacity: passStampOpacity,
+                          transform: `rotate(12deg) scale(${0.86 + passStampOpacity * 0.14})`,
+                        }}
+                      >
+                        NOPE
+                      </span>
                     ))}
 
                   <div className="swipe-card-scrim" />
@@ -1664,7 +1841,7 @@ function DiscoverContent() {
                               </h2>
                             </button>
                           )}
-                          <VerifiedBadge />
+                          {(topCard.is_verified || topCard.profile_extras?.isVerified) && <VerifiedBadge />}
                         </div>
                         <button
                           type="button"
@@ -1798,10 +1975,11 @@ function DiscoverContent() {
                         <button
                           type="button"
                           className="dock-btn dock-btn-lg dock-btn-pass"
-                          onClick={() => void pass(topCard.id)}
-                          disabled={busyId === topCard.id}
+                          onClick={() => triggerAnimatedSwipe(topCard, 'pass')}
+                          disabled={busyId === topCard.id || Boolean(swipeExit)}
                           aria-label={`Pass on ${topCard.display_name}`}
-                          title="Pass (Left arrow)"
+                          title="Pass (Swipe left or ←)"
+                          style={passStampOpacity > 0 ? { transform: `scale(${1 + passStampOpacity * 0.14})` } : undefined}
                         >
                           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
                             <path d="M18 6 6 18M6 6l12 12" />
@@ -1812,7 +1990,7 @@ function DiscoverContent() {
                           type="button"
                           className="dock-btn dock-btn-sm dock-btn-super"
                           onClick={() => void like(topCard, undefined, 'Super Like')}
-                          disabled={busyId === topCard.id}
+                          disabled={busyId === topCard.id || Boolean(swipeExit)}
                           aria-label={goldUnlocked ? `Super Like ${topCard.display_name}` : `Super Like ${topCard.display_name} (VELO Gold)`}
                           title={goldUnlocked ? 'Super Like' : 'Super Like · VELO Gold'}
                         >
@@ -1827,10 +2005,11 @@ function DiscoverContent() {
                         <button
                           type="button"
                           className="dock-btn dock-btn-lg dock-btn-like"
-                          onClick={() => void like(topCard)}
-                          disabled={busyId === topCard.id}
+                          onClick={() => triggerAnimatedSwipe(topCard, 'like')}
+                          disabled={busyId === topCard.id || Boolean(swipeExit)}
                           aria-label={`Like ${topCard.display_name}`}
-                          title="Like (Right arrow)"
+                          title="Like (Swipe right or →)"
+                          style={likeStampOpacity > 0 ? { transform: `scale(${1 + likeStampOpacity * 0.14})` } : undefined}
                         >
                           <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
@@ -1879,10 +2058,11 @@ function DiscoverContent() {
                     <button
                       type="button"
                       className="dock-btn dock-btn-lg exp-dock-pass"
-                      onClick={() => void pass(topCard.id)}
-                      disabled={busyId === topCard.id}
+                      onClick={() => triggerAnimatedSwipe(topCard, 'pass')}
+                      disabled={busyId === topCard.id || Boolean(swipeExit)}
                       aria-label={`Pass on ${topCard.display_name}`}
-                      title="Pass (Left arrow)"
+                      title="Pass (Swipe left or ←)"
+                      style={passStampOpacity > 0 ? { transform: `scale(${1 + passStampOpacity * 0.14})` } : undefined}
                     >
                       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round">
                         <path d="M18 6 6 18M6 6l12 12" />
@@ -1893,7 +2073,7 @@ function DiscoverContent() {
                       type="button"
                       className="dock-btn dock-btn-sm exp-dock-super"
                       onClick={() => void like(topCard, undefined, 'Super Like')}
-                      disabled={busyId === topCard.id}
+                      disabled={busyId === topCard.id || Boolean(swipeExit)}
                       aria-label={goldUnlocked ? `Super Like ${topCard.display_name}` : `Super Like ${topCard.display_name} (VELO Gold)`}
                       title={goldUnlocked ? 'Super Like' : 'Super Like · VELO Gold'}
                     >
@@ -1908,10 +2088,11 @@ function DiscoverContent() {
                     <button
                       type="button"
                       className="dock-btn dock-btn-lg exp-dock-like"
-                      onClick={() => void like(topCard)}
-                      disabled={busyId === topCard.id}
+                      onClick={() => triggerAnimatedSwipe(topCard, 'like')}
+                      disabled={busyId === topCard.id || Boolean(swipeExit)}
                       aria-label={`Like ${topCard.display_name}`}
-                      title="Like (Right arrow)"
+                      title="Like (Swipe right or →)"
+                      style={likeStampOpacity > 0 ? { transform: `scale(${1 + likeStampOpacity * 0.14})` } : undefined}
                     >
                       <svg width="29" height="29" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
@@ -1961,7 +2142,7 @@ function DiscoverContent() {
                   distanceLabel: distLabel,
                   distanceKm: person.distance_km,
                   teaser,
-                  verified: true,
+                  verified: Boolean(person.is_verified || person.profile_extras?.isVerified),
                   boosted: Boolean(person.boosted),
                 };
               })}

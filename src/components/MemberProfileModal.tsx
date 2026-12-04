@@ -31,6 +31,8 @@ export type MemberProfileExtrasData = {
   watching?: string | null;
   rootingFor?: string | null;
   playing?: string | null;
+  isVerified?: boolean | null;
+  verifiedAt?: string | null;
 };
 
 export type MemberProfileModalData = {
@@ -48,6 +50,7 @@ export type MemberProfileModalData = {
   last_active_at?: string | null;
   distance_km?: number | null;
   first_impression?: string | null;
+  is_verified?: boolean | null;
 };
 
 export function formatRelativeActive(lastActiveAt?: string | null) {
@@ -193,11 +196,13 @@ export default function MemberProfileModal({
               {member.display_name}
               {member.age ? `, ${member.age}` : ''}
             </h2>
-            <span className="swipe-verified" title="Verified member profile">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 2l2.4 2.1 3.1-.4.9 3 2.7 1.6-.6 3.1 1.6 2.7-2.1 2.4.4 3.1-3 .9-1.6 2.7-3.1-.6-2.7 1.6-2.4-2.1-3.1.4-.9-3-2.7-1.6.6-3.1L2 12l2.1-2.4-.4-3.1 3-.9 1.6-2.7 3.1.6L12 2zm-1.1 13.4l5.2-5.2-1.4-1.4-3.8 3.8-1.8-1.8-1.4 1.4 3.2 3.2z" />
-              </svg>
-            </span>
+            {(member.is_verified || member.profile_extras?.isVerified) && (
+              <span className="swipe-verified" title="Video verified member">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2l2.4 2.1 3.1-.4.9 3 2.7 1.6-.6 3.1 1.6 2.7-2.1 2.4.4 3.1-3 .9-1.6 2.7-3.1-.6-2.7 1.6-2.4-2.1-3.1.4-.9-3-2.7-1.6.6-3.1L2 12l2.1-2.4-.4-3.1 3-.9 1.6-2.7 3.1.6L12 2zm-1.1 13.4l5.2-5.2-1.4-1.4-3.8 3.8-1.8-1.8-1.4 1.4 3.2 3.2z" />
+                </svg>
+              </span>
+            )}
           </div>
           <button
             type="button"

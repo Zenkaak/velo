@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { clearVeloLocalCaches } from '@/lib/velo-local';
+import { VeloLogo } from '@/components/VeloLogo';
 
 type MemberNavProps = {
   isAdmin?: boolean;
@@ -192,8 +193,8 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
     <>
       <header className={`member-topbar${darkClass}`}>
         <div className="member-topbar-inner">
-          <Link className="brand" href="/discover">
-            VELO<span>.</span>
+          <Link className="brand" href="/discover" aria-label="VELO Discover">
+            <VeloLogo size="sm" tone={variant === 'dark' ? 'light' : 'dark'} />
           </Link>
           <nav className="member-links" aria-label="Main navigation">
             {navItems.map(item => (

@@ -1,16 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2a1738"/>
-      <stop offset="1" stop-color="#100b18"/>
+    <linearGradient id="veloBg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1d1d22"/>
+      <stop offset="100%" stop-color="#0b0b0e"/>
     </linearGradient>
-    <linearGradient id="rose" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ffd4df"/>
-      <stop offset="1" stop-color="#d98aa8"/>
+    <linearGradient id="veloFoldL" x1="176" y1="128" x2="256" y2="274" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7f0d1b"/>
+      <stop offset="100%" stop-color="#c9182c"/>
+    </linearGradient>
+    <linearGradient id="veloFoldR" x1="336" y1="128" x2="256" y2="274" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8c1120"/>
+      <stop offset="100%" stop-color="#dc263d"/>
+    </linearGradient>
+    <linearGradient id="veloLeft" x1="108" y1="128" x2="258" y2="394" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ea4c5e"/>
+      <stop offset="48%" stop-color="#d81b32"/>
+      <stop offset="100%" stop-color="#9e0e20"/>
+    </linearGradient>
+    <linearGradient id="veloRight" x1="404" y1="128" x2="226" y2="394" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff836c"/>
+      <stop offset="55%" stop-color="#f43f58"/>
+      <stop offset="100%" stop-color="#d81b32"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
-  <circle cx="256" cy="256" r="184" fill="none" stroke="#a97891" stroke-opacity=".28" stroke-width="2"/>
-  <path d="M116 156h62l78 190 78-190h62L280 380h-48z" fill="url(#rose)"/>
-  <circle cx="382" cy="142" r="13" fill="#f5b7cb"/>
+  <rect width="512" height="512" rx="116" fill="url(#veloBg)"/>
+  <!-- Inner curved ribbon folds forming the heart notch -->
+  <path
+    d="M174 134C202 134 236 184 256 238C242 216 214 218 206 244L162 152C160 142 165 134 174 134Z"
+    fill="url(#veloFoldL)"
+  />
+  <path
+    d="M338 134C310 134 276 184 256 238C270 216 298 218 306 244L350 152C352 142 347 134 338 134Z"
+    fill="url(#veloFoldR)"
+  />
+  <!-- Left front diagonal ribbon -->
+  <path
+    d="M104 134H174C162 136 160 150 166 164L262 356L230 394L104 134Z"
+    fill="url(#veloLeft)"
+  />
+  <!-- Right front diagonal ribbon crossing seamlessly at vertex -->
+  <path
+    d="M408 134H338C350 136 352 150 346 164L230 394H282L408 134Z"
+    fill="url(#veloRight)"
+  />
 </svg>

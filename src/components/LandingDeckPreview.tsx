@@ -1,229 +1,467 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import Image from 'next/image';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Image, { type StaticImageData } from 'next/image';
 import Link from 'next/link';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
+import amaraSecond from '@/assets/images/portrait_lady_gallery_1796396740886.jpg';
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
+import zuriSecond from '@/assets/images/portrait_lady_cafe_1796396740809.jpg';
+import niaPortrait from '@/assets/images/portrait_lady_rooftop_1796396739990.jpg';
+import niaSecond from '@/assets/images/portrait_lady_coastal_1796396740867.jpg';
 
-const sampleProfiles = [
+type SampleProfile = {
+  id: string;
+  name: string;
+  age: number;
+  city: string;
+  distanceKm: number;
+  goal: string;
+  photos: Array<{ src: StaticImageData; alt: string }>;
+  promptLabel: string;
+  promptAnswer: string;
+};
+
+const sampleProfiles: SampleProfile[] = [
   {
     id: 'amara',
     name: 'Amara',
     age: 26,
     city: 'Nairobi',
-    image: amaraPortrait,
-    alt: 'Amara seated in a sunlit gallery cafe in Nairobi',
-    promptLabel: 'My ideal Sunday',
-    promptAnswer: 'Quiet gallery mornings, single-origin coffee, and an unhurried walk.',
-    bio: 'Contemporary art curator who values depth, warmth, and effortless humor.',
+    distanceKm: 4,
+    goal: 'Long-term partner',
+    photos: [
+      { src: amaraPortrait, alt: 'Amara seated in a sunlit gallery cafe in Nairobi' },
+      { src: amaraSecond, alt: 'Amara visiting a contemporary art exhibition' },
+    ],
+    promptLabel: 'Ideal Sunday',
+    promptAnswer: 'Quiet gallery mornings, single-origin espresso, and a walk with no hurry.',
   },
   {
     id: 'ethan',
     name: 'Ethan',
     age: 29,
     city: 'Mombasa',
-    image: ethanPortrait,
-    alt: 'Ethan on a coastal stone terrace at twilight in Mombasa',
-    promptLabel: 'I’m known for',
-    promptAnswer: 'Cooking coastal seafood from scratch and actually listening.',
-    bio: 'Coastal architect who loves ocean air, good architecture, and late-night vinyl.',
+    distanceKm: 7,
+    goal: 'Serious commitment',
+    photos: [{ src: ethanPortrait, alt: 'Ethan on a coastal stone terrace at twilight in Mombasa' }],
+    promptLabel: 'Known for',
+    promptAnswer: 'Cooking coastal seafood from scratch and remembering small details.',
   },
   {
     id: 'zuri',
     name: 'Zuri',
     age: 25,
     city: 'Kisumu',
-    image: zuriPortrait,
-    alt: 'Zuri inside a warm vinyl listening lounge in Kisumu',
+    distanceKm: 3,
+    goal: 'Coffee date',
+    photos: [
+      { src: zuriPortrait, alt: 'Zuri inside a warm vinyl listening lounge in Kisumu' },
+      { src: zuriSecond, alt: 'Zuri smiling over morning coffee by the window' },
+    ],
     promptLabel: 'Looking for',
-    promptAnswer: 'Someone spontaneous for weekend road trips and acoustic nights.',
-    bio: 'Vinyl collector, foodie, and big believer in skipping small talk.',
+    promptAnswer: 'Weekend road trips, warm jazz records, and skipping small talk.',
+  },
+  {
+    id: 'nia',
+    name: 'Nia',
+    age: 27,
+    city: 'Nairobi',
+    distanceKm: 6,
+    goal: 'Date night',
+    photos: [
+      { src: niaPortrait, alt: 'Nia on a rooftop terrace overlooking the skyline at sunset' },
+      { src: niaSecond, alt: 'Nia strolling along the coastline at golden hour' },
+    ],
+    promptLabel: 'Green flag',
+    promptAnswer: 'Showing up on time with a good dinner recommendation already booked.',
   },
 ];
 
+const SWIPE_COMMIT_PX = 76;
+const SWIPE_VELOCITY_PX_MS = 0.42;
+
 export default function LandingDeckPreview() {
   const [index, setIndex] = useState(0);
-  const [history, setHistory] = useState<number[]>([]);
+  const [photoIdx, setPhotoIdx] = useState(0);
   const [likesCount, setLikesCount] = useState(0);
-  const [matchedName, setMatchedName] = useState<string | null>(null);
-  const [dragOffset, setDragOffset] = useState(0);
+  const [lastFeedback, setLastFeedback] = useState<{
+    kind: 'match' | 'gold' | 'pass' | 'like';
+    text: string;
+  } | null>(null);
+  const [drag, setDrag] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
-  const [exitDirection, setExitDirection] = useState<'left' | 'right' | null>(null);
-  const pointerStartX = useRef<number | null>(null);
+  const [exitDir, setExitDir] = useState<'left' | 'right' | null>(null);
+  const [broken, setBroken] = useState<Record<string, boolean>>({});
+
+  const gestureRef = useRef<{
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: 'pending' | 'horizontal' | 'vertical';
+    moved: boolean;
+    tapZone: 'prev' | 'next' | null;
+    lastX: number;
+    lastY: number;
+  }>({
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    axis: 'pending',
+    moved: false,
+    tapZone: null,
+    lastX: 0,
+    lastY: 0,
+  });
+
+  const deckRef = useRef<HTMLDivElement | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
 
   const current = sampleProfiles[index % sampleProfiles.length];
   const nextProfile = sampleProfiles[(index + 1) % sampleProfiles.length];
+  const activePhoto = current.photos[photoIdx % current.photos.length];
 
-  function triggerDecision(action: 'pass' | 'like') {
-    if (exitDirection) return;
-    setExitDirection(action === 'like' ? 'right' : 'left');
-    window.setTimeout(() => {
-      setHistory(prev => [...prev, index]);
-      if (action === 'like') {
-        const nextLikes = likesCount + 1;
-        setLikesCount(nextLikes);
-        if (nextLikes % 2 === 0) {
-          setMatchedName(current.name);
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
+    };
+  }, []);
+
+  const commitSwipe = useCallback(
+    (action: 'pass' | 'like') => {
+      if (exitDir) return;
+      const dir = action === 'like' ? 'right' : 'left';
+      setExitDir(dir);
+      setIsDragging(false);
+      exitTimerRef.current = window.setTimeout(() => {
+        if (action === 'like') {
+          const nextLikes = likesCount + 1;
+          setLikesCount(nextLikes);
+          if (nextLikes % 2 === 0) {
+            setLastFeedback({ kind: 'match', text: `Mutual match with ${current.name}` });
+          } else {
+            setLastFeedback({ kind: 'like', text: `Liked ${current.name}` });
+          }
+        } else {
+          setLastFeedback({ kind: 'pass', text: `Passed on ${current.name}` });
         }
+        setIndex(prev => (prev + 1) % sampleProfiles.length);
+        setPhotoIdx(0);
+        setDrag({ x: 0, y: 0 });
+        setExitDir(null);
+      }, 220);
+    },
+    [current.name, exitDir, likesCount]
+  );
+
+  function handleGoldPerk(perk: 'Rewind' | 'Super Like') {
+    setLastFeedback({
+      kind: 'gold',
+      text: `${perk} is included with VELO Gold alongside See Who Likes You.`,
+    });
+  }
+
+  function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    if (exitDir) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    const tapZoneEl = target.closest('[data-tap-zone]') as HTMLElement | null;
+    if (!tapZoneEl && target.closest('button, a')) return;
+
+    gestureRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startTime: performance.now(),
+      axis: 'pending',
+      moved: false,
+      tapZone: (tapZoneEl?.dataset.tapZone as 'prev' | 'next' | undefined) ?? null,
+      lastX: 0,
+      lastY: 0,
+    };
+  }
+
+  function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    const g = gestureRef.current;
+    if (g.pointerId !== event.pointerId) return;
+    const dx = event.clientX - g.startX;
+    const dy = event.clientY - g.startY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+
+    if (g.axis === 'pending') {
+      if (absX < 7 && absY < 7) return;
+      if (absY > absX * 1.15) {
+        g.axis = 'vertical';
+        g.pointerId = null;
+        return;
       }
-      setIndex(prev => (prev + 1) % sampleProfiles.length);
-      setDragOffset(0);
-      setExitDirection(null);
-    }, 180);
-  }
+      g.axis = 'horizontal';
+      g.moved = true;
+      setIsDragging(true);
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore if capture is unsupported
+      }
+    }
 
-  function handleRewind() {
-    if (!history.length || exitDirection) return;
-    const prevIndex = history[history.length - 1];
-    setHistory(prev => prev.slice(0, -1));
-    setIndex(prevIndex);
-    setMatchedName(null);
-    setDragOffset(0);
-  }
-
-  function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    if ((event.target as HTMLElement).closest('button, a')) return;
-    pointerStartX.current = event.clientX;
-    setIsDragging(true);
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
-    if (pointerStartX.current === null) return;
-    setDragOffset(event.clientX - pointerStartX.current);
-  }
-
-  function onPointerUp() {
-    if (pointerStartX.current === null) return;
-    const delta = dragOffset;
-    pointerStartX.current = null;
-    setIsDragging(false);
-    if (delta > 72) {
-      triggerDecision('like');
-    } else if (delta < -72) {
-      triggerDecision('pass');
-    } else {
-      setDragOffset(0);
+    if (g.axis === 'horizontal') {
+      g.lastX = dx;
+      g.lastY = dy * 0.22;
+      setDrag({ x: dx, y: dy * 0.22 });
     }
   }
 
-  const swipeStamp =
-    exitDirection === 'right' || dragOffset > 36
-      ? 'like'
-      : exitDirection === 'left' || dragOffset < -36
-        ? 'pass'
-        : null;
+  function handlePointerEnd(event: React.PointerEvent<HTMLDivElement>) {
+    const g = gestureRef.current;
+    if (g.pointerId !== event.pointerId) return;
+    const wasHorizontal = g.axis === 'horizontal';
+    const tapZone = g.tapZone;
+    const dx = g.lastX;
+    const elapsed = Math.max(16, performance.now() - g.startTime);
+    const velocity = dx / elapsed;
+
+    g.pointerId = null;
+    g.axis = 'pending';
+    setIsDragging(false);
+
+    if (wasHorizontal) {
+      if (dx > SWIPE_COMMIT_PX || (velocity > SWIPE_VELOCITY_PX_MS && dx > 34)) {
+        commitSwipe('like');
+      } else if (dx < -SWIPE_COMMIT_PX || (velocity < -SWIPE_VELOCITY_PX_MS && dx < -34)) {
+        commitSwipe('pass');
+      } else {
+        setDrag({ x: 0, y: 0 });
+      }
+      return;
+    }
+
+    if (tapZone && current.photos.length > 1) {
+      setPhotoIdx(prev =>
+        tapZone === 'next' ? (prev + 1) % current.photos.length : prev === 0 ? current.photos.length - 1 : prev - 1
+      );
+    }
+  }
+
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      commitSwipe('pass');
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      commitSwipe('like');
+    }
+  }
+
+  const progress = Math.min(1, Math.abs(drag.x) / 100);
+  const likeOpacity = exitDir === 'right' ? 1 : drag.x > 16 ? Math.min(1, (drag.x - 16) / 70) : 0;
+  const passOpacity = exitDir === 'left' ? 1 : drag.x < -16 ? Math.min(1, (-drag.x - 16) / 70) : 0;
+
+  const backScale = exitDir ? 1 : 0.945 + progress * 0.055;
+  const backOpacity = exitDir ? 1 : 0.58 + progress * 0.42;
 
   const cardTransform =
-    exitDirection === 'right'
-      ? 'translate3d(115%, 18px, 0) rotate(12deg)'
-      : exitDirection === 'left'
-        ? 'translate3d(-115%, 18px, 0) rotate(-12deg)'
-        : `translate3d(${dragOffset}px, ${Math.abs(dragOffset) * 0.06}px, 0) rotate(${dragOffset * 0.035}deg)`;
+    exitDir === 'right'
+      ? 'translate3d(130%, 24px, 0) rotate(18deg)'
+      : exitDir === 'left'
+        ? 'translate3d(-130%, 24px, 0) rotate(-18deg)'
+        : `translate3d(${drag.x}px, ${drag.y + Math.abs(drag.x) * 0.04}px, 0) rotate(${drag.x * 0.045}deg)`;
 
   return (
-    <div className="hero-deck-wrap">
-      <div className="deck-stack-container">
-        <div className="dating-card-back" aria-hidden="true">
-          <Image src={nextProfile.image} alt="" sizes="360px" />
+    <div
+      className="lp-deck-wrap"
+      ref={deckRef}
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      aria-label="Interactive swipe card preview. Drag left to pass, drag right to like, or use arrow keys."
+    >
+      <div className="lp-deck-stage">
+        <div
+          className="lp-card-back"
+          aria-hidden="true"
+          style={{
+            transform: `scale(${backScale}) translateY(${exitDir ? 0 : 12 * (1 - progress)}px)`,
+            opacity: backOpacity,
+            transition: isDragging ? 'none' : 'transform 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease',
+          }}
+        >
+          <Image
+            src={nextProfile.photos[0].src}
+            alt=""
+            fill
+            sizes="(max-width: 960px) 92vw, 400px"
+            style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+            referrerPolicy="no-referrer"
+          />
         </div>
 
-        <div
-          className="dating-card-preview"
+        <article
+          key={current.id}
+          className={`lp-card-front${isDragging ? ' is-dragging' : ''}`}
           style={{
             transform: cardTransform,
-            opacity: exitDirection ? 0 : 1,
+            opacity: exitDir ? 0 : 1,
             transition: isDragging
               ? 'none'
-              : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease',
+              : 'transform 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 210ms ease',
             touchAction: 'pan-y',
           }}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
         >
-          <div className="dating-card-photo">
-            <Image
-              src={current.image}
-              alt={current.alt}
-              priority
-              draggable={false}
-              sizes="(max-width: 960px) 92vw, 380px"
-            />
-            <div className="dating-card-progress" aria-hidden="true">
-              {sampleProfiles.map((item, idx) => (
-                <span key={item.id} className={idx === index % sampleProfiles.length ? 'active' : ''} />
+          <div className="lp-card-media">
+            {!broken[`${current.id}-${photoIdx}`] ? (
+              <Image
+                src={activePhoto.src}
+                alt={activePhoto.alt}
+                fill
+                priority
+                draggable={false}
+                sizes="(max-width: 960px) 92vw, 400px"
+                style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                referrerPolicy="no-referrer"
+                onError={() => setBroken(prev => ({ ...prev, [`${current.id}-${photoIdx}`]: true }))}
+              />
+            ) : (
+              <div className="lp-card-fallback">{current.name.slice(0, 1)}</div>
+            )}
+
+            <div className="lp-card-bars" aria-hidden="true">
+              {current.photos.map((_, idx) => (
+                <span key={idx} className={idx === photoIdx % current.photos.length ? 'is-active' : ''} />
               ))}
             </div>
 
-            {swipeStamp === 'like' && (
-              <span className="swipe-stamp swipe-stamp-like">LIKE</span>
-            )}
-            {swipeStamp === 'pass' && (
-              <span className="swipe-stamp swipe-stamp-pass">PASS</span>
-            )}
+            <div className="lp-card-taps" aria-hidden="true">
+              <div data-tap-zone="prev" />
+              <div data-tap-zone="next" />
+            </div>
 
-            <div className="dating-card-scrim" />
-            <div className="dating-card-overlay">
-              <div className="dating-card-headline">
-                <h2 className="tabular-nums">
-                  {current.name}, {current.age}
-                </h2>
-                <span className="dating-card-city">{current.city}</span>
+            <div
+              className="lp-card-tint is-like"
+              aria-hidden="true"
+              style={{ opacity: likeOpacity * 0.42 }}
+            />
+            <div
+              className="lp-card-tint is-pass"
+              aria-hidden="true"
+              style={{ opacity: passOpacity * 0.42 }}
+            />
+
+            <span
+              className="lp-stamp is-like"
+              aria-hidden="true"
+              style={{
+                opacity: likeOpacity,
+                transform: `rotate(-12deg) scale(${0.86 + likeOpacity * 0.14})`,
+              }}
+            >
+              LIKE
+            </span>
+            <span
+              className="lp-stamp is-pass"
+              aria-hidden="true"
+              style={{
+                opacity: passOpacity,
+                transform: `rotate(12deg) scale(${0.86 + passOpacity * 0.14})`,
+              }}
+            >
+              NOPE
+            </span>
+
+            <div className="lp-card-scrim" aria-hidden="true" />
+
+            <div className="lp-card-copy">
+              <div className="lp-card-meta tabular-nums">
+                <span>{current.city}</span>
+                <span aria-hidden="true">·</span>
+                <span>{current.distanceKm} km away</span>
+                <span aria-hidden="true">·</span>
+                <span>{current.goal}</span>
               </div>
-              <div className="dating-card-prompt">
-                <small>{current.promptLabel}</small>
-                <p>{current.promptAnswer}</p>
-              </div>
+              <h2 className="lp-card-name tabular-nums">
+                {current.name}, {current.age}
+              </h2>
+              <p className="lp-card-prompt">
+                <strong>{current.promptLabel} — </strong>
+                {current.promptAnswer}
+              </p>
             </div>
           </div>
 
-          <div className="dating-card-controls">
+          <div className="lp-card-dock">
             <button
               type="button"
-              className="circle-action circle-pass"
-              onClick={() => triggerDecision('pass')}
-              aria-label={`Pass on ${current.name}`}
-            >
-              ✕
-            </button>
-            <button
-              type="button"
-              className="circle-action circle-rewind"
-              onClick={handleRewind}
-              disabled={!history.length}
-              aria-label="Rewind last pass"
+              className="lp-dock-btn is-sm is-gold"
+              onClick={() => handleGoldPerk('Rewind')}
+              aria-label="Rewind pass (VELO Gold)"
               title="Rewind · VELO Gold"
             >
-              ↩
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
             </button>
+
             <button
               type="button"
-              className="circle-action circle-like"
-              onClick={() => triggerDecision('like')}
-              aria-label={`Like ${current.name}`}
+              className={`lp-dock-btn is-lg is-pass${passOpacity > 0.25 ? ' is-armed' : ''}`}
+              onClick={() => commitSwipe('pass')}
+              aria-label={`Pass on ${current.name}`}
+              style={passOpacity > 0 ? { transform: `scale(${1 + passOpacity * 0.12})` } : undefined}
             >
-              ♥
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              className="lp-dock-btn is-sm is-super"
+              onClick={() => handleGoldPerk('Super Like')}
+              aria-label={`Super Like ${current.name} (VELO Gold)`}
+              title="Super Like · VELO Gold"
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                <path d="m12 2.4 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.3l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9L12 2.4Z" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              className={`lp-dock-btn is-lg is-like${likeOpacity > 0.25 ? ' is-armed' : ''}`}
+              onClick={() => commitSwipe('like')}
+              aria-label={`Like ${current.name}`}
+              style={likeOpacity > 0 ? { transform: `scale(${1 + likeOpacity * 0.12})` } : undefined}
+            >
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+              </svg>
             </button>
           </div>
-        </div>
+        </article>
       </div>
 
-      {matchedName ? (
-        <div className="deck-match-toast" role="status">
-          <span>
-            It’s a match with <strong>{matchedName}</strong>!
-          </span>
-          <Link href="/auth" className="deck-match-link">
-            Start chatting ↗
-          </Link>
-        </div>
-      ) : (
-        <p className="deck-caption">Drag card left/right or tap ✕ · ↩ Rewind · ♥</p>
-      )}
+      <div className="lp-deck-status" role="status" aria-live="polite">
+        {lastFeedback?.kind === 'match' ? (
+          <div className="lp-deck-match-bar">
+            <span>{lastFeedback.text}</span>
+            <Link href="/auth" className="lp-inline-cta">
+              Start chatting ↗
+            </Link>
+          </div>
+        ) : lastFeedback ? (
+          <p className={`lp-deck-hint is-${lastFeedback.kind}`}>{lastFeedback.text}</p>
+        ) : (
+          <p className="lp-deck-hint">Swipe left to pass · Swipe right to like · Tap photo to browse</p>
+        )}
+      </div>
     </div>
   );
 }

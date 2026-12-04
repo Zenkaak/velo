@@ -7,6 +7,7 @@ import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.j
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
 import { LocationPassportSheet, TierPerksSheet, type VeloTierId } from '@/components/SwipeExtrasModals';
 import { VeloInlineSpinner } from '@/components/VeloLoader';
+import { VeloMark } from '@/components/VeloLogo';
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, readLocalState, writeLocalState, type VeloPrefsState } from '@/lib/velo-local';
 
 type Props = {
@@ -281,6 +282,7 @@ export default function PreferencesSheet({
         {/* VELO Gold Promo Block */}
         <div className="pref-gold-promo">
           <div className="pref-gold-brand-row">
+            <VeloMark size={20} variant="gold" boxed={false} />
             <span className="pref-gold-wordmark">VELO</span>
             <span className="pref-gold-pill">GOLD</span>
           </div>

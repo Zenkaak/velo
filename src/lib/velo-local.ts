@@ -59,6 +59,8 @@ export type VeloProfileExtras = {
   duolingoConnected: boolean;
   duolingoCourse: string;
   spotifyConnected: boolean;
+  isVerified: boolean;
+  verifiedAt: string;
 };
 
 export type VeloSettingsState = {
@@ -149,6 +151,8 @@ export const DEFAULT_PROFILE_EXTRAS: VeloProfileExtras = {
   duolingoConnected: false,
   duolingoCourse: '',
   spotifyConnected: false,
+  isVerified: false,
+  verifiedAt: '',
 };
 
 export const DEFAULT_SETTINGS: VeloSettingsState = {
@@ -315,6 +319,8 @@ export function normalizeProfileExtras(input: unknown): VeloProfileExtras {
     duolingoConnected: toBooleanValue(src.duolingoConnected, DEFAULT_PROFILE_EXTRAS.duolingoConnected),
     duolingoCourse: toStringValue(src.duolingoCourse, DEFAULT_PROFILE_EXTRAS.duolingoCourse),
     spotifyConnected: toBooleanValue(src.spotifyConnected, DEFAULT_PROFILE_EXTRAS.spotifyConnected),
+    isVerified: toBooleanValue(src.isVerified, DEFAULT_PROFILE_EXTRAS.isVerified),
+    verifiedAt: toStringValue(src.verifiedAt, DEFAULT_PROFILE_EXTRAS.verifiedAt),
   };
 }
 

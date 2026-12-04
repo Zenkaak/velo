@@ -1,5 +1,5 @@
-import VeloShowcaseApp from '@/components/VeloShowcaseApp';
+import VeloLandingPage from '@/components/VeloLandingPage';
 
 export default function Home() {
-  return <VeloShowcaseApp />;
+  return <VeloLandingPage />;
 }

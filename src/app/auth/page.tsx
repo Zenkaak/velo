@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import authCouple from '@/assets/images/auth_editorial_couple_1796375634920.jpg';
 import { VeloInlineSpinner } from '@/components/VeloLoader';
+import { VeloLogo } from '@/components/VeloLogo';
 
 export default function AuthPage() {
   const router = useRouter();
@@ -16,6 +17,15 @@ export default function AuthPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mode') === 'signin') {
+      setMode('signin');
+    } else if (params.get('mode') === 'signup') {
+      setMode('signup');
+    }
+  }, []);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -45,8 +55,8 @@ export default function AuthPage() {
   return (
     <main className="auth-shell">
       <div className="auth-topbar">
-        <Link className="brand" href="/">
-          VELO<span>.</span>
+        <Link className="brand" href="/" aria-label="VELO Home">
+          <VeloLogo size="md" />
         </Link>
         <Link className="text-anchor" href="/">
           Back to home
@@ -166,15 +176,25 @@ export default function AuthPage() {
           )}
 
           <p className="auth-foot">
-            By continuing, you confirm you are 18 or older and agree to treat every connection with
-            respect.
+            By continuing, you confirm you are 18 or older and agree to our{' '}
+            <Link href="/terms" style={{ textDecoration: 'underline', fontWeight: 600 }}>
+              Terms &amp; Conditions
+            </Link>{' '}
+            and{' '}
+            <Link href="/privacy" style={{ textDecoration: 'underline', fontWeight: 600 }}>
+              Privacy Policy
+            </Link>
+            .
           </p>
         </section>
       </div>
 
       <footer className="auth-page-foot">
         <span>© {new Date().getFullYear()} VELO</span>
-        <span>Private by design · Intentional by nature</span>
+        <span style={{ display: 'inline-flex', gap: 14, flexWrap: 'wrap' }}>
+          <Link href="/privacy">Privacy Policy</Link>
+          <Link href="/terms">Terms &amp; Conditions</Link>
+        </span>
       </footer>
     </main>
   );

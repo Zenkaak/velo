@@ -40,7 +40,7 @@ export const EXPLORE_CATEGORIES_LIST: ExploreCategoryDef[] = [
   { id: 'freetonight', dbId: 'freetonight', title: 'Free Tonight', art: 'freetonight', countKey: 'freetonight' },
   { id: 'shortterm', dbId: 'shortterm', title: 'Short-term fun', art: 'shortterm', countKey: 'shortterm' },
   { id: 'newfriends', dbId: 'newfriends', title: 'New friends', art: 'newfriends', countKey: 'newfriends' },
-  { id: 'verified', dbId: 'verified', title: 'Get Photo Verified', art: 'verified', countKey: 'verified' },
+  { id: 'verified', dbId: 'verified', title: 'Video Verified', art: 'verified', countKey: 'verified' },
   { id: 'wantskids', dbId: 'wantskids', title: 'Wants Kids', art: 'wantskids', countKey: 'wantskids' },
   { id: 'travel', dbId: 'travel', title: 'Travel', art: 'travel', countKey: 'travel' },
   { id: 'binge', dbId: 'binge', title: 'Binge Watchers', art: 'binge', countKey: 'binge' },
@@ -59,6 +59,7 @@ export function matchesExploreCategoryClient(
     last_active_at?: string | null;
     interests?: string[] | null;
     extra_photos?: string[] | null;
+    is_verified?: boolean | null;
     profile_extras?: {
       relationshipGoal?: string | null;
       familyPlans?: string | null;
@@ -69,6 +70,7 @@ export function matchesExploreCategoryClient(
       watching?: string | null;
       playing?: string | null;
       listening?: string | null;
+      isVerified?: boolean | null;
     } | null;
   },
   dbId: string
@@ -118,7 +120,7 @@ export function matchesExploreCategoryClient(
     case 'newfriends':
       return /(new friends|friends|community|hangout)/.test(blob);
     case 'verified':
-      return (person.extra_photos?.length ?? 0) >= 2;
+      return Boolean(person.is_verified || person.profile_extras?.isVerified);
     case 'wantskids':
       return /(want|open)/.test((person.profile_extras?.familyPlans ?? '').toLowerCase());
     case 'travel':

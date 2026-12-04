@@ -1,5 +1,7 @@
 'use client';
 
+import { VeloMark } from '@/components/VeloLogo';
+
 export function VeloBrandLoader({
   label = 'Loading…',
   dark = false,
@@ -20,9 +22,7 @@ export function VeloBrandLoader({
         <span className="velo-loader-ring is-outer" />
         <span className="velo-loader-ring is-inner" />
         <span className="velo-loader-core">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
-          </svg>
+          <VeloMark size={24} variant="light" boxed={false} />
         </span>
       </div>
       {label && <p className="velo-loader-label">{label}</p>}
@@ -65,9 +65,7 @@ export function SwipeDeckSkeleton({ dark = true }: { dark?: boolean }) {
           <span className="velo-loader-ring is-outer" />
           <span className="velo-loader-ring is-inner" />
           <span className="velo-loader-core is-subtle">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
-            </svg>
+            <VeloMark size={20} variant="light" boxed={false} />
           </span>
         </div>
         <div className="velo-deck-skeleton-foot">

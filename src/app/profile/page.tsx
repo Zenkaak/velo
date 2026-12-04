@@ -52,6 +52,7 @@ const ProfileHighlightPickerSheet = dynamic(
   () => import('@/components/InterestTabsSheet').then(m => m.ProfileHighlightPickerSheet),
   { ssr: false }
 );
+const VideoVerificationModal = dynamic(() => import('@/components/VideoVerificationModal'), { ssr: false });
 
 type Profile = {
   id: string;
@@ -63,6 +64,8 @@ type Profile = {
   bio: string | null;
   avatar_url: string | null;
   is_complete: boolean | null;
+  is_verified?: boolean | null;
+  verified_at?: string | null;
 };
 
 type ProfileView = 'main' | 'preview' | 'edit' | 'settings';
@@ -125,6 +128,7 @@ export default function ProfilePage() {
   const [boostSheetOpen, setBoostSheetOpen] = useState(false);
   const [interestSheetTab, setInterestSheetTab] = useState<InterestTabKey | null>(null);
   const [highlightPickerKey, setHighlightPickerKey] = useState<HighlightPickerKey | null>(null);
+  const [verifyModalOpen, setVerifyModalOpen] = useState(false);
   const [brokenExtraUrls, setBrokenExtraUrls] = useState<Record<string, boolean>>({});
   const [mounted, setMounted] = useState(false);
   const [maxBirthDate, setMaxBirthDate] = useState('2008-01-01');
@@ -134,6 +138,10 @@ export default function ProfilePage() {
   useEffect(() => {
     setMounted(true);
     setMaxBirthDate(eighteenYearsAgo());
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('verify') === '1') {
+      setVerifyModalOpen(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -269,17 +277,33 @@ export default function ProfilePage() {
           }
         }
 
-        // Load the core profile first. Optional settings must never hold the
-        // Profile screen behind a second network request.
-        const { data, error } = await supabase
+        // Load the core profile first (with graceful fallback if video-verification columns are not migrated yet).
+        let data: Profile | null = null;
+        const withVerify = await supabase
           .from('profiles')
-          .select('id, display_name, birth_date, gender, interested_in, city, bio, avatar_url, is_complete')
+          .select('id, display_name, birth_date, gender, interested_in, city, bio, avatar_url, is_complete, is_verified, verified_at')
           .eq('id', user.id)
           .maybeSingle();
-        if (error) throw error;
+        if (withVerify.error) {
+          const msg = (withVerify.error.message || '').toLowerCase();
+          const code = withVerify.error.code || '';
+          if (code === '42703' || msg.includes('is_verified') || msg.includes('verified_at')) {
+            const fallback = await supabase
+              .from('profiles')
+              .select('id, display_name, birth_date, gender, interested_in, city, bio, avatar_url, is_complete')
+              .eq('id', user.id)
+              .maybeSingle();
+            if (fallback.error) throw fallback.error;
+            data = fallback.data as Profile | null;
+          } else {
+            throw withVerify.error;
+          }
+        } else {
+          data = withVerify.data as Profile | null;
+        }
         if (!active) return;
 
-        const current = (data as Profile | null) ?? {
+        const current = data ?? {
           id: user.id,
           display_name: '',
           birth_date: '',
@@ -289,6 +313,8 @@ export default function ProfilePage() {
           bio: '',
           avatar_url: '',
           is_complete: false,
+          is_verified: false,
+          verified_at: null,
         };
         const rawAvatar = isSafeImageUrl(current.avatar_url) ? current.avatar_url : '';
         const normalizedProfile: Profile = {
@@ -565,6 +591,14 @@ export default function ProfilePage() {
   ].filter(Boolean).length;
   const progressPercent = Math.round((profileProgress / 7) * 100);
   const totalPhotosCount = (hasValidPreview ? 1 : 0) + extras.extraPhotos.length;
+  const isVideoVerified = Boolean(profile?.is_verified || extras.isVerified);
+  const verifiedAtIso = profile?.verified_at || extras.verifiedAt || '';
+  const verifiedDateLabel = useMemo(() => {
+    if (!mounted || !verifiedAtIso) return '';
+    const d = new Date(verifiedAtIso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  }, [mounted, verifiedAtIso]);
 
   return (
     <div className="member-shell">
@@ -699,8 +733,8 @@ export default function ProfilePage() {
                           {name.trim() || 'Your name'}
                           {previewAge ? ` ${previewAge}` : ''}
                         </h2>
-                        {profile.is_complete && (
-                          <span className="swipe-verified" aria-label="Complete profile">
+                        {isVideoVerified && (
+                          <span className="swipe-verified" title="Video verified member" aria-label="Video verified profile">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                               <path d="M12 2 14.9 4.2l3.6-.3 1.2 3.4 3.1 1.9-.9 3.5 1.8 3.2-2.6 2.5-.1 3.6-3.5.7L15.6 24 12 22.5 8.4 24l-1.9-3.1-3.5-.7-.1-3.6L.3 14.1l1.8-3.2-.9-3.5 3.1-1.9 1.2-3.4 3.6.3L12 2zm-1.1 13.7 5.3-5.3-1.4-1.4-3.9 3.9-1.9-1.9-1.4 1.4 3.3 3.3z" />
                             </svg>
@@ -714,7 +748,7 @@ export default function ProfilePage() {
                     </div>
                     <div className="swipe-card-chips">
                       <span className="swipe-card-chip accent">{city.trim() || 'Your city'}</span>
-                      <span className="swipe-card-chip">18+ Verified</span>
+                      <span className="swipe-card-chip">{isVideoVerified ? 'Video Verified' : '18+ Member'}</span>
                     </div>
                     <p className="swipe-bio-preview">
                       {bio.trim() || 'Your bio appears here when people discover you.'}
@@ -750,8 +784,8 @@ export default function ProfilePage() {
                       {name.trim() || 'Your name'}
                       {previewAge ? `, ${previewAge}` : ''}
                     </h1>
-                    {profile.is_complete && (
-                      <span className="swipe-verified" aria-label="Complete profile">
+                    {isVideoVerified && (
+                      <span className="swipe-verified" title="Video verified member" aria-label="Video verified profile">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                           <path d="M12 2 14.9 4.2l3.6-.3 1.2 3.4 3.1 1.9-.9 3.5 1.8 3.2-2.6 2.5-.1 3.6-3.5.7L15.6 24 12 22.5 8.4 24l-1.9-3.1-3.5-.7-.1-3.6L.3 14.1l1.8-3.2-.9-3.5 3.1-1.9 1.2-3.4 3.6.3L12 2zm-1.1 13.7 5.3-5.3-1.4-1.4-3.9 3.9-1.9-1.9-1.4 1.4 3.3 3.3z" />
                         </svg>
@@ -853,6 +887,43 @@ export default function ProfilePage() {
                 {message}
               </p>
             )}
+
+            <section
+              className={`profile-verify-card${isVideoVerified ? ' is-verified' : ''}`}
+              aria-label="Video Verification"
+            >
+              <div className="profile-verify-left">
+                <div className="profile-verify-icon" aria-hidden="true">
+                  {isVideoVerified ? (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12 2l2.4 2.1 3.1-.4.9 3 2.7 1.6-.6 3.1 1.6 2.7-2.1 2.4.4 3.1-3 .9-1.6 2.7-3.1-.6-2.7 1.6-2.4-2.1-3.1.4-.9-3-2.7-1.6.6-3.1L2 12l2.1-2.4-.4-3.1 3-.9 1.6-2.7 3.1.6L12 2zm-1.1 13.4l5.2-5.2-1.4-1.4-3.8 3.8-1.8-1.8-1.4 1.4 3.2 3.2z" />
+                    </svg>
+                  ) : (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M15 10l4.553-2.276A1 1 0 0 1 21 8.618v6.764a1 1 0 0 1-1.447.894L15 14" />
+                      <rect x="3" y="6" width="12" height="12" rx="2.5" />
+                    </svg>
+                  )}
+                </div>
+                <div className="profile-verify-copy">
+                  <strong>
+                    {isVideoVerified ? 'Video Verified' : 'Verify with live video'}
+                  </strong>
+                  <span>
+                    {isVideoVerified
+                      ? `Your blue tick is active${verifiedDateLabel ? ` · Verified ${verifiedDateLabel}` : ''}.`
+                      : 'Complete a quick 10-second live camera check to earn your blue verified tick.'}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`profile-verify-btn${isVideoVerified ? ' is-ghost' : ''}`}
+                onClick={() => setVerifyModalOpen(true)}
+              >
+                {isVideoVerified ? 'Re-verify' : 'Verify now'}
+              </button>
+            </section>
 
             <section className="profile-photos-card" aria-label="My Photos">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -1451,6 +1522,43 @@ export default function ProfilePage() {
             onClose={() => setHighlightPickerKey(null)}
           />
         )}
+
+        <VideoVerificationModal
+          open={verifyModalOpen}
+          alreadyVerified={isVideoVerified}
+          verifiedAt={verifiedAtIso}
+          onClose={() => setVerifyModalOpen(false)}
+          onVerified={({ verifiedAt: stampedAt }) => {
+            const nextProfile: Profile | null = profile
+              ? { ...profile, is_verified: true, verified_at: stampedAt }
+              : profile;
+            const nextExtras: VeloProfileExtras = {
+              ...extras,
+              isVerified: true,
+              verifiedAt: stampedAt,
+            };
+            if (nextProfile) setProfile(nextProfile);
+            setExtras(nextExtras);
+            writeLocalState(PROFILE_EXTRAS_KEY, nextExtras);
+            if (nextProfile?.id) {
+              try {
+                window.localStorage.setItem(
+                  PROFILE_CACHE_KEY,
+                  JSON.stringify({
+                    id: nextProfile.id,
+                    profile: nextProfile,
+                    preferences: prefs,
+                    settings,
+                    extras: nextExtras,
+                  })
+                );
+              } catch {
+                // Ignore local cache write errors
+              }
+            }
+            setMessage('Video verification passed — your blue verified tick is now active.');
+          }}
+        />
       </main>
     </div>
   );

@@ -111,11 +111,8 @@ export default function SettingsView({
     | 'safetyTips'
     | 'safetyCenter'
     | 'payment'
-    | 'legal'
     | null
   >(null);
-  const [legalTitle, setLegalTitle] = useState('');
-  const [legalCopy, setLegalCopy] = useState('');
   const [helpQuery, setHelpQuery] = useState('');
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [reportCategory, setReportCategory] = useState('App bug or speed');
@@ -141,12 +138,6 @@ export default function SettingsView({
   const [activeDetailPicker, setActiveDetailPicker] = useState<DiscoveryPickerDef | null>(null);
 
   const boostActive = Boolean(settings.boostExpiresAt && new Date(settings.boostExpiresAt).getTime() > Date.now());
-
-  function openLegal(title: string, copy: string) {
-    setLegalTitle(title);
-    setLegalCopy(copy);
-    setModalTopic('legal');
-  }
 
   async function shareVeloInvite() {
     const shareUrl = typeof window !== 'undefined' ? window.location.origin : 'https://velo.app';
@@ -879,40 +870,20 @@ export default function SettingsView({
 
       <p className="settings-group-label">Privacy &amp; Legal</p>
       <div className="settings-menu-card">
-        <button
-          type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-          onClick={() =>
-            openLegal(
-              'Privacy Policy & Cookie Preferences',
-              'VELO stores only your profile details, matches, and messages needed for mutual dating. Discovery visibility, incognito browsing, active status, and contact blocking remain under your direct control at all times.'
-            )
-          }
-        >
+        <Link href="/privacy" className="settings-menu-row">
           <div>
-            <strong>Cookie Policy &amp; Privacy Policy</strong>
-            <span>Essential session storage &amp; member data controls</span>
+            <strong>Privacy Policy</strong>
+            <span>Data controls, location preferences &amp; video verification</span>
           </div>
           <span className="settings-chevron">›</span>
-        </button>
-        <button
-          type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-          onClick={() =>
-            openLegal(
-              'Terms of Service & Licenses',
-              'Members must be 18 years or older, represent themselves accurately, and maintain respectful consent-first conduct. Violating community safety standards results in immediate account removal.'
-            )
-          }
-        >
+        </Link>
+        <Link href="/terms" className="settings-menu-row">
           <div>
-            <strong>Licenses &amp; Terms of Service</strong>
-            <span>18+ eligibility, fair use &amp; open-source notices</span>
+            <strong>Terms &amp; Conditions</strong>
+            <span>18+ eligibility, community rules &amp; membership terms</span>
           </div>
           <span className="settings-chevron">›</span>
-        </button>
+        </Link>
         {isAdmin && (
           <Link href="/admin/reports" className="settings-menu-row">
             <div>
@@ -1670,20 +1641,6 @@ export default function SettingsView({
                     </button>
                   </div>
                 </form>
-              </>
-            )}
-
-            {modalTopic === 'legal' && (
-              <>
-                <span className="eyebrow-line">VELO Legal</span>
-                <h2>{legalTitle}</h2>
-                <p className="report-lead">{legalCopy}</p>
-                <div className="report-dialog-foot">
-                  <span />
-                  <button type="button" className="btn-dark-pill" onClick={() => setModalTopic(null)}>
-                    Got it
-                  </button>
-                </div>
               </>
             )}
           </section>
