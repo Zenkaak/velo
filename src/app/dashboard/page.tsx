@@ -34,10 +34,8 @@ export default function DashboardPage() {
     (async () => {
       try {
         const supabase = createClient();
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
+        const { data: { session }, error: authError } = await supabase.auth.getSession();
+        const user = session?.user;
         if (authError || !user) {
           router.replace('/auth');
           return;
