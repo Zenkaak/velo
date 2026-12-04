@@ -6,8 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
-    "seed:demo-users": "node --env-file=.env.local scripts/seed-demo-users.mjs"
+    "lint": "eslint ."
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",
