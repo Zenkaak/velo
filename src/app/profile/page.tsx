@@ -234,9 +234,8 @@ export default function ProfilePage() {
           });
         }
         setPreviewError(false);
-        if (!current.is_complete) {
-          setView('edit');
-        }
+        // Opening Profile should always show the profile page first.
+        // Incomplete members can choose Edit explicitly; do not force-open the completion form.
       } catch (error) {
         if (active) setMessage(error instanceof Error ? error.message : 'Could not load your profile.');
       } finally {
