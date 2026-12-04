@@ -506,7 +506,7 @@ function DiscoverContent() {
         }
         const { error: likeError } = await supabase
           .from('likes')
-          .insert({ from_user: user.id, to_user: person.id });
+          .insert({ from_user: user.id, to_user: person.id, is_priority: priorityLabel === 'Priority like' });
         if (likeError && likeError.code !== '23505') throw likeError;
 
         const { data: reciprocal, error: reciprocalError } = await supabase
