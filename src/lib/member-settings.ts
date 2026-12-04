@@ -1,5 +1,6 @@
 'use client';
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { VeloPrefsState, VeloProfileExtras, VeloSettingsState, VeloFriend } from '@/lib/velo-local';
 
 export type MemberSettingsRecord = {
@@ -17,7 +18,7 @@ export function cleanProfileExtras(extras: VeloProfileExtras): VeloProfileExtras
   };
 }
 
-export async function loadMemberSettings(client: any, userId: string) {
+export async function loadMemberSettings(client: SupabaseClient, userId: string) {
   const { data, error } = await client
     .from('member_settings')
     .select('preferences, settings, profile_extras, double_date_friends')
