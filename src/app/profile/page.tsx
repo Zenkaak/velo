@@ -242,7 +242,7 @@ export default function ProfilePage() {
         if (error) throw error;
         if (!active) return;
 
-        let memberSettings = null;
+        let memberSettings: Awaited<ReturnType<typeof loadMemberSettings>> = null;
         try {
           memberSettings = await loadMemberSettings(supabase, user.id);
         } catch (settingsError) {
