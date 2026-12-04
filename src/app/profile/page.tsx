@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -40,6 +40,11 @@ export default function ProfilePage() {
   const [message, setMessage] = useState('Loading your profile…');
   const [busy, setBusy] = useState(false);
   const maxBirthDate = useMemo(() => eighteenYearsAgo(), []);
+  const previewObjectUrl = useRef<string | null>(null);
+
+  useEffect(() => () => {
+    if (previewObjectUrl.current) URL.revokeObjectURL(previewObjectUrl.current);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -89,8 +94,11 @@ export default function ProfilePage() {
       setMessage('Your photo must be 5 MB or smaller.');
       return;
     }
+    if (previewObjectUrl.current) URL.revokeObjectURL(previewObjectUrl.current);
+    const objectUrl = URL.createObjectURL(file);
+    previewObjectUrl.current = objectUrl;
     setPhoto(file);
-    setPreview(URL.createObjectURL(file));
+    setPreview(objectUrl);
     setMessage('');
   }
 
@@ -138,6 +146,11 @@ export default function ProfilePage() {
       if (error) throw error;
       setProfile({ ...profile, display_name: name.trim(), birth_date: birthDate, gender, interested_in: [interestedIn], city: city.trim(), bio: bio.trim(), avatar_url: avatarUrl || null, is_complete: complete });
       setPhoto(null);
+      if (previewObjectUrl.current) {
+        URL.revokeObjectURL(previewObjectUrl.current);
+        previewObjectUrl.current = null;
+      }
+      setPreview(avatarUrl || '');
       setMessage(complete ? 'Your profile is complete. You’re ready for the next step.' : 'Your profile has been saved. Add the remaining details and a photo to complete it.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not save your profile. Please try again.');
