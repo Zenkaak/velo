@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import MemberNav from '@/components/MemberNav';
 
 type NotificationRow = {
   id: string;
@@ -19,6 +20,7 @@ export default function NotificationsPage() {
   const router = useRouter();
   const [items, setItems] = useState<NotificationRow[]>([]);
   const [actors, setActors] = useState<Record<string, Actor>>({});
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -27,8 +29,14 @@ export default function NotificationsPage() {
     setError('');
     const supabase = createClient();
     try {
-      const { data: { user }, error: authError } = await supabase.auth.getUser();
-      if (authError || !user) { router.replace('/auth'); return; }
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+      if (authError || !user) {
+        router.replace('/auth');
+        return;
+      }
       const { data, error: queryError } = await supabase
         .from('notifications')
         .select('id, actor_id, match_id, notification_type, created_at, read_at')
@@ -63,13 +71,20 @@ export default function NotificationsPage() {
     let cancelled = false;
     void supabase.auth.getUser().then(({ data: { user } }) => {
       if (!user || cancelled) return;
-      channel = supabase.channel('notifications-feed')
-        .on('postgres_changes', {
-          event: '*',
-          schema: 'public',
-          table: 'notifications',
-          filter: `recipient_id=eq.${user.id}`
-        }, () => { void load(); })
+      channel = supabase
+        .channel('notifications-feed')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'notifications',
+            filter: `recipient_id=eq.${user.id}`,
+          },
+          () => {
+            void load();
+          }
+        )
         .subscribe();
     });
     return () => {
@@ -85,67 +100,119 @@ export default function NotificationsPage() {
       .from('notifications')
       .update({ read_at: new Date().toISOString() })
       .in('id', unreadIds);
-    if (updateError) { setError(updateError.message); return; }
-    setItems(current => current.map(item => ({ ...item, read_at: item.read_at ?? new Date().toISOString() })));
-  }
-
-  async function signOut() {
-    await createClient().auth.signOut();
-    router.replace('/');
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+    setItems(current =>
+      current.map(item => ({ ...item, read_at: item.read_at ?? new Date().toISOString() }))
+    );
   }
 
   const unreadCount = items.filter(item => !item.read_at).length;
 
   return (
-    <main className="dashboard-shell">
-      <header className="dashboard-nav">
-        <Link className="brand" href="/">VELO<span>.</span></Link>
-        <nav aria-label="Main navigation">
-          <Link href="/dashboard">Overview</Link>
-          <Link href="/profile">My profile</Link>
-          <Link href="/discover">Discover</Link>
-          <Link href="/matches">Matches</Link>
-          <Link className="active" href="/notifications">Alerts</Link>
-        </nav>
-        <button className="dashboard-signout" onClick={signOut}>Sign out ↗</button>
-      </header>
-      <section className="notifications-main">
-        <div className="notifications-heading">
-          <div className="eyebrow"><i /> YOUR VELO UPDATES</div>
-          <h1>A little <em>something.</em></h1>
-          <p>New messages and activity from your connections.</p>
-          {unreadCount > 0 && <button className="notification-mark-all" onClick={markAllRead}>Mark all as read</button>}
+    <div className="member-shell">
+      <MemberNav />
+      <main className="page-main page-main-narrow">
+        <div className="page-header">
+          <div>
+            <span className="eyebrow-line">Your VELO updates</span>
+            <h1>
+              A little <em>something.</em>
+            </h1>
+            <p className="page-lead">New messages and activity from your mutual connections.</p>
+          </div>
+          {unreadCount > 0 && (
+            <button type="button" className="btn-secondary" onClick={markAllRead}>
+              Mark all as read
+            </button>
+          )}
         </div>
-        {error && <p className="discover-error" role="alert">{error}</p>}
-        {loading ? <p className="dashboard-status">Checking your updates…</p> : items.length ? (
+
+        {error && (
+          <p className="banner-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        {loading ? (
+          <p className="status-text">Checking your updates…</p>
+        ) : items.length ? (
           <div className="notification-list">
             {items.map(item => {
               const actor = actors[item.actor_id];
               return (
-                <Link className={item.read_at ? 'notification-item' : 'notification-item unread'} href={item.notification_type === 'new_match' ? '/matches' : `/messages/${item.match_id}`} key={item.id} onClick={() => { if (!item.read_at) void createClient().from("notifications").update({ read_at: new Date().toISOString() }).eq("id", item.id); }}>
+                <Link
+                  className={item.read_at ? 'notification-item' : 'notification-item unread'}
+                  href={
+                    item.notification_type === 'new_match' ? '/matches' : `/messages/${item.match_id}`
+                  }
+                  key={item.id}
+                  onClick={() => {
+                    if (!item.read_at) {
+                      void createClient()
+                        .from('notifications')
+                        .update({ read_at: new Date().toISOString() })
+                        .eq('id', item.id);
+                    }
+                  }}
+                >
                   <div className="notification-avatar">
-                    {actor?.avatar_url ? <img src={actor.avatar_url} alt="" /> : (actor?.display_name?.slice(0, 1).toUpperCase() ?? '♡')}
+                    {actor?.avatar_url && !brokenImages[item.actor_id] ? (
+                      <img
+                        src={actor.avatar_url}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setBrokenImages(current => ({ ...current, [item.actor_id]: true }))
+                        }
+                      />
+                    ) : (
+                      actor?.display_name?.slice(0, 1).toUpperCase() ?? 'V'
+                    )}
                   </div>
                   <div className="notification-copy">
-                    <strong>{item.notification_type === 'new_match' ? `You and ${actor?.display_name ?? 'someone'} liked each other` : `${actor?.display_name ?? 'Someone'} sent you a message`}</strong>
-                    <span>{item.notification_type === 'new_match' ? 'You have a new mutual match. Say hello.' : 'Open your conversation to reply.'}</span>
-                    <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</time>
+                    <strong>
+                      {item.notification_type === 'new_match'
+                        ? `You and ${actor?.display_name ?? 'someone'} liked each other`
+                        : `${actor?.display_name ?? 'Someone'} sent you a message`}
+                    </strong>
+                    <span>
+                      {item.notification_type === 'new_match'
+                        ? 'You have a new mutual match. Say hello.'
+                        : 'Open your conversation to reply.'}
+                    </span>
+                    <time dateTime={item.created_at} className="tabular-nums">
+                      {new Date(item.created_at).toLocaleString([], {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}
+                    </time>
                   </div>
-                  {!item.read_at && <span className="notification-unread-dot" aria-label="Unread" />}
+                  {!item.read_at && <span className="notification-unread-label">Unread</span>}
                 </Link>
               );
             })}
           </div>
         ) : (
-          <div className="discover-empty">
-            <div className="empty-mark">♡</div>
+          <div className="empty-state">
             <h2>All quiet for now.</h2>
             <p>When you match with someone or receive a message, you’ll find an alert here.</p>
-            <Link className="button button-primary" href="/matches">View matches ↗</Link>
+            <Link className="btn-primary" href="/matches">
+              View matches ↗
+            </Link>
           </div>
         )}
-        <footer className="dashboard-footer"><span>VELO<span className="footer-dot">.</span></span><span>Meet with intention.</span><span>© {new Date().getFullYear()} VELO</span></footer>
-      </section>
-    </main>
+      </main>
+
+      <footer className="member-footer">
+        <Link className="brand" href="/">
+          VELO<span>.</span>
+        </Link>
+        <span>Meet with intention.</span>
+        <span>© {new Date().getFullYear()} VELO</span>
+      </footer>
+    </div>
   );
 }

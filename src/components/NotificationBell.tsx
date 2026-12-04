@@ -8,15 +8,19 @@ export default function NotificationBell() {
   const [count, setCount] = useState(0);
 
   const refresh = useCallback(async () => {
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { count: unread, error } = await supabase
-      .from('notifications')
-      .select('id', { count: 'exact', head: true })
-      .eq('recipient_id', user.id)
-      .is('read_at', null);
-    if (!error) setCount(unread ?? 0);
+    try {
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { count: unread, error } = await supabase
+        .from('notifications')
+        .select('id', { count: 'exact', head: true })
+        .eq('recipient_id', user.id)
+        .is('read_at', null);
+      if (!error) setCount(unread ?? 0);
+    } catch {
+      // Ignore transient errors
+    }
   }, []);
 
   useEffect(() => {
@@ -26,8 +30,13 @@ export default function NotificationBell() {
     let cancelled = false;
     void supabase.auth.getUser().then(({ data: { user } }) => {
       if (!user || cancelled) return;
-      channel = supabase.channel('notification-bell')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${user.id}` }, () => { void refresh(); })
+      channel = supabase
+        .channel('notification-bell')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${user.id}` },
+          () => { void refresh(); }
+        )
         .subscribe();
     });
     return () => {
@@ -37,10 +46,12 @@ export default function NotificationBell() {
   }, [refresh]);
 
   return (
-    <Link className="notification-bell" href="/notifications" aria-label={count ? `Notifications, ${count} unread` : 'Notifications'}>
-      <span aria-hidden="true">♧</span>
-      <span>Alerts</span>
-      {count > 0 && <small>{count > 99 ? '99+' : count}</small>}
+    <Link
+      className="member-link"
+      href="/notifications"
+      aria-label={count ? `Alerts, ${count} unread` : 'Alerts'}
+    >
+      {count > 0 ? `Alerts (${count > 99 ? '99+' : count})` : 'Alerts'}
     </Link>
   );
 }

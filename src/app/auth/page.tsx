@@ -5,42 +5,170 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import authCouple from '@/assets/images/auth_editorial_couple_1796375634920.jpg';
 
 export default function AuthPage() {
   const router = useRouter();
   const [mode, setMode] = useState<'signin' | 'signup'>('signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setBusy(true); setMessage('');
+    e.preventDefault();
+    setBusy(true);
+    setMessage('');
     try {
       const supabase = createClient();
-      const result = mode === 'signup'
-        ? await supabase.auth.signUp({ email, password })
-        : await supabase.auth.signInWithPassword({ email, password });
+      const result =
+        mode === 'signup'
+          ? await supabase.auth.signUp({ email, password })
+          : await supabase.auth.signInWithPassword({ email, password });
       if (result.error) throw result.error;
       if (!result.data.session) {
-        setMessage('Account created, but Supabase is still requiring email confirmation. Turn off Confirm email in Supabase Authentication settings to enable instant access.');
+        setMessage(
+          'Account created, but email confirmation is still enabled in Supabase Authentication settings. Check your inbox or turn off Confirm email for instant access.'
+        );
         return;
       }
       router.replace('/dashboard');
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Something went wrong.'); }
-    finally { setBusy(false); }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Something went wrong.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  return <main className="auth-shell auth-page">
-    <Link className="brand auth-brand auth-brand-top" href="/">VELO<span>.</span></Link>
-    <div className="auth-layout">
-      <aside className="auth-editorial">
-        <div className="auth-editorial-image"><Image src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1200&q=90" alt="Editorial portrait" width={1200} height={1600} priority sizes="(max-width: 760px) 100vw, 50vw" /></div>
-        <div className="auth-editorial-shade"/>
-        <div className="auth-editorial-copy"><span className="eyebrow">A MORE THOUGHTFUL WAY TO MEET</span><h2>Let the right<br/><em>things find you.</em></h2><p>Good chemistry starts with being yourself. The rest begins with a conversation.</p><div className="auth-editorial-foot"><span>01 / 03</span><i/><span>MEET WITH INTENTION</span></div></div>
-      </aside>
-      <section className="auth-card"><div className="eyebrow">YOUR STORY STARTS HERE</div><h1>{mode === 'signup' ? 'Meet with intention.' : 'Welcome back.'}</h1><p className="auth-sub">{mode === 'signup' ? 'Create your account and make space for something real.' : 'Sign in to pick up where your story left off.'}</p><div className="auth-switch"><button className={mode === 'signup' ? 'selected' : ''} onClick={() => setMode('signup')}>Create account</button><button className={mode === 'signin' ? 'selected' : ''} onClick={() => setMode('signin')}>Sign in</button></div><form onSubmit={submit}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label><label>Password<input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters" /></label><button className="button button-primary auth-submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'signup' ? 'Create my account ↗' : 'Sign in ↗'}</button></form>{message && <p className="form-message" role="status">{message}</p>}<p className="auth-foot">By continuing, you agree to treat every connection with respect.</p></section>
-    </div>
-    <footer className="auth-page-foot"><span>© {new Date().getFullYear()} VELO</span><span>Private by design. Intentional by nature.</span></footer>
-  </main>;
+  return (
+    <main className="auth-shell">
+      <div className="auth-topbar">
+        <Link className="brand" href="/">
+          VELO<span>.</span>
+        </Link>
+        <Link className="text-anchor" href="/">
+          Back to home
+        </Link>
+      </div>
+
+      <div className="auth-layout">
+        <aside className="auth-editorial">
+          <Image
+            src={authCouple}
+            alt="Two people sharing quiet conversation across a candlelit bistro table"
+            priority
+            sizes="(max-width: 960px) 100vw, 52vw"
+          />
+          <div className="auth-editorial-shade" />
+          <div className="auth-editorial-copy">
+            <span className="eyebrow-line">A thoughtful way to meet</span>
+            <h2>
+              Let the right <em>things find you.</em>
+            </h2>
+            <p>
+              Good chemistry starts with being yourself. The rest begins with an unhurried
+              conversation.
+            </p>
+          </div>
+        </aside>
+
+        <section className="auth-panel">
+          <span className="eyebrow-line">Member access</span>
+          <h1>{mode === 'signup' ? 'Meet with intention.' : 'Welcome back.'}</h1>
+          <p className="auth-sub">
+            {mode === 'signup'
+              ? 'Create your account and make space for something real.'
+              : 'Sign in to pick up where your conversations left off.'}
+          </p>
+
+          <div className="segmented-switch" role="tablist" aria-label="Account mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signup'}
+              className={mode === 'signup' ? 'selected' : ''}
+              onClick={() => {
+                setMode('signup');
+                setMessage('');
+              }}
+            >
+              Create account
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signin'}
+              className={mode === 'signin' ? 'selected' : ''}
+              onClick={() => {
+                setMode('signin');
+                setMessage('');
+              }}
+            >
+              Sign in
+            </button>
+          </div>
+
+          <form className="auth-form" onSubmit={submit}>
+            <div className="field-group">
+              <label htmlFor="auth-email">Email address</label>
+              <input
+                id="auth-email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                placeholder="you@example.com"
+              />
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="auth-password">Password</label>
+              <div className="field-input-wrap">
+                <input
+                  id="auth-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  minLength={6}
+                  required
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                />
+                <button
+                  type="button"
+                  className="field-toggle"
+                  onClick={() => setShowPassword(prev => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </div>
+
+            <button className="btn-primary auth-submit" disabled={busy}>
+              {busy ? 'Please wait…' : mode === 'signup' ? 'Create my account ↗' : 'Sign in ↗'}
+            </button>
+          </form>
+
+          {message && (
+            <p className="banner-notice" role="status" style={{ marginTop: 18, marginBottom: 0 }}>
+              {message}
+            </p>
+          )}
+
+          <p className="auth-foot">
+            By continuing, you confirm you are 18 or older and agree to treat every connection with
+            respect.
+          </p>
+        </section>
+      </div>
+
+      <footer className="auth-page-foot">
+        <span>© {new Date().getFullYear()} VELO</span>
+        <span>Private by design · Intentional by nature</span>
+      </footer>
+    </main>
+  );
 }

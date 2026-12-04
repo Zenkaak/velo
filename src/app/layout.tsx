@@ -2,14 +2,18 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'VELO — Meet with intention',
-  description: 'Meet with intention. Discover meaningful connections in a thoughtful, welcoming dating community.',
+  title: 'VELO — Meet people worth knowing',
+  description: 'A modern dating community built for real introductions, mutual interest, and private conversations.',
   manifest: '/manifest.json',
   icons: { icon: '/icon.svg', apple: '/icon.svg' },
 };
 
-export const viewport = { themeColor: '#100b18' };
+export const viewport = { themeColor: '#FFFFFF' };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}</body></html>;
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
 }

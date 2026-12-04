@@ -1,20 +1,237 @@
 import Image from 'next/image';
+import Link from 'next/link';
+import LandingDeckPreview from '@/components/LandingDeckPreview';
+import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
+import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
+import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
 
 const people = [
-  { name: 'Amara', age: 26, city: 'Nairobi', initials: 'A', tone: 'rose', image: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=900&q=85', detail: 'Art, slow mornings & new places' },
-  { name: 'Ethan', age: 29, city: 'Mombasa', initials: 'E', tone: 'violet', image: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=900&q=85', detail: 'Ocean air and meaningful talks' },
-  { name: 'Zuri', age: 25, city: 'Kisumu', initials: 'Z', tone: 'amber', image: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=85', detail: 'Books, live music & good food' },
+  {
+    name: 'Amara',
+    age: 26,
+    city: 'Nairobi',
+    image: amaraPortrait,
+    alt: 'Amara seated in a sunlit gallery cafe in Nairobi',
+    prompt: 'My ideal Sunday: Quiet gallery mornings & pour-over coffee.',
+    detail: 'Contemporary art curator who values warmth, curiosity, and real conversation.',
+  },
+  {
+    name: 'Ethan',
+    age: 29,
+    city: 'Mombasa',
+    image: ethanPortrait,
+    alt: 'Ethan on a coastal stone terrace at twilight in Mombasa',
+    prompt: 'Known for: Cooking coastal seafood from scratch.',
+    detail: 'Coastal architect who prefers meaningful chemistry over endless small talk.',
+  },
+  {
+    name: 'Zuri',
+    age: 25,
+    city: 'Kisumu',
+    image: zuriPortrait,
+    alt: 'Zuri inside a warm vinyl listening lounge in Kisumu',
+    prompt: 'Looking for: Spontaneous road trips & acoustic nights.',
+    detail: 'Vinyl collector and foodie ready to meet someone genuine.',
+  },
 ];
 
 export default function Home() {
-  return <main>
-    <nav className="nav wrap"><a className="brand" href="#home">VELO<span>.</span></a><div className="navlinks"><a href="#how">How it works</a><a href="#values">Our values</a></div><a className="nav-cta" href="/auth">Join VELO <span>↗</span></a></nav>
-    <section className="hero wrap" id="home"><div className="hero-copy"><div className="eyebrow"><i /> DATING, WITH INTENTION</div><h1>Make room for<br/><em>something</em> real.</h1><p className="hero-text">Less swiping. More substance. Meet people who are ready for the kind of connection that means something.</p><div className="hero-actions"><a className="button button-primary" href="/auth">Find your person <span>↗</span></a><a className="text-link" href="#how">Discover the VELO way ↓</a></div><div className="social-proof"><div className="avatar-stack"><b>A</b><b>M</b><b>J</b></div><span>A more intentional way to meet.</span></div></div>
-    <div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="hero-glow"/><div className="hero-photo-card"><Image src="https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=1000&q=90" alt="Portrait representing a VELO member" width={1000} height={1200} priority sizes="(max-width: 760px) 75vw, 35vw" /><span className="hero-photo-label">THE ART OF A GOOD INTRODUCTION</span></div><div className="hero-monogram">V</div><div className="floating-note note-top"><span>✦</span> Chemistry starts here</div><div className="floating-note note-bottom"><span>♡</span> Make it meaningful</div></div></section>
-    <section className="intro wrap" id="how"><div><div className="eyebrow">A DIFFERENT KIND OF SPARK</div><h2>Connection over<br/><em>competition.</em></h2><div className="intro-rule"><span>01</span><i/></div></div><p>VELO is a space for people who know what they want: genuine conversation, shared values, and the possibility of something lasting.</p></section>
-    <section className="people-section"><div className="wrap"><div className="section-heading"><div><div className="eyebrow">A GLIMPSE OF VELO</div><h2>People, not <em>profiles.</em></h2></div><span className="muted">A glimpse into the VELO community</span></div><div className="people-grid">{people.map((p) => <article className="person-card" key={p.name}><div className={`person-art ${p.tone}`}><Image src={p.image} alt="" width={900} height={1200} sizes="(max-width: 760px) 90vw, 30vw"/><span className="person-art-initial">{p.initials}</span><small>✦</small><div className="person-photo-caption">A little more than a first impression</div></div><div className="person-info"><div><h3>{p.name}, {p.age}</h3><span>{p.city}</span></div><p>{p.detail}</p></div></article>)}</div></div></section>
-    <section className="values wrap" id="values"><div className="eyebrow">THE VELO STANDARD</div><h2>Good things take<br/><em>more than a swipe.</em></h2><p className="values-lead">A little intention changes everything. Here, every introduction begins with respect and the freedom to be yourself.</p><div className="value-grid"><div><span>01</span><h3>Be intentional</h3><p>Show up as yourself and be clear about what you&apos;re looking for.</p></div><div><span>02</span><h3>Stay curious</h3><p>Start with a conversation. Let the little things reveal the bigger picture.</p></div><div><span>03</span><h3>Choose respect</h3><p>Build a community where honesty, kindness, and boundaries matter.</p></div></div></section>
-    <section className="closing"><div className="wrap closing-inner"><div className="eyebrow">YOUR NEXT CHAPTER COULD START HERE</div><h2>Ready for a real<br/><em>connection?</em></h2><a className="button button-light" href="/auth">Join VELO <span>↗</span></a></div></section>
-    <footer className="footer wrap"><a className="brand" href="#home">VELO<span>.</span></a><span>Meet with intention.</span><span>© {new Date().getFullYear()} VELO</span></footer>
-  </main>;
+  return (
+    <main>
+      <header className="site-header">
+        <div className="site-header-inner">
+          <Link className="brand" href="/">
+            VELO<span>.</span>
+          </Link>
+          <nav className="site-nav" aria-label="Primary">
+            <a href="#why-velo">Why VELO</a>
+            <a href="#community">Profiles</a>
+            <a href="#values">Safety</a>
+          </nav>
+          <Link className="site-cta" href="/auth">
+            Join free <span aria-hidden="true">↗</span>
+          </Link>
+        </div>
+      </header>
+
+      <section className="landing-hero-band">
+        <div className="hero wrap" id="home">
+          <div className="hero-copy-main">
+            <span className="eyebrow-line">Zero paywalls · Real profiles only</span>
+            <h1>
+              Dating without the <em>burnout.</em>
+            </h1>
+            <p className="hero-text">
+              Every profile is complete before it enters discovery. Rewind accidental passes for
+              free, filter by city, and chat in real time the instant interest is mutual.
+            </p>
+            <div className="hero-actions">
+              <Link className="btn-primary" href="/auth">
+                Join VELO free <span aria-hidden="true">↗</span>
+              </Link>
+              <a className="btn-secondary" href="#why-velo">
+                Why people switch
+              </a>
+            </div>
+          </div>
+
+          <LandingDeckPreview />
+
+          <div className="hero-proof">
+            <div className="hero-proof-item">
+              <strong>Free Rewind</strong>
+              <span>No paywalled undos</span>
+            </div>
+            <div className="hero-proof-item">
+              <strong>100% Complete</strong>
+              <span>No blank ghost cards</span>
+            </div>
+            <div className="hero-proof-item">
+              <strong>Mutual Chat</strong>
+              <span>Zero spam messages</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="intro-section wrap" id="why-velo">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow-line">Why people leave other apps for VELO</span>
+            <h2>
+              Built for <em>connections,</em> not subscriptions.
+            </h2>
+          </div>
+          <p className="section-note">
+            Everything other dating apps lock behind expensive tiers is included on VELO from day
+            one.
+          </p>
+        </div>
+        <div className="intro-steps">
+          <article className="feature-step-card">
+            <span className="feature-step-num tabular-nums">01 · Real People</span>
+            <h3>Zero empty profiles</h3>
+            <p>
+              Members must upload a photo, share their city, write a bio, and set preferences before
+              appearing in discovery.
+            </p>
+          </article>
+          <article className="feature-step-card">
+            <span className="feature-step-num tabular-nums">02 · Free Rewind &amp; Grid</span>
+            <h3>Browse your way</h3>
+            <p>
+              Swipe through the interactive stack with free rewind, or switch to Grid view and filter
+              by city anytime.
+            </p>
+          </article>
+          <article className="feature-step-card">
+            <span className="feature-step-num tabular-nums">03 · Instant Icebreakers</span>
+            <h3>Never freeze on “Hey”</h3>
+            <p>
+              Real-time private threads open immediately on mutual match with one-tap conversation
+              starters and live push alerts.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section className="community-section" id="community">
+        <div className="wrap">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow-line">Featured profiles</span>
+              <h2>
+                Personality first, <em>every</em> time.
+              </h2>
+            </div>
+            <Link className="text-anchor" href="/auth">
+              Create your card ↗
+            </Link>
+          </div>
+          <div className="community-grid">
+            {people.map(person => (
+              <article className="community-card" key={person.name}>
+                <div className="community-photo">
+                  <Image
+                    src={person.image}
+                    alt={person.alt}
+                    sizes="(max-width: 720px) 92vw, (max-width: 960px) 46vw, 380px"
+                  />
+                </div>
+                <div className="community-info">
+                  <div className="community-header">
+                    <h3 className="tabular-nums">
+                      {person.name}, {person.age}
+                    </h3>
+                    <span>{person.city}</span>
+                  </div>
+                  <p className="community-prompt">{person.prompt}</p>
+                  <p>{person.detail}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="values-section wrap" id="values">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow-line">Trust &amp; Safety</span>
+            <h2>
+              Designed for <em>peace of mind.</em>
+            </h2>
+          </div>
+          <p className="section-note">
+            Respectful standards and 1-tap controls stay built into every screen.
+          </p>
+        </div>
+        <div className="values-grid">
+          <article className="feature-step-card">
+            <span className="feature-step-num tabular-nums">01 · Adults 18+</span>
+            <h3>Age &amp; profile checks</h3>
+            <p>
+              Every account verifies 18+ eligibility and mutual preference alignment before matching
+              begins.
+            </p>
+          </article>
+          <article className="feature-step-card">
+            <span className="feature-step-num tabular-nums">02 · Consent First</span>
+            <h3>Two-way interest only</h3>
+            <p>
+              Nobody can message you until you both like each other—ending unwanted DMs for good.
+            </p>
+          </article>
+          <article className="feature-step-card">
+            <span className="feature-step-num tabular-nums">03 · Moderation</span>
+            <h3>1-tap block &amp; report</h3>
+            <p>
+              Remove anyone instantly or submit a private safety report directly from discovery or
+              matches.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section className="closing-section">
+        <div className="wrap closing-inner">
+          <span className="eyebrow-line">Better matches start here</span>
+          <h2>Leave swipe fatigue behind.</h2>
+          <Link className="btn-light" href="/auth">
+            Create free account <span aria-hidden="true">↗</span>
+          </Link>
+        </div>
+      </section>
+
+      <footer className="site-footer">
+        <div className="site-footer-inner">
+          <Link className="brand" href="/">
+            VELO<span>.</span>
+          </Link>
+          <span>Dating built for real chemistry.</span>
+          <span>© {new Date().getFullYear()} VELO</span>
+        </div>
+      </footer>
+    </main>
+  );
 }

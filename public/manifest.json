@@ -3,8 +3,8 @@
   "short_name": "VELO",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#100b18",
-  "theme_color": "#100b18",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
   "description": "Meet with intention.",
   "icons": [
     {
