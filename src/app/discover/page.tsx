@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
 import PreferencesSheet from '@/components/PreferencesSheet';
+import { cleanProfileExtras, loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 import { BoostSheet, GroupHangoutsSheet, PhotoPromptSheet } from '@/components/SwipeExtrasModals';
 import {
   DEFAULT_PREFS,
@@ -185,11 +186,8 @@ function DiscoverContent() {
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [profileExtras, setProfileExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
 
-  useEffect(() => {
-    setPrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
-    setSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
-    setProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
-  }, []);
+  const memberIdRef = useRef<string | null>(null);
+  const prefsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [viewMode, setViewMode] = useState<'deck' | 'explore' | 'grid'>(
     urlTab === 'explore' ? 'explore' : 'deck'
   );
@@ -242,8 +240,12 @@ function DiscoverContent() {
         return;
       }
 
-      // One round trip replaces five independent table queries.
-      const { data, error: feedError } = await supabase.rpc('get_discovery_feed');
+      memberIdRef.current = session.user.id;
+      // The feed is one RPC; member-owned settings are fetched alongside it.
+      const [{ data, error: feedError }, memberSettings] = await Promise.all([
+        supabase.rpc('get_discovery_feed'),
+        loadMemberSettings(supabase, session.user.id),
+      ]);
       if (feedError) throw feedError;
       if (!data) throw new Error('Your discovery feed is unavailable. Please try again.');
 
@@ -260,6 +262,26 @@ function DiscoverContent() {
         return;
       }
 
+      const initialPrefs = memberSettings?.preferences
+        ? { ...DEFAULT_PREFS, ...memberSettings.preferences }
+        : readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
+      const initialSettings = memberSettings?.settings
+        ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
+        : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+      const initialExtras = memberSettings?.profile_extras
+        ? { ...DEFAULT_PROFILE_EXTRAS, ...memberSettings.profile_extras, extraPhotos: [] }
+        : readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS);
+      setPrefs(initialPrefs);
+      setSettings(initialSettings);
+      setProfileExtras(initialExtras);
+      if (!memberSettings) {
+        await saveMemberSettings(supabase, session.user.id, {
+          preferences: initialPrefs,
+          settings: initialSettings,
+          profile_extras: cleanProfileExtras(initialExtras),
+          double_date_friends: [],
+        });
+      }
       setMyProfile(me);
       setLikedIds(feed.liked_ids ?? []);
       setBlockedIds(feed.blocked_ids ?? []);
@@ -650,6 +672,13 @@ function DiscoverContent() {
   function updatePrefs(next: VeloPrefsState) {
     setPrefs(next);
     writeLocalState(PREFS_STORAGE_KEY, next);
+    if (prefsSaveTimer.current) clearTimeout(prefsSaveTimer.current);
+    prefsSaveTimer.current = setTimeout(() => {
+      if (memberIdRef.current) {
+        void saveMemberSettings(createClient(), memberIdRef.current, { preferences: next })
+          .catch(error => setError(error instanceof Error ? error.message : 'Could not save discovery preferences.'));
+      }
+    }, 450);
   }
 
   return (
@@ -1470,6 +1499,10 @@ function DiscoverContent() {
               const next = { ...profileExtras, photoPromptTitle: title, photoPromptCaption: caption };
               setProfileExtras(next);
               writeLocalState(PROFILE_EXTRAS_KEY, next);
+              if (memberIdRef.current) {
+                void saveMemberSettings(createClient(), memberIdRef.current, { profile_extras: cleanProfileExtras(next) })
+                  .catch(error => setError(error instanceof Error ? error.message : 'Could not save profile extras.'));
+              }
               setPhotoPromptOpen(false);
               setNotice(`Saved photo prompt: "${title}"`);
             }}
