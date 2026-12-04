@@ -18,22 +18,22 @@ export type HangoutEventCard = {
 
 export function GroupHangoutsSheet({
   activeTopic,
-  events,
-  joinedEventIds,
-  loadingEvents,
+  events = [],
+  joinedEventIds = [],
+  loadingEvents = false,
   onSelectTopic,
-  onCreateEvent,
-  onJoinEvent,
+  onCreateEvent = async () => {},
+  onJoinEvent = async () => {},
   onTryMode,
   onClose,
 }: {
   activeTopic: string;
-  events: HangoutEventCard[];
-  joinedEventIds: string[];
-  loadingEvents: boolean;
+  events?: HangoutEventCard[];
+  joinedEventIds?: string[];
+  loadingEvents?: boolean;
   onSelectTopic: (topic: string) => void;
-  onCreateEvent: (event: { title: string; topic: string; city: string; starts_at: string; details: string }) => Promise<void>;
-  onJoinEvent: (eventId: string) => Promise<void>;
+  onCreateEvent?: (event: { title: string; topic: string; city: string; starts_at: string; details: string }) => Promise<void>;
+  onJoinEvent?: (eventId: string) => Promise<void>;
   onTryMode: () => void;
   onClose: () => void;
 }) {
