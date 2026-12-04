@@ -231,42 +231,40 @@ function DiscoverContent() {
     setError('');
     try {
       const supabase = createClient();
+      // getSession reads the already-persisted browser session; the database RPC
+      // validates its JWT before returning any discovery data.
       const {
-        data: { user },
+        data: { session },
         error: authError,
-      } = await supabase.auth.getUser();
-      if (authError || !user) {
+      } = await supabase.auth.getSession();
+      if (authError || !session?.user) {
         router.replace('/auth');
         return;
       }
 
-      const [mine, people, likes, blocks, passes] = await Promise.all([
-        supabase.from('profiles').select('gender, interested_in, is_complete').eq('id', user.id).maybeSingle(),
-        supabase
-          .from('discover_profiles')
-          .select('id, display_name, age, gender, interested_in, city, bio, avatar_url')
-          .neq('id', user.id)
-          .limit(100),
-        supabase.from('likes').select('to_user').eq('from_user', user.id),
-        supabase.from('user_blocks').select('blocked_id').eq('blocker_id', user.id),
-        supabase.from('user_passes').select('passed_user_id').eq('user_id', user.id),
-      ]);
-      if (mine.error) throw mine.error;
-      if (people.error) throw people.error;
-      if (likes.error) throw likes.error;
-      if (blocks.error) throw blocks.error;
-      if (passes.error) throw passes.error;
+      // One round trip replaces five independent table queries.
+      const { data, error: feedError } = await supabase.rpc('get_discovery_feed');
+      if (feedError) throw feedError;
+      if (!data) throw new Error('Your discovery feed is unavailable. Please try again.');
 
-      const me = mine.data as MyProfile | null;
+      const feed = data as {
+        profile: MyProfile | null;
+        people: Member[];
+        liked_ids: string[];
+        blocked_ids: string[];
+        passed_ids: string[];
+      };
+      const me = feed.profile;
       if (!me?.is_complete) {
         router.replace('/profile');
         return;
       }
+
       setMyProfile(me);
-      setLikedIds((likes.data ?? []).map(row => row.to_user));
-      setBlockedIds((blocks.data ?? []).map(row => row.blocked_id));
-      setPassedIds((passes.data ?? []).map(row => row.passed_user_id));
-      setMembers(((people.data ?? []) as Member[]).filter(person => isCompatible(me, person)));
+      setLikedIds(feed.liked_ids ?? []);
+      setBlockedIds(feed.blocked_ids ?? []);
+      setPassedIds(feed.passed_ids ?? []);
+      setMembers((feed.people ?? []).filter(person => isCompatible(me, person)));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load people right now.');
     } finally {
