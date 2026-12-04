@@ -42,10 +42,10 @@ as $function$
           and p.birth_date <= current_date - interval '18 years'
           and p.birth_date >= current_date - interval '120 years'
           and coalesce((
-            select (ms.settings->>'enableDiscovery')::boolean
+            select ms.settings->>'enableDiscovery'
             from public.member_settings ms
             where ms.user_id = p.id
-          ), true) is true
+          ), 'true') <> 'false'
           and (
             coalesce((
               select ms.settings->>'visibility'
