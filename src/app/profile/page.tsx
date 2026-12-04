@@ -24,7 +24,10 @@ const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 function eighteenYearsAgo() {
   const date = new Date();
   date.setFullYear(date.getFullYear() - 18);
-  return date.toISOString().slice(0, 10);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export default function ProfilePage() {
@@ -190,7 +193,7 @@ export default function ProfilePage() {
               </div>
             </div>
             <label>Display name<input required maxLength={60} value={name} onChange={event => setName(event.target.value)} placeholder="How should people call you?" /></label>
-            <label>Date of birth<input required type="date" max={maxBirthDate} value={birthDate} onChange={event => setBirthDate(event.target.value)} /></label>
+            <label>Date of birth<input required type="date" min="1900-01-01" max={maxBirthDate} value={birthDate} onChange={event => setBirthDate(event.target.value)} /></label>
             <label>Gender<select required value={gender} onChange={event => setGender(event.target.value)}><option value="">Select your gender</option><option value="woman">Woman</option><option value="man">Man</option><option value="non-binary">Non-binary</option><option value="prefer-not-to-say">Prefer not to say</option></select></label>
             <label>Who would you like to meet?<select required value={interestedIn} onChange={event => setInterestedIn(event.target.value)}><option value="">Choose who you’re interested in</option><option value="men">Men</option><option value="women">Women</option><option value="non-binary">Non-binary people</option><option value="everyone">Everyone</option></select></label>
             <label>City<input required maxLength={80} value={city} onChange={event => setCity(event.target.value)} placeholder="e.g. Nairobi" /></label>
