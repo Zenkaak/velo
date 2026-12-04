@@ -164,8 +164,8 @@ export const DEFAULT_SETTINGS: VeloSettingsState = {
   smsAlerts: false,
   distanceUnit: 'mi',
   blockedContacts: [],
-  phoneNumber: '+254 712 000 184',
-  phoneConnected: true,
+  phoneNumber: '',
+  phoneConnected: false,
   boostExpiresAt: '',
 };
 
