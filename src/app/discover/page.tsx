@@ -429,9 +429,8 @@ function DiscoverContent() {
       setDragOffset(0);
       try {
         const supabase = createClient();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const { data: { session } } = await supabase.auth.getSession();
+        const user = session?.user;
         if (!user) {
           router.replace('/auth');
           return;
@@ -500,9 +499,8 @@ function DiscoverContent() {
       setDragOffset(0);
       try {
         const supabase = createClient();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const { data: { session } } = await supabase.auth.getSession();
+        const user = session?.user;
         if (!user) {
           router.replace('/auth');
           return;
@@ -534,9 +532,8 @@ function DiscoverContent() {
     setDetailsOpen(false);
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (!user) {
         router.replace('/auth');
         return;
@@ -590,9 +587,8 @@ function DiscoverContent() {
     setError('');
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (!user) {
         router.replace('/auth');
         return;
@@ -614,9 +610,8 @@ function DiscoverContent() {
 
   async function submitReport(reason: string, details: string) {
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { data: { session } } = await supabase.auth.getSession();
+    const user = session?.user;
     if (!user) {
       router.replace('/auth');
       throw new Error('Please sign in again.');
