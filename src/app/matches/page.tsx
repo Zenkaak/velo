@@ -35,7 +35,11 @@ export default function MatchesPage() {
   const [pendingLikesCount, setPendingLikesCount] = useState(0);
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
-  const [friends, setFriends] = useState<VeloFriend[]>(() => readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
+  const [friends, setFriends] = useState<VeloFriend[]>([]);
+
+  useEffect(() => {
+    setFriends(readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
+  }, []);
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
 

@@ -86,15 +86,15 @@ export default function ProfilePage() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [extras, setExtras] = useState<VeloProfileExtras>(() =>
-    readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS)
-  );
-  const [prefs, setPrefs] = useState<VeloPrefsState>(() =>
-    readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS)
-  );
-  const [settings, setSettings] = useState<VeloSettingsState>(() =>
-    readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS)
-  );
+  const [extras, setExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
+  const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
+  const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
+
+  useEffect(() => {
+    setExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
+    setPrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
+    setSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
+  }, []);
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [editingInterest, setEditingInterest] = useState<{
     key: keyof VeloProfileExtras;

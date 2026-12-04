@@ -288,14 +288,18 @@ export default function VeloShowcaseApp() {
   const [cardSlide, setCardSlide] = useState<0 | 1 | 2>(0);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
-  const [prefs, setPrefs] = useState<VeloPrefsState>(() => readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
-  const [extras, setExtras] = useState<VeloProfileExtras>(() =>
-    readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS)
-  );
-  const [settings, setSettings] = useState<VeloSettingsState>(() =>
-    readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS)
-  );
-  const [friends, setFriends] = useState<VeloFriend[]>(() => readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
+  const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
+  const [extras, setExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
+  const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
+  const [friends, setFriends] = useState<VeloFriend[]>([]);
+  const [chatSearch, setChatSearch] = useState('');
+
+  useEffect(() => {
+    setPrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
+    setExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
+    setSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
+    setFriends(readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
+  }, []);
 
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [hangoutsOpen, setHangoutsOpen] = useState(false);
@@ -340,8 +344,46 @@ export default function VeloShowcaseApp() {
       const q = prefs.cityFilter.trim().toLowerCase();
       remaining = remaining.filter(p => p.city.toLowerCase().includes(q));
     }
+    if (prefs.distanceOnlyInRange) {
+      remaining = remaining.filter(p => p.distanceMiles <= prefs.maxDistance);
+    }
     if (prefs.ageOnlyInRange) {
       remaining = remaining.filter(p => p.age >= prefs.ageMin && p.age <= prefs.ageMax);
+    }
+    if (prefs.hasBioOnly) {
+      remaining = remaining.filter(p => p.bio.trim().length > 0);
+    }
+    if (prefs.zodiac) {
+      remaining = remaining.filter(p => p.zodiac.toLowerCase().includes(prefs.zodiac.toLowerCase()));
+    }
+    if (prefs.lookingForGoal) {
+      remaining = remaining.filter(p =>
+        p.lookingFor.toLowerCase().includes(prefs.lookingForGoal.toLowerCase())
+      );
+    }
+    if (prefs.selectedInterests.length > 0) {
+      remaining = remaining.filter(p =>
+        prefs.selectedInterests.some(interest =>
+          p.chips.some(chip => chip.toLowerCase().includes(interest.toLowerCase()))
+        )
+      );
+    }
+    const lifestyleFilters = [
+      prefs.education,
+      prefs.communicationStyle,
+      prefs.loveStyle,
+      prefs.pets,
+      prefs.drinking,
+      prefs.smoking,
+      prefs.workout,
+      prefs.socialMedia,
+    ].filter(Boolean);
+    if (lifestyleFilters.length > 0) {
+      remaining = remaining.filter(p =>
+        lifestyleFilters.every(val =>
+          p.lifestyle.some(item => item.toLowerCase() === val.toLowerCase())
+        )
+      );
     }
     if (exploreFilter) {
       const cat = remaining.filter(p => p.category === exploreFilter);
@@ -351,7 +393,29 @@ export default function VeloShowcaseApp() {
     if (prefs.sortOrder === 'age-oldest') remaining = [...remaining].sort((a, b) => b.age - a.age);
     if (prefs.sortOrder === 'name') remaining = [...remaining].sort((a, b) => a.name.localeCompare(b.name));
     return remaining;
-  }, [decidedIds, exploreFilter, prefs.ageMax, prefs.ageMin, prefs.ageOnlyInRange, prefs.cityFilter, prefs.sortOrder]);
+  }, [
+    decidedIds,
+    exploreFilter,
+    prefs.ageMax,
+    prefs.ageMin,
+    prefs.ageOnlyInRange,
+    prefs.cityFilter,
+    prefs.communicationStyle,
+    prefs.distanceOnlyInRange,
+    prefs.drinking,
+    prefs.education,
+    prefs.hasBioOnly,
+    prefs.lookingForGoal,
+    prefs.loveStyle,
+    prefs.maxDistance,
+    prefs.pets,
+    prefs.selectedInterests,
+    prefs.smoking,
+    prefs.socialMedia,
+    prefs.sortOrder,
+    prefs.workout,
+    prefs.zodiac,
+  ]);
 
   const topCard = swipePool[0] ?? null;
   const nextCard = swipePool[1] ?? null;
@@ -370,6 +434,14 @@ export default function VeloShowcaseApp() {
     () => SHOWCASE_PROFILES.filter(p => matchedIds.includes(p.id)),
     [matchedIds]
   );
+
+  const filteredMatchedProfiles = useMemo(() => {
+    const q = chatSearch.trim().toLowerCase();
+    if (!q) return matchedProfiles;
+    return matchedProfiles.filter(
+      p => p.name.toLowerCase().includes(q) || p.city.toLowerCase().includes(q)
+    );
+  }, [chatSearch, matchedProfiles]);
 
   function actOnCard(person: ShowcaseProfile, action: 'like' | 'pass' | 'super', opener?: string) {
     setDragOffset(0);
@@ -1076,7 +1148,8 @@ export default function VeloShowcaseApp() {
               type="search"
               aria-label="Search matches"
               className="matches-search-input"
-              readOnly
+              value={chatSearch}
+              onChange={event => setChatSearch(event.target.value)}
               placeholder={`Search ${matchedProfiles.length} ${matchedProfiles.length === 1 ? 'Match' : 'Matches'}`}
             />
           </div>
@@ -1104,7 +1177,7 @@ export default function VeloShowcaseApp() {
                 <strong className="tabular-nums">{pendingLikes.length} Likes</strong>
               </button>
 
-              {matchedProfiles.map(person => (
+              {filteredMatchedProfiles.map(person => (
                 <Link key={person.id} href="/auth" className="new-match-tile">
                   <div className="new-match-avatar" style={{ position: 'relative' }}>
                     <Image src={person.image} alt={person.name} fill sizes="80px" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />

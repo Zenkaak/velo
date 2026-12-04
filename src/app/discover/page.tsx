@@ -181,11 +181,15 @@ function DiscoverContent() {
   const [feedTag, setFeedTag] = useState<
     'foryou' | 'doubledate' | 'hangouts' | 'music' | 'astrology' | 'recent'
   >('foryou');
-  const [prefs, setPrefs] = useState<VeloPrefsState>(() => readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
-  const [settings] = useState<VeloSettingsState>(() => readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
-  const [profileExtras, setProfileExtras] = useState<VeloProfileExtras>(() =>
-    readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS)
-  );
+  const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
+  const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
+  const [profileExtras, setProfileExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
+
+  useEffect(() => {
+    setPrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
+    setSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
+    setProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
+  }, []);
   const [viewMode, setViewMode] = useState<'deck' | 'explore' | 'grid'>(
     urlTab === 'explore' ? 'explore' : 'deck'
   );
