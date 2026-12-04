@@ -110,20 +110,32 @@ export default function ProfilePage() {
     }
   }
 
-  function addExtraPhoto(file?: File) {
-    if (!file) return;
+  async function addExtraPhoto(file?: File) {
+    if (!file || !profile) return;
     if (!PHOTO_TYPES.includes(file.type) || file.size > MAX_PHOTO_SIZE) {
       setMessage('Choose a JPG, PNG, or WebP photo up to 5 MB.');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        const nextPhotos = [...extras.extraPhotos, reader.result].slice(0, 5);
-        saveExtras({ ...extras, extraPhotos: nextPhotos });
-      }
-    };
-    reader.readAsDataURL(file);
+    if (extras.extraPhotos.length >= 5) {
+      setMessage('You can add up to five extra photos.');
+      return;
+    }
+    setMessage('Uploading extra photo…');
+    try {
+      const supabase = createClient();
+      const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+      const path = `${profile.id}/extras/${crypto.randomUUID()}.${extension}`;
+      const { data: uploaded, error: uploadError } = await supabase.storage
+        .from('profile-photos')
+        .upload(path, file, { cacheControl: '3600', contentType: file.type, upsert: false });
+      if (uploadError) throw uploadError;
+      const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
+      const nextPhotos = [...extras.extraPhotos, publicData.publicUrl].slice(0, 5);
+      saveExtras({ ...extras, extraPhotos: nextPhotos });
+      setMessage('Extra photo uploaded and saved.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not upload the extra photo.');
+    }
   }
 
   useEffect(
