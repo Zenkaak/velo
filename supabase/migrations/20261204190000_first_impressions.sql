@@ -47,7 +47,7 @@ revoke all on function public.send_first_impression(uuid, text) from public, ano
 grant execute on function public.send_first_impression(uuid, text) to authenticated;
 
 create or replace function public.get_first_impressions_remaining()
-returns integer language sql stable security definer set search_path = ''
+returns integer language sql stable security invoker set search_path = ''
 as $function$
   select case when auth.uid() is null then 0 else greatest(0, 5 - (
     select count(*)::integer from public.first_impressions
