@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import NotificationBell from '@/components/NotificationBell';
+import ReportDialog from '@/components/ReportDialog';
 
 type MatchRow = { id: string; user_one: string; user_two: string; created_at: string };
 type Person = { id: string; display_name: string; age: number; city: string; avatar_url: string | null; bio: string | null };
@@ -18,6 +19,7 @@ export default function MatchesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
 
   const load = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true);
@@ -115,19 +117,18 @@ export default function MatchesPage() {
     setMatches(current => current.filter(match => match.person.id !== person.id));
   }
 
-  async function reportPerson(person: Person) {
-    const reason = window.prompt('Report reason: fake_profile, harassment, inappropriate_content, spam, underage, or other');
-    if (!reason) return;
-    const allowed = ['fake_profile', 'harassment', 'inappropriate_content', 'spam', 'underage', 'other'];
-    const normalized = reason.trim().toLowerCase();
-    if (!allowed.includes(normalized)) { setError('Please enter one of the listed report reasons.'); return; }
-    const details = window.prompt('Additional details (optional, max 2000 characters).') ?? '';
+  async function submitReport(reason: string, details: string) {
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { router.replace('/auth'); return; }
-    const { error: reportError } = await supabase.from('user_reports').insert({ reporter_id: user.id, reported_id: person.id, reason: normalized, details: details.slice(0, 2000) || null });
-    if (reportError) setError(reportError.message);
-    else setNotice('Your report has been submitted for review.');
+    if (!user) { router.replace('/auth'); throw new Error('Please sign in again.'); }
+    const { error: reportError } = await supabase.from('user_reports').insert({
+      reporter_id: user.id,
+      reported_id: reportingPerson?.id,
+      reason,
+      details: details.slice(0, 2000) || null
+    });
+    if (reportError) throw reportError;
+    setNotice('Your report has been submitted for review.');
   }
 
   async function signOut() {
@@ -180,7 +181,7 @@ export default function MatchesPage() {
                       {match.latestMessage && <time>{new Date(match.latestMessage.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time>}
                     </div>
                     <div className="match-safety-actions">
-                      <button className="member-safety" onClick={() => void reportPerson(match.person)}>Report</button>
+                      <button className="member-safety" onClick={() => setReportingPerson(match.person)}>Report</button>
                       <button className="member-safety" onClick={() => void blockPerson(match.person)}>Block</button>
                     </div>
                     <Link className="button button-primary match-message-link" href={`/messages/${match.id}`}>
@@ -199,6 +200,7 @@ export default function MatchesPage() {
               <Link className="button button-primary" href="/discover">Discover people ↗</Link>
             </div>
           )}
+        {reportingPerson && <ReportDialog personName={reportingPerson.display_name} onClose={() => setReportingPerson(null)} onSubmit={submitReport} />}
         <footer className="dashboard-footer"><span>VELO<span className="footer-dot">.</span></span><span>Meet with intention.</span><span>© {new Date().getFullYear()} VELO</span></footer>
       </section>
     </main>
