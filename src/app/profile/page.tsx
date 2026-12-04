@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
@@ -180,7 +181,7 @@ export default function ProfilePage() {
           <form onSubmit={save}>
             <div className="profile-photo-field">
               <div className="profile-photo-preview">
-                {preview ? <img src={preview} alt="Your profile preview" /> : <span>V.</span>}
+                {preview ? <Image src={preview} alt="Your profile preview" fill sizes="66px" unoptimized /> : <span>V.</span>}
               </div>
               <div className="profile-photo-copy">
                 <label htmlFor="profile-photo">Profile photo</label>
