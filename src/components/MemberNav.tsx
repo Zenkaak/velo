@@ -77,9 +77,8 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
   const refresh = useCallback(async () => {
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (!user) return;
       if (user.app_metadata?.role === 'admin') {
         setAdminFlag(true);
@@ -100,7 +99,8 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
     const supabase = createClient();
     let channel: ReturnType<typeof supabase.channel> | undefined;
     let cancelled = false;
-    void supabase.auth.getUser().then(({ data: { user } }) => {
+    void supabase.auth.getSession().then(({ data: { session } }) => {
+      const user = session?.user;
       if (!user || cancelled) return;
       channel = supabase
         .channel('member-nav-notifications')
