@@ -112,12 +112,20 @@ export default function ProfilePage() {
     };
   }, [view]);
 
-  function saveExtras(next: VeloProfileExtras) {
-    setExtras(next);
-    writeLocalState(PROFILE_EXTRAS_KEY, next);
-    if (profile?.id) {
-      void saveMemberSettings(createClient(), profile.id, { profile_extras: cleanProfileExtras(next) })
-        .catch(error => setMessage(error instanceof Error ? error.message : 'Could not save profile extras.'));
+  async function saveExtras(next: VeloProfileExtras) {
+    if (!profile?.id) {
+      setMessage('Sign in again before editing your profile.');
+      return false;
+    }
+    try {
+      // Persist first: the profile UI must never report a successful edit that only exists locally.
+      await saveMemberSettings(createClient(), profile.id, { profile_extras: cleanProfileExtras(next) });
+      setExtras(next);
+      writeLocalState(PROFILE_EXTRAS_KEY, next);
+      return true;
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not save profile details. Please try again.');
+      return false;
     }
   }
 
@@ -1123,9 +1131,13 @@ export default function ProfilePage() {
                     className={`pref-chip${interestDraft === item ? ' active' : ''}`}
                     onClick={() => {
                       if (extras.interests.some(value => value.toLowerCase() === item.toLowerCase())) return;
-                      saveExtras({ ...extras, interests: [...extras.interests, item].slice(0, 30) });
-                      setInterestPickerOpen(false);
-                      setMessage(`${item} added to your profile.`);
+                      void (async () => {
+                        const saved = await saveExtras({ ...extras, interests: [...extras.interests, item].slice(0, 30) });
+                        if (saved) {
+                          setInterestPickerOpen(false);
+                          setMessage(`${item} added to your profile.`);
+                        }
+                      })();
                     }}
                   >
                     + {item}
@@ -1136,10 +1148,14 @@ export default function ProfilePage() {
                 event.preventDefault();
                 const value = interestDraft.trim();
                 if (!value || extras.interests.some(item => item.toLowerCase() === value.toLowerCase())) return;
-                saveExtras({ ...extras, interests: [...extras.interests, value].slice(0, 30) });
-                setInterestDraft('');
-                setInterestPickerOpen(false);
-                setMessage(`${value} added to your profile.`);
+                void (async () => {
+                  const saved = await saveExtras({ ...extras, interests: [...extras.interests, value].slice(0, 30) });
+                  if (saved) {
+                    setInterestDraft('');
+                    setInterestPickerOpen(false);
+                    setMessage(`${value} added to your profile.`);
+                  }
+                })();
               }}>
                 <input
                   value={interestDraft}
