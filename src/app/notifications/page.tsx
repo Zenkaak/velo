@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -101,7 +102,7 @@ export default function NotificationsPage() {
       setMyProfile(feed.profile ?? null);
       setPendingLikes(feed.pending_likes ?? []);
       const rows = feed.notifications ?? [];
-      setItems(rows.map(({ actor: _actor, ...row }) => row));
+      setItems(rows);
       setActors(Object.fromEntries(
         rows.flatMap(row => row.actor ? [[row.actor_id, row.actor] as const] : [])
       ));
@@ -348,7 +349,7 @@ export default function NotificationsPage() {
                   >
                     <div className="notification-avatar">
                       {actor?.avatar_url && !brokenImages[item.actor_id] ? (
-                        <img
+                        <Image unoptimized width={1200} height={1200}
                           src={actor.avatar_url}
                           alt=""
                           loading="lazy"
@@ -400,7 +401,7 @@ export default function NotificationsPage() {
               {visibleLikes.map(person => (
                 <article key={person.id} className="likes-portrait-card">
                   {person.avatar_url && !brokenImages[person.id] ? (
-                    <img
+                    <Image unoptimized width={1200} height={1200}
                       src={person.avatar_url}
                       alt={`${person.display_name}, ${person.age}`}
                       loading="lazy"
