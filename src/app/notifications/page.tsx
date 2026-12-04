@@ -78,80 +78,33 @@ export default function NotificationsPage() {
     const supabase = createClient();
     try {
       const {
-        data: { user },
+        data: { session },
         error: authError,
-      } = await supabase.auth.getUser();
+      } = await supabase.auth.getSession();
+      const user = session?.user;
       if (authError || !user) {
         router.replace('/auth');
         return;
       }
 
-      const [mineRes, incomingRes, outgoingRes, passesRes, blocksRes, notifRes] = await Promise.all([
-        supabase.from('profiles').select('gender, interested_in').eq('id', user.id).maybeSingle(),
-        supabase.from('likes').select('from_user').eq('to_user', user.id),
-        supabase.from('likes').select('to_user').eq('from_user', user.id),
-        supabase.from('user_passes').select('passed_user_id').eq('user_id', user.id),
-        supabase.from('user_blocks').select('blocked_id').eq('blocker_id', user.id),
-        supabase
-          .from('notifications')
-          .select('id, actor_id, match_id, notification_type, created_at, read_at')
-          .eq('recipient_id', user.id)
-          .order('created_at', { ascending: false })
-          .limit(50),
-      ]);
+      // One authenticated RPC returns compatible pending likes and recent alerts,
+      // including their safe public actor fields.
+      const { data, error: feedError } = await supabase.rpc('get_likes_alerts_feed');
+      if (feedError) throw feedError;
+      if (!data) throw new Error('Your likes and alerts are unavailable. Please try again.');
 
-      if (mineRes.error) throw mineRes.error;
-      if (incomingRes.error) throw incomingRes.error;
-      if (outgoingRes.error) throw outgoingRes.error;
-      if (passesRes.error) throw passesRes.error;
-      if (blocksRes.error) throw blocksRes.error;
-      if (notifRes.error) throw notifRes.error;
-
-      setMyProfile((mineRes.data as MyProfile | null) ?? null);
-
-      const outgoingSet = new Set((outgoingRes.data ?? []).map(r => r.to_user));
-      const passedSet = new Set((passesRes.data ?? []).map(r => r.passed_user_id));
-      const blockedSet = new Set((blocksRes.data ?? []).map(r => r.blocked_id));
-
-      const incomingIds = [...new Set((incomingRes.data ?? []).map(r => r.from_user))].filter(
-        id => !outgoingSet.has(id) && !passedSet.has(id) && !blockedSet.has(id)
-      );
-
-      const rows = (notifRes.data ?? []) as NotificationRow[];
-      setItems(rows);
-      const actorIds = [...new Set(rows.map(row => row.actor_id))];
-
-      const [likerProfilesRes, actorProfilesRes] = await Promise.all([
-        incomingIds.length
-          ? supabase
-              .from('discover_profiles')
-              .select('id, display_name, age, gender, interested_in, city, bio, avatar_url')
-              .in('id', incomingIds)
-          : Promise.resolve({ data: [], error: null }),
-        actorIds.length
-          ? supabase.from('discover_profiles').select('id, display_name, avatar_url').in('id', actorIds)
-          : Promise.resolve({ data: [], error: null }),
-      ]);
-
-      if (likerProfilesRes.error) throw likerProfilesRes.error;
-      if (actorProfilesRes.error) throw actorProfilesRes.error;
-
-      const byLikerId = new Map(
-        ((likerProfilesRes.data ?? []) as LikedByMember[]).map(person => [person.id, person])
-      );
-      setPendingLikes(
-        incomingIds
-          .slice()
-          .reverse()
-          .flatMap(id => {
-            const person = byLikerId.get(id);
-            return person ? [person] : [];
-          })
-      );
-
-      setActors(
-        Object.fromEntries(((actorProfilesRes.data ?? []) as Actor[]).map(person => [person.id, person]))
-      );
+      const feed = data as {
+        profile: MyProfile | null;
+        pending_likes: LikedByMember[];
+        notifications: Array<NotificationRow & { actor: Actor | null }>;
+      };
+      setMyProfile(feed.profile ?? null);
+      setPendingLikes(feed.pending_likes ?? []);
+      const rows = feed.notifications ?? [];
+      setItems(rows.map(({ actor: _actor, ...row }) => row));
+      setActors(Object.fromEntries(
+        rows.flatMap(row => row.actor ? [[row.actor_id, row.actor] as const] : [])
+      ));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load likes and alerts.');
     } finally {
@@ -164,7 +117,8 @@ export default function NotificationsPage() {
     const supabase = createClient();
     let channel: ReturnType<typeof supabase.channel> | undefined;
     let cancelled = false;
-    void supabase.auth.getUser().then(({ data: { user } }) => {
+    void supabase.auth.getSession().then(({ data: { session } }) => {
+      const user = session?.user;
       if (!user || cancelled) return;
       channel = supabase
         .channel('notifications-feed')
