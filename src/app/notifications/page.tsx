@@ -31,6 +31,7 @@ type LikedByMember = {
   bio: string | null;
   avatar_url: string | null;
   liked_at: string;
+  is_priority?: boolean;
   first_impression?: string | null;
 };
 
@@ -421,6 +422,11 @@ export default function NotificationsPage() {
                       {person.display_name.split(' ')[0]}, {person.age}
                     </strong>
                     <span>{person.city || 'Nearby'}</span>
+                    {person.is_priority && (
+                      <span style={{ display: 'inline-flex', marginTop: 6, padding: '4px 8px', borderRadius: 999, background: 'rgba(250,204,21,0.22)', color: '#fef08a', fontSize: 11, fontWeight: 700 }}>
+                        ★ Priority Like
+                      </span>
+                    )}
                     {person.first_impression && (
                       <span style={{ display: 'block', marginTop: 6, padding: '7px 9px', borderRadius: 10, background: 'rgba(255,255,255,0.16)', fontSize: 12, lineHeight: 1.35 }}>
                         “{person.first_impression}”
