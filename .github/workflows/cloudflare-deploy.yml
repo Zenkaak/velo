@@ -11,6 +11,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - "next.config.ts"
+      - "supabase/migrations/**"
       - ".github/workflows/cloudflare-deploy.yml"
 
 permissions:
