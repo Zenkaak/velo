@@ -1541,7 +1541,24 @@ function DiscoverContent() {
               {visibleMembers.map(person => {
                 const photoCount = getMemberPhotos(person).length;
                 return (
-                  <article className="member-card" key={person.id}>
+                  <article
+                    className="member-card"
+                    key={person.id}
+                    tabIndex={0}
+                    role="group"
+                    aria-label={`Open ${person.display_name}'s profile`}
+                    onClick={event => {
+                      if ((event.target as HTMLElement).closest('button, a')) return;
+                      setDetailMember(person);
+                    }}
+                    onKeyDown={event => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setDetailMember(person);
+                      }
+                    }}
+                  >
                     <div
                       className="member-photo"
                       style={{ cursor: 'pointer' }}
