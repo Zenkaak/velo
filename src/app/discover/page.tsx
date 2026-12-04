@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import NotificationBell from '@/components/NotificationBell';
@@ -230,7 +231,7 @@ export default function DiscoverPage() {
               {visibleMembers.map(person => (
                 <article className="member-card" key={person.id}>
                   <div className="member-photo">
-                    {person.avatar_url ? <img src={person.avatar_url} alt={person.display_name} /> : <span>{person.display_name.slice(0, 1).toUpperCase()}</span>}
+                    {person.avatar_url ? <Image src={person.avatar_url} alt={person.display_name} fill sizes="(max-width: 700px) 100vw, (max-width: 1100px) 50vw, 33vw" /> : <span>{person.display_name.slice(0, 1).toUpperCase()}</span>}
                     <div className="member-photo-shade" />
                     <div className="member-name"><h2>{person.display_name}, {person.age}</h2><p>{person.city}</p><span className="member-fit-label">MUTUAL PREFERENCES</span></div>
                   </div>
