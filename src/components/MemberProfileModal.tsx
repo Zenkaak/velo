@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
 import { createPortal } from 'react-dom';
 
 export type MemberProfileExtrasData = {
@@ -213,7 +214,7 @@ export default function MemberProfileModal({
         <div className="member-detail-scroll">
           <div className="member-detail-gallery">
             {activePhoto && !brokenUrls[activePhoto] ? (
-              <img
+              <Image unoptimized width={1200} height={1200}
                 src={activePhoto}
                 alt={`${member.display_name} photo ${photoIndex + 1}`}
                 referrerPolicy="no-referrer"
@@ -267,7 +268,7 @@ export default function MemberProfileModal({
                   className={`member-detail-thumb${idx === photoIndex ? ' active' : ''}`}
                   onClick={() => setPhotoIndex(idx)}
                 >
-                  <img src={url} alt="" referrerPolicy="no-referrer" />
+                  <Image unoptimized width={1200} height={1200} src={url} alt="" referrerPolicy="no-referrer" />
                 </button>
               ))}
             </div>
