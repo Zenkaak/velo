@@ -1,4 +1,4 @@
-name: VELO production deployment
+name: VELO CI and production deployment
 
 on:
   push:
@@ -7,15 +7,17 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: velo-production
+  group: velo-main
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  verify:
     runs-on: ubuntu-latest
-    environment: production
     permissions:
       contents: read
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://gsjjxdcbjrkpsjjootte.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_EqPda4Z9JrkzWLc_fQ7W5A_JVF4szPq
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,26 +33,17 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Install Vercel CLI
-        run: npm install --global vercel@latest
+      - name: Build production app
+        run: npm run build
 
-      - name: Pull production environment
-        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-
-      - name: Build production artifacts
-        run: vercel build --prod --token="$VERCEL_TOKEN"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-
-      - name: Deploy production
-        run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+  deploy:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Confirm Vercel Git deployment trigger
+        run: |
+          echo "Verification passed for commit $GITHUB_SHA."
+          echo "The connected Vercel Git integration deploys this main-branch commit to production."
