@@ -102,16 +102,28 @@ export default function AdminReportsPage() {
   }, [load]);
 
   async function updateStatus(reportId: string, status: Report['status']) {
+    const previousStatus = reports.find(r => r.id === reportId)?.status;
     setSaving(reportId);
     setError('');
     try {
       const supabase = createClient();
       const { error: updateError } = await supabase.from('user_reports').update({ status }).eq('id', reportId);
-      if (updateError) setError(updateError.message);
-      else
+      if (updateError) {
+        setError(updateError.message);
+      } else {
         setReports(current =>
-          current.map(report => (report.id === reportId ? { ...report, status } : report))
+          filter === 'all'
+            ? current.map(report => (report.id === reportId ? { ...report, status } : report))
+            : current.filter(report => report.id !== reportId)
         );
+        if (previousStatus && previousStatus !== status) {
+          setStatusCounts(curr => ({
+            ...curr,
+            [previousStatus]: Math.max(0, (curr[previousStatus] ?? 0) - 1),
+            [status]: (curr[status] ?? 0) + 1,
+          }));
+        }
+      }
     } finally {
       setSaving('');
     }

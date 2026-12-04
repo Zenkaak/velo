@@ -12,6 +12,7 @@ import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
+  normalizeSettings,
   readLocalState,
   writeLocalState,
   type VeloSettingsState,
@@ -55,8 +56,8 @@ export default function ConversationPage() {
     if (!matchId) return;
     setLoading(true);
     setError('');
-    const supabase = createClient();
     try {
+      const supabase = createClient();
       const { data: { session }, error: authError } = await supabase.auth.getSession();
       const user = session?.user;
       if (authError || !user) {
@@ -77,8 +78,8 @@ export default function ConversationPage() {
       }
 
       const loadedSettings = memberSettings?.settings
-        ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
-        : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+        ? normalizeSettings(memberSettings.settings)
+        : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
       setSettings(loadedSettings);
 
       const payload = bundleRes.data as { person?: Person; messages?: Message[] };

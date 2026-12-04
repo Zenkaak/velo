@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import { createPortal } from 'react-dom';
+import { isSafeImageUrl } from '@/lib/velo-local';
 
 export type MemberProfileExtrasData = {
   height?: string | null;
@@ -102,9 +103,7 @@ export default function MemberProfileModal({
   const [mounted, setMounted] = useState(false);
 
   const photos = useMemo(() => {
-    const raw = [member.avatar_url, ...(member.extra_photos ?? [])].filter(
-      (url): url is string => Boolean(url && typeof url === 'string')
-    );
+    const raw = [member.avatar_url, ...(Array.isArray(member.extra_photos) ? member.extra_photos : [])].filter(isSafeImageUrl);
     return Array.from(new Set(raw));
   }, [member.avatar_url, member.extra_photos]);
 
@@ -163,7 +162,7 @@ export default function MemberProfileModal({
     extras.smoking ? { label: 'Smoking', value: extras.smoking } : null,
     extras.workout ? { label: 'Workout', value: extras.workout } : null,
     extras.socialMedia ? { label: 'Social', value: extras.socialMedia } : null,
-    extras.languages?.length ? { label: 'Languages', value: extras.languages.join(', ') } : null,
+    Array.isArray(extras.languages) && extras.languages.length ? { label: 'Languages', value: extras.languages.join(', ') } : null,
   ].filter((item): item is { label: string; value: string } => Boolean(item));
 
   const vibes = [

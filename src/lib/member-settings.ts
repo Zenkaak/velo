@@ -1,7 +1,13 @@
 'use client';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { VeloPrefsState, VeloProfileExtras, VeloSettingsState, VeloFriend } from '@/lib/velo-local';
+import {
+  normalizeProfileExtras,
+  type VeloPrefsState,
+  type VeloProfileExtras,
+  type VeloSettingsState,
+  type VeloFriend,
+} from '@/lib/velo-local';
 
 export type MemberSettingsRecord = {
   preferences: Partial<VeloPrefsState>;
@@ -10,11 +16,12 @@ export type MemberSettingsRecord = {
   double_date_friends: VeloFriend[];
 };
 
-export function cleanProfileExtras(extras: VeloProfileExtras): VeloProfileExtras {
+export function cleanProfileExtras(extras: Partial<VeloProfileExtras> | VeloProfileExtras): VeloProfileExtras {
+  const safe = normalizeProfileExtras(extras);
   return {
-    ...extras,
-    // Data URLs are device-local photo payloads, not durable profile assets.
-    extraPhotos: extras.extraPhotos.filter(url => /^(\/|https?:\/\/)/i.test(url)),
+    ...safe,
+    // Data URLs and blob URLs are device-local photo payloads, not durable profile assets.
+    extraPhotos: safe.extraPhotos.filter(url => /^(\/[^/]|https?:\/\/)/i.test(url)),
   };
 }
 

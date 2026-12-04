@@ -17,6 +17,8 @@ import {
   DEFAULT_SETTINGS,
   PREFS_STORAGE_KEY,
   SETTINGS_STORAGE_KEY,
+  normalizePrefs,
+  normalizeSettings,
   readLocalState,
   writeLocalState,
   type VeloPrefsState,
@@ -100,8 +102,8 @@ export default function NotificationsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
-    const supabase = createClient();
     try {
+      const supabase = createClient();
       const {
         data: { session },
         error: authError,
@@ -121,11 +123,11 @@ export default function NotificationsPage() {
       if (!feedResult.data) throw new Error('Your likes and alerts are unavailable. Please try again.');
 
       const loadedPrefs = memberSettings?.preferences
-        ? { ...DEFAULT_PREFS, ...memberSettings.preferences }
-        : readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
+        ? normalizePrefs(memberSettings.preferences)
+        : normalizePrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
       const loadedSettings = memberSettings?.settings
-        ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
-        : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+        ? normalizeSettings(memberSettings.settings)
+        : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
       setDiscoveryPrefs(loadedPrefs);
       setSettings(loadedSettings);
 
@@ -137,7 +139,16 @@ export default function NotificationsPage() {
       setMyProfile(feed.profile ?? null);
       setPendingLikes(feed.pending_likes ?? []);
       const rows = feed.notifications ?? [];
-      setItems(rows.map(({ actor: _actor, ...row }) => row));
+      setItems(
+        rows.map(row => ({
+          id: row.id,
+          actor_id: row.actor_id,
+          match_id: row.match_id,
+          notification_type: row.notification_type,
+          created_at: row.created_at,
+          read_at: row.read_at,
+        }))
+      );
       setActors(Object.fromEntries(
         rows.flatMap(row => row.actor ? [[row.actor_id, row.actor] as const] : [])
       ));
@@ -150,31 +161,37 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     void load();
-    const supabase = createClient();
-    let channel: ReturnType<typeof supabase.channel> | undefined;
+    let supabase: ReturnType<typeof createClient> | undefined;
+    let channel: ReturnType<ReturnType<typeof createClient>['channel']> | undefined;
     let cancelled = false;
-    void supabase.auth.getSession().then(({ data: { session } }) => {
-      const user = session?.user;
-      if (!user || cancelled) return;
-      channel = supabase
-        .channel('notifications-feed')
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'notifications',
-            filter: `recipient_id=eq.${user.id}`,
-          },
-          () => {
-            void load();
-          }
-        )
-        .subscribe();
-    });
+    try {
+      supabase = createClient();
+      const client = supabase;
+      void client.auth.getSession().then(({ data: { session } }) => {
+        const user = session?.user;
+        if (!user || cancelled) return;
+        channel = client
+          .channel('notifications-feed')
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'notifications',
+              filter: `recipient_id=eq.${user.id}`,
+            },
+            () => {
+              void load();
+            }
+          )
+          .subscribe();
+      });
+    } catch {
+      // Missing backend config is surfaced by load()
+    }
     return () => {
       cancelled = true;
-      if (channel) void supabase.removeChannel(channel);
+      if (supabase && channel) void supabase.removeChannel(channel);
     };
   }, [load]);
 

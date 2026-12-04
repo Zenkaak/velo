@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { clearVeloLocalCaches } from '@/lib/velo-local';
 
 type MemberNavProps = {
   isAdmin?: boolean;
@@ -128,7 +129,12 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
   }, [refresh]);
 
   async function signOut() {
-    await createClient().auth.signOut();
+    clearVeloLocalCaches();
+    try {
+      await createClient().auth.signOut();
+    } catch {
+      // Navigate back to home even when backend env vars are unset
+    }
     router.replace('/');
   }
 

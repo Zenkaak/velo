@@ -30,6 +30,10 @@ import {
   matchesExploreCategoryClient,
   type ExploreArtId,
 } from '@/components/ExploreArtwork';
+import ExplorePeopleGrid, {
+  ExploreCategoryHeader,
+  type ExplorePersonCardItem,
+} from '@/components/ExplorePeopleGrid';
 import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
@@ -38,6 +42,9 @@ import {
   PREFS_STORAGE_KEY,
   PROFILE_EXTRAS_KEY,
   SETTINGS_STORAGE_KEY,
+  normalizePrefs,
+  normalizeProfileExtras,
+  normalizeSettings,
   readLocalArray,
   readLocalState,
   writeLocalState,
@@ -443,10 +450,12 @@ export default function VeloShowcaseApp() {
   const [hangouts, setHangouts] = useState<HangoutEventCard[]>(INITIAL_HANGOUTS);
   const [joinedHangoutIds, setJoinedHangoutIds] = useState<string[]>([]);
 
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
   useEffect(() => {
-    setPrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
-    setExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
-    setSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
+    setPrefs(normalizePrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS)));
+    setExtras(normalizeProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS)));
+    setSettings(normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS)));
     setFriends(readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
   }, []);
 
@@ -466,33 +475,6 @@ export default function VeloShowcaseApp() {
       document.documentElement.style.overflow = prevHtml;
     };
   }, [guestEditOpen]);
-
-  useEffect(() => {
-    setChatMenuOpen(false);
-  }, [activeChatId]);
-
-  useEffect(() => {
-    if (!chatMenuOpen && !inboxMenuId) return;
-    function handlePointerDown(event: MouseEvent) {
-      const target = event.target;
-      if (!(target instanceof Element) || !target.closest('.inbox-menu-wrap')) {
-        setChatMenuOpen(false);
-        setInboxMenuId(null);
-      }
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setChatMenuOpen(false);
-        setInboxMenuId(null);
-      }
-    }
-    document.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [chatMenuOpen, inboxMenuId]);
 
   useEffect(() => {
     setChatMenuOpen(false);
@@ -812,49 +794,20 @@ export default function VeloShowcaseApp() {
       {activeTab === 'swipe' ? (
         <main className={feedMode === 'grid' ? 'page-main' : 'swipe-main'}>
           {exploreFilter ? (
-            <div className="explore-category-people-head">
-              <button
-                type="button"
-                className="explore-deck-close"
-                onClick={() => {
-                  setExploreFilter(null);
-                  setActiveTab('explore');
-                }}
-              >
-                <span aria-hidden="true">←</span>
-                <span>
-                  {exploreCards.find(c => c.dbId === exploreFilter)?.title ?? 'Explore'} · {swipePool.length} {swipePool.length === 1 ? 'person' : 'people'}
-                </span>
-              </button>
-              <div className="swipe-topbar-actions">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  style={{ minHeight: 34, padding: '5px 12px', fontSize: 12 }}
-                  onClick={() => setFeedMode(feedMode === 'grid' ? 'foryou' : 'grid')}
-                >
-                  {feedMode === 'grid' ? 'Swipe stack' : 'People grid'}
-                </button>
-                <button
-                  type="button"
-                  className="swipe-boost-btn"
-                  aria-label="Boost profile spotlight"
-                  onClick={() => setBoostOpen(true)}
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className="icon-plain-btn"
-                  aria-label="Open My Preferences"
-                  onClick={() => setPrefsOpen(true)}
-                >
-                  ⋯
-                </button>
-              </div>
-            </div>
+            <ExploreCategoryHeader
+              title={exploreCards.find(c => c.dbId === exploreFilter)?.title ?? 'Explore'}
+              art={exploreCards.find(c => c.dbId === exploreFilter)?.art}
+              totalCount={swipePool.length}
+              activeNowCount={swipePool.filter(p => p.activeMinutesAgo <= 60).length}
+              viewMode={feedMode === 'grid' ? 'grid' : 'stack'}
+              onBack={() => {
+                setExploreFilter(null);
+                setActiveTab('explore');
+              }}
+              onToggleView={mode => setFeedMode(mode === 'grid' ? 'grid' : 'foryou')}
+              onOpenBoost={() => setBoostOpen(true)}
+              onOpenPrefs={() => setPrefsOpen(true)}
+            />
           ) : (
             <div className="swipe-topbar">
               <button
@@ -975,71 +928,53 @@ export default function VeloShowcaseApp() {
           )}
 
           {feedMode === 'grid' ? (
-            swipePool.length > 0 ? (
-              <div className="member-grid">
-                {swipePool.map(person => (
-                  <article
-                    className="member-card"
-                    key={person.id}
-                    tabIndex={0}
-                    role="group"
-                    aria-label={`Open ${person.name}'s profile`}
-                    onClick={event => {
-                      if ((event.target as HTMLElement).closest('button, a')) return;
-                      setDetailPerson(person);
-                    }}
-                    onKeyDown={event => {
-                      if (event.target !== event.currentTarget) return;
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        setDetailPerson(person);
-                      }
-                    }}
-                  >
-                    <div className="member-photo" style={{ cursor: 'pointer' }} onClick={() => setDetailPerson(person)}>
-                      <img src={person.images[0]} alt={`${person.name}, ${person.age}`} loading="lazy" decoding="async" />
-                    </div>
-                    <div className="member-body">
-                      <div className="member-card-head">
-                        <h2 className="tabular-nums">
-                          <button type="button" className="name-detail-btn" onClick={() => setDetailPerson(person)}>
-                            {person.name}, {person.age}
-                          </button>
-                        </h2>
-                        <div className="member-meta-line">
-                          <span>{person.city}</span>
-                          <span aria-hidden="true"> · </span>
-                          <span>{formatShowcaseActive(person.activeMinutesAgo)}</span>
-                          <span aria-hidden="true"> · </span>
-                          <span>{person.images.length} photos</span>
-                        </div>
-                      </div>
-                      <p className="member-bio">{person.bio}</p>
-                      <div className="member-actions">
-                        <div className="member-actions-left">
-                          <button type="button" className="btn-secondary" onClick={() => actOnCard(person, 'pass')}>
-                            Pass
-                          </button>
-                          <button type="button" className="btn-text-action" onClick={() => setDetailPerson(person)}>
-                            View profile
-                          </button>
-                        </div>
-                        <button type="button" className="btn-primary" onClick={() => actOnCard(person, 'like')}>
-                          Like ♥
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className="empty-state">
-                <h2>No matches in this filter</h2>
-                <button type="button" className="btn-secondary" onClick={() => setDecidedIds([])}>
-                  Reset stack
-                </button>
-              </div>
-            )
+            <ExplorePeopleGrid
+              items={swipePool.map((person): ExplorePersonCardItem => ({
+                id: person.id,
+                name: person.name,
+                age: person.age,
+                city: person.city,
+                photoUrl: person.images[0] ?? null,
+                photoCount: person.images.length,
+                activeLabel: formatShowcaseActive(person.activeMinutesAgo),
+                isActiveNow: person.activeMinutesAgo <= 60,
+                distanceLabel:
+                  settings.distanceUnit === 'km'
+                    ? `${Math.max(1, Math.round(person.distanceMiles * 1.609))} km`
+                    : `${person.distanceMiles} mi`,
+                distanceKm: person.distanceMiles * 1.609,
+                teaser: person.lookingFor || person.jobTitle || person.bio,
+                verified: true,
+              }))}
+              categoryTitle={exploreCards.find(c => c.dbId === exploreFilter)?.title}
+              brokenImages={brokenImages}
+              onImageError={id => setBrokenImages(curr => ({ ...curr, [id]: true }))}
+              onOpenProfile={id => {
+                const found = swipePool.find(p => p.id === id);
+                if (found) setDetailPerson(found);
+              }}
+              onPass={id => {
+                const found = swipePool.find(p => p.id === id);
+                if (found) actOnCard(found, 'pass');
+              }}
+              onLike={id => {
+                const found = swipePool.find(p => p.id === id);
+                if (found) actOnCard(found, 'like');
+              }}
+              onPriorityLike={id => {
+                const found = swipePool.find(p => p.id === id);
+                if (found) actOnCard(found, 'super');
+              }}
+              onResetEmpty={() => setDecidedIds([])}
+              onBrowseCategories={
+                exploreFilter
+                  ? () => {
+                      setExploreFilter(null);
+                      setActiveTab('explore');
+                    }
+                  : undefined
+              }
+            />
           ) : topCard ? (
             <div className="swipe-stage-layout single-column">
               <div className="swipe-deck-column">
@@ -2084,7 +2019,7 @@ export default function VeloShowcaseApp() {
                 >
                   ✨ {extras.relationshipGoal}
                 </button>
-                <span className="profile-chip">💬 English, Swahili</span>
+                <span className="profile-chip">💬 {extras.languages.length ? extras.languages.join(', ') : 'English'}</span>
               </div>
 
               <section className="profile-photos-card" aria-label="My Photos">
@@ -2101,11 +2036,15 @@ export default function VeloShowcaseApp() {
                   hidden
                   onChange={e => {
                     const file = e.target.files?.[0];
+                    e.target.value = '';
                     if (!file) return;
+                    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+                      setToast('Choose a JPG, PNG, or WebP photo up to 5 MB.');
+                      return;
+                    }
                     const url = URL.createObjectURL(file);
                     setGuestPhotos(curr => [url, ...curr.slice(1)]);
                     setToast('Main profile photo updated!');
-                    e.target.value = '';
                   }}
                 />
                 <input
@@ -2115,11 +2054,15 @@ export default function VeloShowcaseApp() {
                   hidden
                   onChange={e => {
                     const file = e.target.files?.[0];
+                    e.target.value = '';
                     if (!file) return;
+                    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+                      setToast('Choose a JPG, PNG, or WebP photo up to 5 MB.');
+                      return;
+                    }
                     const url = URL.createObjectURL(file);
                     setGuestPhotos(curr => [...curr, url].slice(0, 6));
                     setToast('Photo added to your gallery!');
-                    e.target.value = '';
                   }}
                 />
                 <div className="profile-photos-grid-6">

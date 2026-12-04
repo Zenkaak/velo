@@ -2,34 +2,48 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
-import PushNotificationToggle from '@/components/PushNotificationToggle';
 import { cleanProfileExtras, loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
-import SettingsView from '@/components/SettingsView';
-import { BoostSheet, PhotoPromptSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
-import {
-  InterestTabsSheet,
-  ProfileHighlightPickerSheet,
-  type HighlightPickerKey,
-  type InterestTabKey,
-} from '@/components/InterestTabsSheet';
+import type { HighlightPickerKey, InterestTabKey } from '@/components/InterestTabsSheet';
 import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
   DEFAULT_SETTINGS,
   PREFS_STORAGE_KEY,
+  PROFILE_CACHE_KEY,
   PROFILE_EXTRAS_KEY,
   SETTINGS_STORAGE_KEY,
+  clearVeloLocalCaches,
+  isSafeImageUrl,
+  normalizePrefs,
+  normalizeProfileExtras,
+  normalizeSettings,
   readLocalState,
+  safeRandomId,
   writeLocalState,
   type VeloPrefsState,
   type VeloProfileExtras,
   type VeloSettingsState,
 } from '@/lib/velo-local';
+
+const SettingsView = dynamic(() => import('@/components/SettingsView'), {
+  ssr: false,
+  loading: () => <p className="status-text">Loading settings…</p>,
+});
+const PushNotificationToggle = dynamic(() => import('@/components/PushNotificationToggle'), { ssr: false });
+const BoostSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.BoostSheet), { ssr: false });
+const PhotoPromptSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.PhotoPromptSheet), { ssr: false });
+const TierPerksSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.TierPerksSheet), { ssr: false });
+const InterestTabsSheet = dynamic(() => import('@/components/InterestTabsSheet').then(m => m.InterestTabsSheet), { ssr: false });
+const ProfileHighlightPickerSheet = dynamic(
+  () => import('@/components/InterestTabsSheet').then(m => m.ProfileHighlightPickerSheet),
+  { ssr: false }
+);
 
 type Profile = {
   id: string;
@@ -44,8 +58,6 @@ type Profile = {
 };
 
 type ProfileView = 'main' | 'preview' | 'edit' | 'settings';
-
-const PROFILE_CACHE_KEY = 'velo_profile_cache_v1';
 
 const MAX_PHOTO_SIZE = 5 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -105,9 +117,16 @@ export default function ProfilePage() {
   const [boostSheetOpen, setBoostSheetOpen] = useState(false);
   const [interestSheetTab, setInterestSheetTab] = useState<InterestTabKey | null>(null);
   const [highlightPickerKey, setHighlightPickerKey] = useState<HighlightPickerKey | null>(null);
-  const maxBirthDate = useMemo(() => eighteenYearsAgo(), []);
-  const previewAge = useMemo(() => computeAge(birthDate), [birthDate]);
+  const [brokenExtraUrls, setBrokenExtraUrls] = useState<Record<string, boolean>>({});
+  const [mounted, setMounted] = useState(false);
+  const [maxBirthDate, setMaxBirthDate] = useState('2008-01-01');
+  const previewAge = useMemo(() => (mounted ? computeAge(birthDate) : null), [birthDate, mounted]);
   const previewObjectUrl = useRef<string | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+    setMaxBirthDate(eighteenYearsAgo());
+  }, []);
 
   useEffect(() => {
     if (view !== 'edit') return;
@@ -151,19 +170,20 @@ export default function ProfilePage() {
       setMessage('Choose a JPG, PNG, or WebP photo up to 5 MB.');
       return;
     }
-    if (extras.extraPhotos.length >= 5) {
+    const normalized = normalizeProfileExtras(extras);
+    if (normalized.extraPhotos.length >= 5) {
       setMessage('You can add up to five extra photos.');
       return;
     }
     const localUrl = URL.createObjectURL(file);
-    const prevExtras = extras;
-    const optimistic = { ...extras, extraPhotos: [...extras.extraPhotos, localUrl].slice(0, 5) };
+    const prevExtras = normalized;
+    const optimistic = { ...normalized, extraPhotos: [...normalized.extraPhotos, localUrl].slice(0, 5) };
     setExtras(optimistic);
     setMessage('Uploading photo…');
     try {
       const supabase = createClient();
       const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
-      const path = `${profile.id}/extras/${crypto.randomUUID()}.${extension}`;
+      const path = `${profile.id}/extras/${safeRandomId()}.${extension}`;
       const { data: uploaded, error: uploadError } = await supabase.storage
         .from('profile-photos')
         .upload(path, file, { cacheControl: '3600', contentType: file.type, upsert: false });
@@ -212,24 +232,33 @@ export default function ProfilePage() {
               settings?: VeloSettingsState;
               extras?: VeloProfileExtras;
             };
-            if (cached.id === user.id && cached.profile) {
+            if (cached && cached.id === user.id && cached.profile && typeof cached.profile === 'object') {
               const snapshot = cached.profile;
-              setProfile(snapshot);
-              setName(snapshot.display_name ?? '');
-              setBirthDate(snapshot.birth_date ?? '');
-              setGender(snapshot.gender ?? '');
-              setInterestedIn(snapshot.interested_in?.[0] ?? '');
-              setCity(snapshot.city ?? '');
-              setBio(snapshot.bio ?? '');
-              setPreview(snapshot.avatar_url ?? '');
-              if (cached.preferences) setPrefs(cached.preferences);
-              if (cached.settings) setSettings(cached.settings);
-              if (cached.extras) setExtras(cached.extras);
+              const safeAvatar = isSafeImageUrl(snapshot.avatar_url) ? snapshot.avatar_url : '';
+              setProfile({
+                ...snapshot,
+                interested_in: Array.isArray(snapshot.interested_in) ? snapshot.interested_in : [],
+                avatar_url: safeAvatar || null,
+              });
+              setName(typeof snapshot.display_name === 'string' ? snapshot.display_name : '');
+              setBirthDate(typeof snapshot.birth_date === 'string' ? snapshot.birth_date : '');
+              setGender(typeof snapshot.gender === 'string' ? snapshot.gender : '');
+              setInterestedIn(Array.isArray(snapshot.interested_in) && typeof snapshot.interested_in[0] === 'string' ? snapshot.interested_in[0] : '');
+              setCity(typeof snapshot.city === 'string' ? snapshot.city : '');
+              setBio(typeof snapshot.bio === 'string' ? snapshot.bio : '');
+              setPreview(safeAvatar);
+              if (cached.preferences) setPrefs(normalizePrefs(cached.preferences));
+              if (cached.settings) setSettings(normalizeSettings(cached.settings));
+              if (cached.extras) setExtras(normalizeProfileExtras(cached.extras));
               setLoading(false);
             }
           }
         } catch {
-          // A stale or malformed cache is ignored; the database remains authoritative.
+          try {
+            window.localStorage.removeItem(PROFILE_CACHE_KEY);
+          } catch {
+            // Ignore cleanup failure
+          }
         }
 
         // Load the core profile first. Optional settings must never hold the
@@ -253,29 +282,36 @@ export default function ProfilePage() {
           avatar_url: '',
           is_complete: false,
         };
+        const rawAvatar = isSafeImageUrl(current.avatar_url) ? current.avatar_url : '';
+        const normalizedProfile: Profile = {
+          ...current,
+          interested_in: Array.isArray(current.interested_in) ? current.interested_in : [],
+          avatar_url: rawAvatar || null,
+        };
         setUserEmail(user.email ?? '');
         setIsAdmin(user.app_metadata?.role === 'admin');
-        setProfile(current);
-        setName(current.display_name ?? '');
-        setBirthDate(current.birth_date ?? '');
-        setGender(current.gender ?? '');
-        setInterestedIn(current.interested_in?.[0] ?? '');
-        setCity(current.city ?? '');
-        setBio(current.bio ?? '');
-        setPreview(current.avatar_url ?? '');
+        setProfile(normalizedProfile);
+        setName(typeof normalizedProfile.display_name === 'string' ? normalizedProfile.display_name : '');
+        setBirthDate(typeof normalizedProfile.birth_date === 'string' ? normalizedProfile.birth_date : '');
+        setGender(typeof normalizedProfile.gender === 'string' ? normalizedProfile.gender : '');
+        setInterestedIn(normalizedProfile.interested_in?.[0] ?? '');
+        setCity(typeof normalizedProfile.city === 'string' ? normalizedProfile.city : '');
+        setBio(typeof normalizedProfile.bio === 'string' ? normalizedProfile.bio : '');
+        setPreview(rawAvatar);
 
-        const initialPrefs = readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
-        const initialSettings = readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
-        const initialExtras = readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS);
+        const initialPrefs = normalizePrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
+        const initialSettings = normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
+        const initialExtras = normalizeProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
         setPrefs(initialPrefs);
         setSettings(initialSettings);
         setExtras(initialExtras);
         setPreviewError(false);
+        setBrokenExtraUrls({});
         setLoading(false);
         try {
           window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
             id: user.id,
-            profile: current,
+            profile: normalizedProfile,
             preferences: initialPrefs,
             settings: initialSettings,
             extras: initialExtras,
@@ -288,13 +324,13 @@ export default function ProfilePage() {
         void loadMemberSettings(supabase, user.id).then(memberSettings => {
           if (!active || !memberSettings) return;
           const nextPrefs = memberSettings.preferences
-            ? { ...DEFAULT_PREFS, ...memberSettings.preferences }
+            ? normalizePrefs({ ...initialPrefs, ...memberSettings.preferences })
             : initialPrefs;
           const nextSettings = memberSettings.settings
-            ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
+            ? normalizeSettings({ ...initialSettings, ...memberSettings.settings })
             : initialSettings;
           const nextExtras = memberSettings.profile_extras
-            ? { ...DEFAULT_PROFILE_EXTRAS, ...memberSettings.profile_extras }
+            ? normalizeProfileExtras({ ...initialExtras, ...memberSettings.profile_extras })
             : initialExtras;
           setPrefs(nextPrefs);
           setSettings(nextSettings);
@@ -349,7 +385,7 @@ export default function ProfilePage() {
     try {
       const supabase = createClient();
       const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
-      const path = `${profile.id}/${crypto.randomUUID()}.${extension}`;
+      const path = `${profile.id}/${safeRandomId()}.${extension}`;
       const { data: uploaded, error: uploadError } = await supabase.storage
         .from('profile-photos')
         .upload(path, file, { cacheControl: '3600', contentType: file.type, upsert: false });
@@ -395,7 +431,7 @@ export default function ProfilePage() {
       let avatarUrl = profile.avatar_url ?? '';
       if (photo) {
         const extension = photo.type === 'image/png' ? 'png' : photo.type === 'image/webp' ? 'webp' : 'jpg';
-        const path = `${profile.id}/${crypto.randomUUID()}.${extension}`;
+        const path = `${profile.id}/${safeRandomId()}.${extension}`;
         const { data: uploaded, error: uploadError } = await supabase.storage
           .from('profile-photos')
           .upload(path, photo, { cacheControl: '3600', contentType: photo.type, upsert: false });
@@ -485,9 +521,20 @@ export default function ProfilePage() {
   }
 
   async function logout() {
-    await createClient().auth.signOut();
+    clearVeloLocalCaches();
+    try {
+      await createClient().auth.signOut();
+    } catch {
+      // Proceed to home even if session is already cleared or unconfigured
+    }
     router.replace('/');
   }
+
+  const hasValidPreview = isSafeImageUrl(preview) && !previewError;
+  const safeTier = settings.membershipTier || 'free';
+  const boostIsActive = mounted && Boolean(
+    settings.boostExpiresAt && !Number.isNaN(new Date(settings.boostExpiresAt).getTime()) && new Date(settings.boostExpiresAt).getTime() > Date.now()
+  );
 
   const profileProgress = [
     name.trim(),
@@ -496,9 +543,10 @@ export default function ProfilePage() {
     interestedIn,
     city.trim(),
     bio.trim(),
-    preview,
+    hasValidPreview ? preview : '',
   ].filter(Boolean).length;
   const progressPercent = Math.round((profileProgress / 7) * 100);
+  const totalPhotosCount = (hasValidPreview ? 1 : 0) + extras.extraPhotos.length;
 
   return (
     <div className="member-shell">
@@ -549,7 +597,10 @@ export default function ProfilePage() {
                 void createClient()
                   .from('profiles')
                   .update({ interested_in: [normalized], updated_at: new Date().toISOString() })
-                  .eq('id', profile.id);
+                  .eq('id', profile.id)
+                  .then(({ error: updateError }) => {
+                    if (updateError) setMessage(updateError.message);
+                  });
               }
             }}
             onLogout={() => void logout()}
@@ -576,13 +627,14 @@ export default function ProfilePage() {
 
             <div className="profile-preview-wrap">
               <article className="swipe-card">
-                {preview && !previewError ? (
+                {hasValidPreview ? (
                   <Image
                     src={preview}
                     alt="Live preview of your discovery card"
                     fill
                     sizes="390px"
                     unoptimized
+                    referrerPolicy="no-referrer"
                     style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                     onError={() => setPreviewError(true)}
                   />
@@ -592,42 +644,44 @@ export default function ProfilePage() {
                   </span>
                 )}
                 <div className="swipe-card-bars" aria-hidden="true">
-                  <span className="active" />
-                  <span />
-                  <span />
+                  {Array.from({ length: Math.max(1, totalPhotosCount) }).map((_, idx) => (
+                    <span key={idx} className={idx === 0 ? 'active' : ''} />
+                  ))}
                 </div>
                 <div className="swipe-card-scrim" />
-                <div className="swipe-card-overlay">
-                  <div className="swipe-status-pill">
-                    <span className="swipe-active-dot" aria-hidden="true" />
-                    <span>Recently Active</span>
-                  </div>
-                  <div className="swipe-name-row">
-                    <div className="swipe-name-title">
-                      <h2 className="tabular-nums">
-                        {name.trim() || 'Your name'}
-                        {previewAge ? ` ${previewAge}` : ''}
-                      </h2>
-                      {profile.is_complete && (
-                        <span className="swipe-verified" aria-label="Complete profile">
-                          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M12 2 14.9 4.2l3.6-.3 1.2 3.4 3.1 1.9-.9 3.5 1.8 3.2-2.6 2.5-.1 3.6-3.5.7L15.6 24 12 22.5 8.4 24l-1.9-3.1-3.5-.7-.1-3.6L.3 14.1l1.8-3.2-.9-3.5 3.1-1.9 1.2-3.4 3.6.3L12 2zm-1.1 13.7 5.3-5.3-1.4-1.4-3.9 3.9-1.9-1.9-1.4 1.4 3.3 3.3z" />
-                          </svg>
-                        </span>
-                      )}
+                <div className="swipe-card-bottom">
+                  <div className="swipe-card-overlay">
+                    <div className="swipe-status-pill">
+                      <span className="swipe-active-dot" aria-hidden="true" />
+                      <span>Recently Active</span>
                     </div>
+                    <div className="swipe-name-row">
+                      <div className="swipe-name-title">
+                        <h2 className="tabular-nums">
+                          {name.trim() || 'Your name'}
+                          {previewAge ? ` ${previewAge}` : ''}
+                        </h2>
+                        {profile.is_complete && (
+                          <span className="swipe-verified" aria-label="Complete profile">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <path d="M12 2 14.9 4.2l3.6-.3 1.2 3.4 3.1 1.9-.9 3.5 1.8 3.2-2.6 2.5-.1 3.6-3.5.7L15.6 24 12 22.5 8.4 24l-1.9-3.1-3.5-.7-.1-3.6L.3 14.1l1.8-3.2-.9-3.5 3.1-1.9 1.2-3.4 3.6.3L12 2zm-1.1 13.7 5.3-5.3-1.4-1.4-3.9 3.9-1.9-1.9-1.4 1.4 3.3 3.3z" />
+                            </svg>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="swipe-section-block">
+                      <span className="swipe-section-kicker">Looking for</span>
+                      <p className="swipe-section-value">{extras.relationshipGoal || formatInterestedIn(interestedIn)}</p>
+                    </div>
+                    <div className="swipe-card-chips">
+                      <span className="swipe-card-chip accent">{city.trim() || 'Your city'}</span>
+                      <span className="swipe-card-chip">18+ Verified</span>
+                    </div>
+                    <p className="swipe-bio-preview">
+                      {bio.trim() || 'Your bio appears here when people discover you.'}
+                    </p>
                   </div>
-                  <div className="swipe-section-block">
-                    <span className="swipe-section-kicker">Looking for</span>
-                    <p className="swipe-section-value">{formatInterestedIn(interestedIn)}</p>
-                  </div>
-                  <div className="swipe-card-chips">
-                    <span className="swipe-card-chip accent">{city.trim() || 'Your city'}</span>
-                    <span className="swipe-card-chip">18+ Verified</span>
-                  </div>
-                  <p className="swipe-bio-preview">
-                    {bio.trim() || 'Your bio appears here when people discover you.'}
-                  </p>
                 </div>
               </article>
             </div>
@@ -637,13 +691,14 @@ export default function ProfilePage() {
             <div className="profile-top-bar">
               <div className="profile-identity">
                 <div className="profile-avatar-ring">
-                  {preview && !previewError ? (
+                  {hasValidPreview ? (
                     <Image
                       src={preview}
                       alt={name.trim() || 'Your avatar'}
                       fill
                       sizes="56px"
                       unoptimized
+                      referrerPolicy="no-referrer"
                       style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                       onError={() => setPreviewError(true)}
                     />
@@ -751,7 +806,7 @@ export default function ProfilePage() {
               >
                 ✨ {extras.relationshipGoal}
               </button>
-              <span className="profile-chip">💬 {extras.languages.join(', ')}</span>
+              <span className="profile-chip">💬 {extras.languages.length ? extras.languages.join(', ') : 'English'}</span>
               <span className="profile-chip tabular-nums">{progressPercent}% complete</span>
             </div>
 
@@ -765,17 +820,17 @@ export default function ProfilePage() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <h2 style={{ margin: 0 }}>My Photos</h2>
                 <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-muted)' }}>
-                  {1 + extras.extraPhotos.length}/6
+                  {totalPhotosCount}/6
                 </span>
               </div>
               <div className="profile-photos-grid-6">
                 <div className="profile-photo-frame">
                   <label
                     htmlFor="profile-photo"
-                    className={`profile-photo-label-btn${!preview || previewError ? ' is-empty' : ''}`}
-                    aria-label={preview && !previewError ? 'Change main profile photo' : 'Upload main profile photo'}
+                    className={`profile-photo-label-btn${!hasValidPreview ? ' is-empty' : ''}`}
+                    aria-label={hasValidPreview ? 'Change main profile photo' : 'Upload main profile photo'}
                   >
-                    {preview && !previewError ? (
+                    {hasValidPreview ? (
                       <>
                         <Image
                           src={preview}
@@ -783,6 +838,7 @@ export default function ProfilePage() {
                           fill
                           sizes="180px"
                           unoptimized
+                          referrerPolicy="no-referrer"
                           style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                           onError={() => setPreviewError(true)}
                         />
@@ -812,14 +868,26 @@ export default function ProfilePage() {
 
                 {[0, 1, 2, 3, 4].map(idx => {
                   const extraUrl = extras.extraPhotos[idx];
-                  if (extraUrl) {
+                  if (extraUrl && isSafeImageUrl(extraUrl)) {
+                    const isBroken = Boolean(brokenExtraUrls[extraUrl]);
                     return (
                       <div key={idx} className="profile-photo-frame">
-                        <Image unoptimized width={1200} height={1200}
-                          src={extraUrl}
-                          alt={`Gallery photo ${idx + 2}`}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }}
-                        />
+                        {!isBroken ? (
+                          <Image
+                            unoptimized
+                            width={1200}
+                            height={1200}
+                            src={extraUrl}
+                            alt={`Gallery photo ${idx + 2}`}
+                            referrerPolicy="no-referrer"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }}
+                            onError={() => setBrokenExtraUrls(curr => ({ ...curr, [extraUrl]: true }))}
+                          />
+                        ) : (
+                          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink-muted)', textAlign: 'center', padding: 8 }}>
+                            Photo unavailable
+                          </span>
+                        )}
                         <button
                           type="button"
                           className="profile-photo-remove"
@@ -861,14 +929,22 @@ export default function ProfilePage() {
                 className="sr-only-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                onChange={event => void choosePhoto(event.target.files?.[0])}
+                onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  void choosePhoto(file);
+                }}
               />
               <input
                 id="profile-extra-photo"
                 className="sr-only-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                onChange={event => void addExtraPhoto(event.target.files?.[0])}
+                onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  void addExtraPhoto(file);
+                }}
               />
               <div className="profile-photos-foot">
                 <p>Get up to 2x more Likes with 6 pics.</p>
@@ -962,8 +1038,8 @@ export default function ProfilePage() {
             >
               <div>
                 <span className="velo-free-banner-tag">
-                  {settings.membershipTier !== 'free'
-                    ? `VELO ${settings.membershipTier.toUpperCase()} · ACTIVE`
+                  {safeTier !== 'free'
+                    ? `VELO ${safeTier.toUpperCase()} · ACTIVE`
                     : 'VELO GOLD · UNLOCK LIKES'}
                 </span>
                 <p>See who likes you, free rewinds, Priority Likes, and Boosts.</p>
@@ -987,7 +1063,7 @@ export default function ProfilePage() {
                 style={{ cursor: 'pointer' }}
                 onClick={() => setBoostSheetOpen(true)}
               >
-                <strong>{settings.boostExpiresAt && new Date(settings.boostExpiresAt).getTime() > Date.now() ? 'Active' : 'Boost'}</strong>
+                <strong>{boostIsActive ? 'Active' : 'Boost'}</strong>
                 <span>My Boosts</span>
               </button>
               <button
@@ -996,7 +1072,7 @@ export default function ProfilePage() {
                 style={{ cursor: 'pointer' }}
                 onClick={() => setTierSheetOpen(true)}
               >
-                <strong>{settings.membershipTier === 'free' ? 'Free' : settings.membershipTier.toUpperCase()}</strong>
+                <strong>{safeTier === 'free' ? 'Free' : safeTier.toUpperCase()}</strong>
                 <span>Subscriptions</span>
               </button>
             </div>
@@ -1120,7 +1196,7 @@ export default function ProfilePage() {
                 <span className="settings-chevron" aria-hidden="true">›</span>
               </Link>
             </div>
-            {view === 'edit' && typeof document !== 'undefined' && createPortal(
+            {mounted && view === 'edit' && typeof document !== 'undefined' && createPortal(
               <div
                 className="profile-editor-backdrop"
                 role="presentation"
@@ -1281,7 +1357,9 @@ export default function ProfilePage() {
               setSettings(nextSettings);
               writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
               if (profile?.id) {
-                void saveMemberSettings(createClient(), profile.id, { settings: nextSettings });
+                void saveMemberSettings(createClient(), profile.id, { settings: nextSettings }).catch(err =>
+                  setMessage(err instanceof Error ? err.message : 'Could not sync membership tier.')
+                );
               }
               setMessage(`VELO ${tier.toUpperCase()} unlocked!`);
             }}
@@ -1291,7 +1369,7 @@ export default function ProfilePage() {
 
         {boostSheetOpen && (
           <BoostSheet
-            boostActive={Boolean(settings.boostExpiresAt && new Date(settings.boostExpiresAt).getTime() > Date.now())}
+            boostActive={boostIsActive}
             onActivate={(mode, durationMins) => {
               const nextSettings: VeloSettingsState = {
                 ...settings,
@@ -1300,7 +1378,9 @@ export default function ProfilePage() {
               setSettings(nextSettings);
               writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
               if (profile?.id) {
-                void saveMemberSettings(createClient(), profile.id, { settings: nextSettings });
+                void saveMemberSettings(createClient(), profile.id, { settings: nextSettings }).catch(err =>
+                  setMessage(err instanceof Error ? err.message : 'Could not sync boost status.')
+                );
               }
               setMessage(`${mode === 'super' ? 'Super Boost' : mode === 'primetime' ? 'Primetime Boost' : 'Boost'} activated!`);
             }}

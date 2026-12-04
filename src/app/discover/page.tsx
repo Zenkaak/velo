@@ -21,6 +21,10 @@ import {
   matchesExploreCategoryClient,
   type ExploreArtId,
 } from '@/components/ExploreArtwork';
+import ExplorePeopleGrid, {
+  ExploreCategoryHeader,
+  type ExplorePersonCardItem,
+} from '@/components/ExplorePeopleGrid';
 import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
@@ -29,6 +33,10 @@ import {
   PREFS_STORAGE_KEY,
   PROFILE_EXTRAS_KEY,
   SETTINGS_STORAGE_KEY,
+  isSafeImageUrl,
+  normalizePrefs,
+  normalizeProfileExtras,
+  normalizeSettings,
   readLocalArray,
   readLocalState,
   writeLocalState,
@@ -125,9 +133,7 @@ function isCompatible(me: MyProfile, person: Member) {
 }
 
 function getMemberPhotos(person: Member): string[] {
-  const all = [person.avatar_url, ...(person.extra_photos ?? [])].filter(
-    (url): url is string => Boolean(url && typeof url === 'string')
-  );
+  const all = [person.avatar_url, ...(Array.isArray(person.extra_photos) ? person.extra_photos : [])].filter(isSafeImageUrl);
   return Array.from(new Set(all));
 }
 
@@ -202,6 +208,7 @@ function DiscoverContent() {
   const [impressionDraft, setImpressionDraft] = useState('');
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [categoryLoading, setCategoryLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [, setNotice] = useState('');
@@ -234,6 +241,7 @@ function DiscoverContent() {
       const reqId = ++feedRequestSeq.current;
       if (append) setLoadingMore(true);
       else if (initial) setLoading(true);
+      else if (exploreDbId) setCategoryLoading(true);
       setError('');
       try {
         const supabase = createClient();
@@ -258,30 +266,26 @@ function DiscoverContent() {
         if (initial) {
           const [fRes, memberSettings, impressionsResult] = await Promise.all([
             rpcPromise,
-            loadMemberSettings(supabase, session.user.id),
-            supabase.rpc('get_first_impressions_remaining'),
+            loadMemberSettings(supabase, session.user.id).catch(() => null),
+            Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
           ]);
           feedRes = fRes;
-          if (impressionsResult.error) throw impressionsResult.error;
-          setImpressionsLeft(Number(impressionsResult.data ?? 0));
+          if (!impressionsResult?.error) {
+            setImpressionsLeft(Number(impressionsResult?.data ?? 5));
+          }
 
           const initialPrefs = memberSettings?.preferences
-            ? { ...DEFAULT_PREFS, ...memberSettings.preferences }
-            : readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
+            ? normalizePrefs(memberSettings.preferences)
+            : normalizePrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
           const initialSettings = memberSettings?.settings
-            ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
-            : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+            ? normalizeSettings(memberSettings.settings)
+            : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
           const initialExtras = memberSettings?.profile_extras
-            ? {
-                ...DEFAULT_PROFILE_EXTRAS,
-                ...memberSettings.profile_extras,
-                extraPhotos: Array.isArray(memberSettings.profile_extras.extraPhotos)
-                  ? memberSettings.profile_extras.extraPhotos
-                  : [],
-              }
-            : readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS);
-          const initialFriends = memberSettings?.double_date_friends
-            ?? readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []);
+            ? normalizeProfileExtras(memberSettings.profile_extras)
+            : normalizeProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
+          const initialFriends = Array.isArray(memberSettings?.double_date_friends)
+            ? memberSettings.double_date_friends
+            : readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []);
 
           setPrefs(initialPrefs);
           setSettings(initialSettings);
@@ -289,12 +293,12 @@ function DiscoverContent() {
           setFriends(initialFriends);
           setBoostActive(Boolean(initialSettings.boostExpiresAt && new Date(initialSettings.boostExpiresAt).getTime() > Date.now()));
           if (!memberSettings) {
-            await saveMemberSettings(supabase, session.user.id, {
+            void saveMemberSettings(supabase, session.user.id, {
               preferences: initialPrefs,
               settings: initialSettings,
               profile_extras: cleanProfileExtras(initialExtras),
               double_date_friends: initialFriends,
-            });
+            }).catch(() => undefined);
           }
         } else {
           feedRes = await rpcPromise;
@@ -342,6 +346,7 @@ function DiscoverContent() {
       } finally {
         if (initial) setLoading(false);
         if (append) setLoadingMore(false);
+        if (reqId === feedRequestSeq.current) setCategoryLoading(false);
       }
     },
     [exploreTag?.dbId, feedTag, router]
@@ -843,50 +848,22 @@ function DiscoverContent() {
       <MemberNav variant={isDarkStage ? 'dark' : 'light'} />
       <main className={viewMode === 'deck' ? 'swipe-main' : 'page-main'}>
         {exploreTag && viewMode !== 'explore' ? (
-          <div className="explore-category-people-head">
-            <button
-              type="button"
-              className="explore-deck-close"
-              onClick={() => {
-                setExploreTag(null);
-                setViewMode('explore');
-                void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: '' });
-              }}
-            >
-              <span aria-hidden="true">←</span>
-              <span>
-                {exploreTag.title} · {visibleMembers.length} {visibleMembers.length === 1 ? 'person' : 'people'}
-              </span>
-            </button>
-            <div className="swipe-topbar-actions">
-              <button
-                type="button"
-                className="btn-secondary"
-                style={{ minHeight: 34, padding: '5px 12px', fontSize: 12 }}
-                onClick={() => setViewMode(viewMode === 'grid' ? 'deck' : 'grid')}
-              >
-                {viewMode === 'grid' ? 'Swipe stack' : 'People grid'}
-              </button>
-              <button
-                type="button"
-                className="swipe-boost-btn"
-                aria-label="Boost profile spotlight"
-                onClick={() => setBoostOpen(true)}
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className="icon-plain-btn"
-                aria-label="Open My Preferences"
-                onClick={() => setPrefsOpen(true)}
-              >
-                ⋯
-              </button>
-            </div>
-          </div>
+          <ExploreCategoryHeader
+            title={exploreTag.title}
+            art={exploreTag.art}
+            totalCount={visibleMembers.length}
+            activeNowCount={visibleMembers.filter(m => isActiveNow(m.last_active_at)).length}
+            viewMode={viewMode === 'grid' ? 'grid' : 'stack'}
+            hasFilters={hasFilters}
+            onBack={() => {
+              setExploreTag(null);
+              setViewMode('explore');
+              void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: '' });
+            }}
+            onToggleView={mode => setViewMode(mode === 'grid' ? 'grid' : 'deck')}
+            onOpenBoost={() => setBoostOpen(true)}
+            onOpenPrefs={() => setPrefsOpen(true)}
+          />
         ) : (
           <div className="swipe-topbar">
             {viewMode !== 'explore' ? (
@@ -1155,7 +1132,7 @@ function DiscoverContent() {
               ))}
             </div>
           </section>
-        ) : visibleMembers.length === 0 ? (
+        ) : visibleMembers.length === 0 && !categoryLoading ? (
           <div className="empty-state">
             <h2>
               {hasFilters ? 'No matches in this view.' : 'You have seen everyone for now.'}
@@ -1200,7 +1177,7 @@ function DiscoverContent() {
           <div className="swipe-stage-layout single-column">
             <div className="swipe-deck-column">
               <div className="swipe-card-stack">
-                {nextCard && nextCard.avatar_url && !brokenImages[nextCard.id] && (
+                {nextCard && isSafeImageUrl(nextCard.avatar_url) && !brokenImages[nextCard.id] && (
                   <div className="swipe-card-behind" aria-hidden="true">
                     <Image unoptimized width={1200} height={1200} src={nextCard.avatar_url} alt="" referrerPolicy="no-referrer" />
                   </div>
@@ -1537,108 +1514,59 @@ function DiscoverContent() {
           </div>
         ) : (
           <>
-            <div className="member-grid">
-              {visibleMembers.map(person => {
-                const photoCount = getMemberPhotos(person).length;
-                return (
-                  <article
-                    className="member-card"
-                    key={person.id}
-                    tabIndex={0}
-                    role="group"
-                    aria-label={`Open ${person.display_name}'s profile`}
-                    onClick={event => {
-                      if ((event.target as HTMLElement).closest('button, a')) return;
-                      setDetailMember(person);
-                    }}
-                    onKeyDown={event => {
-                      if (event.target !== event.currentTarget) return;
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        setDetailMember(person);
-                      }
-                    }}
-                  >
-                    <div
-                      className="member-photo"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => setDetailMember(person)}
-                    >
-                      {person.avatar_url && !brokenImages[person.id] ? (
-                        <Image unoptimized width={1200} height={1200}
-                          src={person.avatar_url}
-                          alt={`${person.display_name} portrait`}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setBrokenImages(current => ({ ...current, [person.id]: true }))
-                          }
-                        />
-                      ) : (
-                        <span className="member-monogram">
-                          {person.display_name.slice(0, 1).toUpperCase()}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="member-body">
-                      <div className="member-card-head">
-                        <h2 className="tabular-nums">
-                          <button
-                            type="button"
-                            className="name-detail-btn"
-                            onClick={() => setDetailMember(person)}
-                          >
-                            {person.display_name}, {person.age}
-                          </button>
-                        </h2>
-                        <div className="member-meta-line">
-                          <span>{person.city}</span>
-                          <span aria-hidden="true"> · </span>
-                          <span>{formatRelativeActive(person.last_active_at)}</span>
-                          {photoCount > 1 && (
-                            <>
-                              <span aria-hidden="true"> · </span>
-                              <span className="tabular-nums">{photoCount} photos</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      <p className="member-bio">
-                        {person.bio || 'Still writing their introduction.'}
-                      </p>
-                      <div className="member-actions">
-                        <div className="member-actions-left">
-                          <button
-                            type="button"
-                            className="btn-secondary"
-                            onClick={() => void pass(person.id)}
-                            disabled={busyId === person.id}
-                          >
-                            Pass
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-text-action"
-                            onClick={() => setDetailMember(person)}
-                          >
-                            View profile
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn-primary"
-                          onClick={() => void like(person)}
-                        >
-                          Like ♥
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                );
+            <ExplorePeopleGrid
+              items={visibleMembers.map((person): ExplorePersonCardItem => {
+                const photos = getMemberPhotos(person);
+                const goal = person.profile_extras?.relationshipGoal || person.profile_extras?.jobTitle || '';
+                const teaser = goal || person.bio || 'Open to meaningful introductions.';
+                const distLabel =
+                  typeof person.distance_km === 'number' && !Number.isNaN(person.distance_km)
+                    ? formatDistanceLabel(person.distance_km, settings.distanceUnit).replace(' away', '')
+                    : null;
+                return {
+                  id: person.id,
+                  name: person.display_name,
+                  age: person.age,
+                  city: person.city || 'Nearby',
+                  photoUrl: photos[0] ?? null,
+                  photoCount: photos.length,
+                  activeLabel: formatRelativeActive(person.last_active_at),
+                  isActiveNow: isActiveNow(person.last_active_at),
+                  distanceLabel: distLabel,
+                  distanceKm: person.distance_km,
+                  teaser,
+                  verified: true,
+                  boosted: Boolean(person.boosted),
+                };
               })}
-            </div>
+              categoryTitle={exploreTag?.title}
+              loading={categoryLoading}
+              busyId={busyId}
+              brokenImages={brokenImages}
+              onImageError={id => setBrokenImages(current => ({ ...current, [id]: true }))}
+              onOpenProfile={id => {
+                const found = visibleMembers.find(m => m.id === id);
+                if (found) setDetailMember(found);
+              }}
+              onPass={id => void pass(id)}
+              onLike={id => {
+                const found = visibleMembers.find(m => m.id === id);
+                if (found) void like(found);
+              }}
+              onPriorityLike={id => {
+                const found = visibleMembers.find(m => m.id === id);
+                if (found) void like(found, undefined, 'Priority like');
+              }}
+              onBrowseCategories={
+                exploreTag
+                  ? () => {
+                      setExploreTag(null);
+                      setViewMode('explore');
+                      void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: '' });
+                    }
+                  : undefined
+              }
+            />
             {members.length < totalAvailable && (
               <div className="grid-load-more-wrap">
                 <button

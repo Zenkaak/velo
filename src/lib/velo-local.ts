@@ -177,13 +177,189 @@ export const PREFS_STORAGE_KEY = 'velo_prefs_state_v1';
 export const PROFILE_EXTRAS_KEY = 'velo_profile_extras_v1';
 export const SETTINGS_STORAGE_KEY = 'velo_settings_state_v1';
 export const FRIENDS_STORAGE_KEY = 'velo_double_date_friends_v1';
+export const PROFILE_CACHE_KEY = 'velo_profile_cache_v1';
+
+const VALID_TIERS = new Set<VeloSettingsState['membershipTier']>(['free', 'plus', 'gold', 'platinum']);
+const VALID_VISIBILITY = new Set<VeloSettingsState['visibility']>(['standard', 'incognito']);
+const VALID_APPEARANCE = new Set<VeloSettingsState['appearance']>(['system', 'light', 'dark']);
+const VALID_AUTOPLAY = new Set<VeloSettingsState['autoplayVideos']>(['wifi_mobile', 'wifi', 'never']);
+const VALID_DISTANCE_UNITS = new Set<VeloSettingsState['distanceUnit']>(['km', 'mi']);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function toStringArray(value: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(value)) return [...fallback];
+  return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
+function toStringValue(value: unknown, fallback: string): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function toBooleanValue(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function toNumberValue(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+export function isSafeImageUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  return /^(\/[^/]|https?:\/\/|blob:|data:image\/)/i.test(trimmed);
+}
+
+export function safeRandomId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 11)}`;
+}
+
+export function normalizePrefs(input: unknown): VeloPrefsState {
+  const src = isPlainObject(input) ? input : {};
+  const ageMin = toNumberValue(src.ageMin, DEFAULT_PREFS.ageMin, 18, 99);
+  const ageMax = Math.max(ageMin, toNumberValue(src.ageMax, DEFAULT_PREFS.ageMax, 18, 100));
+  return {
+    lookingForAudience: toStringValue(src.lookingForAudience, DEFAULT_PREFS.lookingForAudience),
+    cityFilter: toStringValue(src.cityFilter, DEFAULT_PREFS.cityFilter),
+    maxDistance: toNumberValue(src.maxDistance, DEFAULT_PREFS.maxDistance, 1, 500),
+    distanceOnlyInRange: toBooleanValue(src.distanceOnlyInRange, DEFAULT_PREFS.distanceOnlyInRange),
+    ageMin,
+    ageMax,
+    ageOnlyInRange: toBooleanValue(src.ageOnlyInRange, DEFAULT_PREFS.ageOnlyInRange),
+    minPhotos: toNumberValue(src.minPhotos, DEFAULT_PREFS.minPhotos, 1, 6),
+    hasBioOnly: toBooleanValue(src.hasBioOnly, DEFAULT_PREFS.hasBioOnly),
+    sortOrder: toStringValue(src.sortOrder, DEFAULT_PREFS.sortOrder),
+    selectedInterests: toStringArray(src.selectedInterests, DEFAULT_PREFS.selectedInterests),
+    selectedLanguages: toStringArray(src.selectedLanguages, DEFAULT_PREFS.selectedLanguages),
+    lookingForGoal: toStringValue(src.lookingForGoal, DEFAULT_PREFS.lookingForGoal),
+    zodiac: toStringValue(src.zodiac, DEFAULT_PREFS.zodiac),
+    education: toStringValue(src.education, DEFAULT_PREFS.education),
+    familyPlans: toStringValue(src.familyPlans, DEFAULT_PREFS.familyPlans),
+    communicationStyle: toStringValue(src.communicationStyle, DEFAULT_PREFS.communicationStyle),
+    loveStyle: toStringValue(src.loveStyle, DEFAULT_PREFS.loveStyle),
+    pets: toStringValue(src.pets, DEFAULT_PREFS.pets),
+    drinking: toStringValue(src.drinking, DEFAULT_PREFS.drinking),
+    smoking: toStringValue(src.smoking, DEFAULT_PREFS.smoking),
+    workout: toStringValue(src.workout, DEFAULT_PREFS.workout),
+    socialMedia: toStringValue(src.socialMedia, DEFAULT_PREFS.socialMedia),
+    connectSpotify: toBooleanValue(src.connectSpotify, DEFAULT_PREFS.connectSpotify),
+    connectDuolingo: toBooleanValue(src.connectDuolingo, DEFAULT_PREFS.connectDuolingo),
+  };
+}
+
+export function normalizeProfileExtras(input: unknown): VeloProfileExtras {
+  const src = isPlainObject(input) ? input : {};
+  const rawLanguages = toStringArray(src.languages, DEFAULT_PROFILE_EXTRAS.languages);
+  return {
+    extraPhotos: toStringArray(src.extraPhotos, DEFAULT_PROFILE_EXTRAS.extraPhotos).filter(isSafeImageUrl),
+    interests: toStringArray(src.interests, DEFAULT_PROFILE_EXTRAS.interests),
+    height: toStringValue(src.height, DEFAULT_PROFILE_EXTRAS.height),
+    jobTitle: toStringValue(src.jobTitle, DEFAULT_PROFILE_EXTRAS.jobTitle),
+    relationshipGoal: toStringValue(src.relationshipGoal, DEFAULT_PROFILE_EXTRAS.relationshipGoal) || DEFAULT_PROFILE_EXTRAS.relationshipGoal,
+    languages: rawLanguages.length ? rawLanguages : [...DEFAULT_PROFILE_EXTRAS.languages],
+    prompt3Title: toStringValue(src.prompt3Title, DEFAULT_PROFILE_EXTRAS.prompt3Title) || DEFAULT_PROFILE_EXTRAS.prompt3Title,
+    prompt3Answer: toStringValue(src.prompt3Answer, DEFAULT_PROFILE_EXTRAS.prompt3Answer),
+    photoPromptTitle: toStringValue(src.photoPromptTitle, DEFAULT_PROFILE_EXTRAS.photoPromptTitle) || DEFAULT_PROFILE_EXTRAS.photoPromptTitle,
+    photoPromptCaption: toStringValue(src.photoPromptCaption, DEFAULT_PROFILE_EXTRAS.photoPromptCaption),
+    zodiac: toStringValue(src.zodiac, DEFAULT_PROFILE_EXTRAS.zodiac),
+    education: toStringValue(src.education, DEFAULT_PROFILE_EXTRAS.education),
+    familyPlans: toStringValue(src.familyPlans, DEFAULT_PROFILE_EXTRAS.familyPlans),
+    communicationStyle: toStringValue(src.communicationStyle, DEFAULT_PROFILE_EXTRAS.communicationStyle),
+    loveStyle: toStringValue(src.loveStyle, DEFAULT_PROFILE_EXTRAS.loveStyle),
+    pets: toStringValue(src.pets, DEFAULT_PROFILE_EXTRAS.pets),
+    drinking: toStringValue(src.drinking, DEFAULT_PROFILE_EXTRAS.drinking),
+    smoking: toStringValue(src.smoking, DEFAULT_PROFILE_EXTRAS.smoking),
+    workout: toStringValue(src.workout, DEFAULT_PROFILE_EXTRAS.workout),
+    socialMedia: toStringValue(src.socialMedia, DEFAULT_PROFILE_EXTRAS.socialMedia),
+    currentlyInto: toStringValue(src.currentlyInto, DEFAULT_PROFILE_EXTRAS.currentlyInto),
+    movieNight: toStringValue(src.movieNight, DEFAULT_PROFILE_EXTRAS.movieNight),
+    watching: toStringValue(src.watching, DEFAULT_PROFILE_EXTRAS.watching),
+    rootingFor: toStringValue(src.rootingFor, DEFAULT_PROFILE_EXTRAS.rootingFor),
+    playing: toStringValue(src.playing, DEFAULT_PROFILE_EXTRAS.playing),
+    listening: toStringValue(src.listening, DEFAULT_PROFILE_EXTRAS.listening),
+    topArtists: toStringValue(src.topArtists, DEFAULT_PROFILE_EXTRAS.topArtists),
+    duolingoConnected: toBooleanValue(src.duolingoConnected, DEFAULT_PROFILE_EXTRAS.duolingoConnected),
+    duolingoCourse: toStringValue(src.duolingoCourse, DEFAULT_PROFILE_EXTRAS.duolingoCourse),
+    spotifyConnected: toBooleanValue(src.spotifyConnected, DEFAULT_PROFILE_EXTRAS.spotifyConnected),
+  };
+}
+
+export function normalizeSettings(input: unknown): VeloSettingsState {
+  const src = isPlainObject(input) ? input : {};
+  const tier = typeof src.membershipTier === 'string' && VALID_TIERS.has(src.membershipTier as VeloSettingsState['membershipTier'])
+    ? (src.membershipTier as VeloSettingsState['membershipTier'])
+    : DEFAULT_SETTINGS.membershipTier;
+  const visibility = typeof src.visibility === 'string' && VALID_VISIBILITY.has(src.visibility as VeloSettingsState['visibility'])
+    ? (src.visibility as VeloSettingsState['visibility'])
+    : DEFAULT_SETTINGS.visibility;
+  const appearance = typeof src.appearance === 'string' && VALID_APPEARANCE.has(src.appearance as VeloSettingsState['appearance'])
+    ? (src.appearance as VeloSettingsState['appearance'])
+    : DEFAULT_SETTINGS.appearance;
+  const autoplayVideos = typeof src.autoplayVideos === 'string' && VALID_AUTOPLAY.has(src.autoplayVideos as VeloSettingsState['autoplayVideos'])
+    ? (src.autoplayVideos as VeloSettingsState['autoplayVideos'])
+    : DEFAULT_SETTINGS.autoplayVideos;
+  const distanceUnit = typeof src.distanceUnit === 'string' && VALID_DISTANCE_UNITS.has(src.distanceUnit as VeloSettingsState['distanceUnit'])
+    ? (src.distanceUnit as VeloSettingsState['distanceUnit'])
+    : DEFAULT_SETTINGS.distanceUnit;
+  return {
+    visibility,
+    enableDiscovery: toBooleanValue(src.enableDiscovery, DEFAULT_SETTINGS.enableDiscovery),
+    photoVerifiedChat: toBooleanValue(src.photoVerifiedChat, DEFAULT_SETTINGS.photoVerifiedChat),
+    appearance,
+    swipeHaptics: toBooleanValue(src.swipeHaptics, DEFAULT_SETTINGS.swipeHaptics),
+    autoplayVideos,
+    username: toStringValue(src.username, DEFAULT_SETTINGS.username),
+    activeStatus: toBooleanValue(src.activeStatus, DEFAULT_SETTINGS.activeStatus),
+    recentlyActiveStatus: toBooleanValue(src.recentlyActiveStatus, DEFAULT_SETTINGS.recentlyActiveStatus),
+    emailAlerts: toBooleanValue(src.emailAlerts, DEFAULT_SETTINGS.emailAlerts),
+    pushAlerts: toBooleanValue(src.pushAlerts, DEFAULT_SETTINGS.pushAlerts),
+    smsAlerts: toBooleanValue(src.smsAlerts, DEFAULT_SETTINGS.smsAlerts),
+    distanceUnit,
+    blockedContacts: toStringArray(src.blockedContacts, DEFAULT_SETTINGS.blockedContacts),
+    phoneNumber: toStringValue(src.phoneNumber, DEFAULT_SETTINGS.phoneNumber),
+    phoneConnected: toBooleanValue(src.phoneConnected, DEFAULT_SETTINGS.phoneConnected),
+    boostExpiresAt: toStringValue(src.boostExpiresAt, DEFAULT_SETTINGS.boostExpiresAt),
+    membershipTier: tier,
+    mutedMatchIds: toStringArray(src.mutedMatchIds, DEFAULT_SETTINGS.mutedMatchIds),
+  };
+}
+
+export function clearVeloLocalCaches() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PROFILE_CACHE_KEY);
+    window.localStorage.removeItem(PREFS_STORAGE_KEY);
+    window.localStorage.removeItem(PROFILE_EXTRAS_KEY);
+    window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
+    window.localStorage.removeItem(FRIENDS_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors in private browsing
+  }
+}
 
 export function readLocalState<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
   try {
     const raw = window.localStorage.getItem(key);
     if (!raw) return fallback;
-    return { ...fallback, ...(JSON.parse(raw) as Partial<T>) };
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return fallback;
+    if (key === PREFS_STORAGE_KEY) return normalizePrefs(parsed) as unknown as T;
+    if (key === PROFILE_EXTRAS_KEY) return normalizeProfileExtras(parsed) as unknown as T;
+    if (key === SETTINGS_STORAGE_KEY) return normalizeSettings(parsed) as unknown as T;
+    const merged: Record<string, unknown> = { ...(fallback as Record<string, unknown>) };
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v !== null && v !== undefined) merged[k] = v;
+    }
+    return merged as T;
   } catch {
     return fallback;
   }

@@ -13,6 +13,7 @@ import {
   DEFAULT_SETTINGS,
   FRIENDS_STORAGE_KEY,
   SETTINGS_STORAGE_KEY,
+  normalizeSettings,
   readLocalArray,
   readLocalState,
   writeLocalState,
@@ -75,8 +76,8 @@ export default function MatchesPage() {
         if (inboxRes.error) throw inboxRes.error;
 
         const loadedSettings = memberSettings?.settings
-          ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
-          : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+          ? normalizeSettings(memberSettings.settings)
+          : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
         setSettings(loadedSettings);
 
         const payload = (inboxRes.data ?? {}) as {
@@ -125,22 +126,28 @@ export default function MatchesPage() {
   }, [openMenuId]);
 
   useEffect(() => {
-    const supabase = createClient();
-    let channel: ReturnType<typeof supabase.channel> | undefined;
+    let supabase: ReturnType<typeof createClient> | undefined;
+    let channel: ReturnType<ReturnType<typeof createClient>['channel']> | undefined;
     let cancelled = false;
-    void supabase.auth.getSession().then(({ data: { session } }) => {
-      const user = session?.user;
-      if (!user || cancelled) return;
-      channel = supabase
-        .channel('matches-inbox-updates')
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => {
-          void load(false);
-        })
-        .subscribe();
-    });
+    try {
+      supabase = createClient();
+      const client = supabase;
+      void client.auth.getSession().then(({ data: { session } }) => {
+        const user = session?.user;
+        if (!user || cancelled) return;
+        channel = client
+          .channel('matches-inbox-updates')
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => {
+            void load(false);
+          })
+          .subscribe();
+      });
+    } catch {
+      // Missing backend config is surfaced by load()
+    }
     return () => {
       cancelled = true;
-      if (channel) void supabase.removeChannel(channel);
+      if (supabase && channel) void supabase.removeChannel(channel);
     };
   }, [load]);
 
