@@ -75,16 +75,27 @@ select jsonb_build_object(
       ),
       'last_active_at', case when coalesce(c.settings->>'activeStatus','true') <> 'false' then c.last_active_at else null end,
       'distance_km', c.distance_km,
-      'boosted', case when coalesce(c.settings->>'boostExpiresAt','') ~ '^\\d{4}-\\d{2}-\\d{2}T'
+      'boosted', case when coalesce(c.settings->>'boostExpiresAt','') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
         then (c.settings->>'boostExpiresAt')::timestamptz > now() else false end
     ) order by
-      case when coalesce(c.settings->>'boostExpiresAt','') ~ '^\\d{4}-\\d{2}-\\d{2}T'
+      case when coalesce(c.settings->>'boostExpiresAt','') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
         and (c.settings->>'boostExpiresAt')::timestamptz > now() then 0 else 1 end,
       c.distance_km nulls last, c.created_at desc)
     from people c
     where coalesce((select preferences->>'distanceOnlyInRange' from viewer),'true') <> 'true'
       or c.distance_km is null
-      or c.distance_km <= case when coalesce((select preferences->>'maxDistance' from viewer),'') ~ '^\\d+(\\.\\d+)?$'
+      or c.distance_km <= case when coalesce((select preferences->>'maxDistance' from viewer),'') ~ '^[0-9]+(\\.[0-9]+)?
+        then ((select preferences->>'maxDistance' from viewer))::double precision else 50 end
+  ), '[]'::jsonb),
+  'liked_ids', coalesce((select jsonb_agg(l.to_user) from public.likes l where l.from_user = (select id from viewer)), '[]'::jsonb),
+  'blocked_ids', coalesce((select jsonb_agg(b.blocked_id) from public.user_blocks b where b.blocker_id = (select id from viewer)), '[]'::jsonb),
+  'passed_ids', coalesce((select jsonb_agg(p.passed_user_id) from public.user_passes p where p.user_id = (select id from viewer)), '[]'::jsonb)
+)
+where (select auth.uid()) is not null;
+$function$;
+revoke all on function public.get_discovery_feed() from public, anon;
+grant execute on function public.get_discovery_feed() to authenticated;
+
         then ((select preferences->>'maxDistance' from viewer))::double precision else 50 end
   ), '[]'::jsonb),
   'liked_ids', coalesce((select jsonb_agg(l.to_user) from public.likes l where l.from_user = (select id from viewer)), '[]'::jsonb),
