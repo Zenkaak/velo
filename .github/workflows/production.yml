@@ -20,6 +20,7 @@ jobs:
       VERCEL_PROJECT_ID: prj_I9BY6RBQUqTiVC62vnsIuQVBlTFs
       NEXT_PUBLIC_SUPABASE_URL: https://gsjjxdcbjrkpsjjootte.supabase.co
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_EqPda4Z9JrkzWLc_fQ7W5A_JVF4szPq
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,10 +44,8 @@ jobs:
 
 
       - name: Pull production environment
-        if: ${{ secrets.VERCEL_TOKEN != '' }}
+        if: ${{ env.VERCEL_TOKEN != '' }}
         run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
       - name: Build production artifacts
         if: ${{ secrets.VERCEL_TOKEN != '' }}
