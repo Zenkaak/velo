@@ -978,7 +978,24 @@ export default function VeloShowcaseApp() {
             swipePool.length > 0 ? (
               <div className="member-grid">
                 {swipePool.map(person => (
-                  <article className="member-card" key={person.id}>
+                  <article
+                    className="member-card"
+                    key={person.id}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`Open ${person.name}'s profile`}
+                    onClick={event => {
+                      if ((event.target as HTMLElement).closest('button, a')) return;
+                      setDetailPerson(person);
+                    }}
+                    onKeyDown={event => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setDetailPerson(person);
+                      }
+                    }}
+                  >
                     <div className="member-photo" style={{ cursor: 'pointer' }} onClick={() => setDetailPerson(person)}>
                       <img src={person.images[0]} alt={`${person.name}, ${person.age}`} loading="lazy" decoding="async" />
                     </div>
