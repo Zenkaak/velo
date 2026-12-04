@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
@@ -124,14 +123,8 @@ export default function AdminReportsPage() {
       <main className="page-main">
         <div className="page-header">
           <div>
-            <span className="eyebrow-line">Trust &amp; Safety</span>
-            <h1>
-              Report <em>review.</em>
-            </h1>
-            <p className="page-lead">
-              Review member reports and record moderation outcomes. Access is limited to designated
-              VELO administrators.
-            </p>
+            <h1>Moderation</h1>
+            <p className="page-lead">Member safety reports</p>
           </div>
           <button
             type="button"
@@ -251,14 +244,6 @@ export default function AdminReportsPage() {
           </div>
         )}
       </main>
-
-      <footer className="member-footer">
-        <Link className="brand" href="/">
-          VELO<span>.</span>
-        </Link>
-        <span>Trust &amp; Safety</span>
-        <span>© {new Date().getFullYear()} VELO</span>
-      </footer>
     </div>
   );
 }

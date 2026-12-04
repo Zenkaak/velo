@@ -230,13 +230,7 @@ export default function ProfilePage() {
       <main className="page-main">
         <div className="page-header">
           <div>
-            <span className="eyebrow-line">Profile card</span>
-            <h1>
-              Your <em>profile.</em>
-            </h1>
-            <p className="page-lead">
-              Preview how your card appears in discovery. You must be 18 or older to use VELO.
-            </p>
+            <h1>Your profile</h1>
           </div>
           {profile?.is_complete && (
             <Link className="btn-primary" href="/discover">
@@ -246,7 +240,7 @@ export default function ProfilePage() {
         </div>
 
         {loading ? (
-          <p className="status-text">Loading your profile…</p>
+          <p className="status-text">Loading profile…</p>
         ) : !profile ? (
           <p className="banner-error" role="alert">
             {message || 'Could not load your profile.'}
@@ -287,21 +281,22 @@ export default function ProfilePage() {
                     </div>
                   </div>
                   <p className="member-bio" style={{ marginBottom: 0 }}>
-                    {bio.trim() || 'Your bio will appear here as others browse your profile.'}
+                    {bio.trim() || 'Your bio appears here in discovery.'}
                   </p>
                   <div className="profile-photo-control">
-                    <div className="field-group">
-                      <label htmlFor="profile-photo">Profile photograph</label>
-                      <input
-                        id="profile-photo"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={event => choosePhoto(event.target.files?.[0])}
-                      />
+                    <input
+                      id="profile-photo"
+                      className="sr-only-input"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={event => choosePhoto(event.target.files?.[0])}
+                    />
+                    <div className="photo-upload-row">
+                      <label htmlFor="profile-photo" className="btn-secondary">
+                        {preview ? 'Change photo' : 'Upload photo'}
+                      </label>
+                      <span>JPG, PNG or WebP · 5 MB max</span>
                     </div>
-                    <p style={{ marginTop: 6, marginBottom: 0, fontSize: 12, color: 'var(--ink-muted)' }}>
-                      JPG, PNG or WebP · up to 5 MB
-                    </p>
                   </div>
                 </div>
               </div>
@@ -315,7 +310,7 @@ export default function ProfilePage() {
                     <div className="progress-caption tabular-nums" style={{ marginTop: 2 }}>
                       <span>
                         {progressPercent === 100
-                          ? 'Your profile is live in discovery'
+                          ? 'Visible in discovery'
                           : `${profileProgress} of 7 details added`}
                       </span>
                     </div>
@@ -341,7 +336,7 @@ export default function ProfilePage() {
                 </div>
 
                 <div className="field-group">
-                  <label htmlFor="profile-birth">Date of birth</label>
+                  <label htmlFor="profile-birth">Date of birth (18+)</label>
                   <input
                     id="profile-birth"
                     required
@@ -370,7 +365,7 @@ export default function ProfilePage() {
                 </div>
 
                 <div className="field-group">
-                  <label htmlFor="profile-interested">Who would you like to meet?</label>
+                  <label htmlFor="profile-interested">Interested in</label>
                   <select
                     id="profile-interested"
                     required
@@ -398,7 +393,7 @@ export default function ProfilePage() {
                 </div>
 
                 <div className="field-group profile-form-full">
-                  <label htmlFor="profile-bio">A little about you</label>
+                  <label htmlFor="profile-bio">Bio</label>
                   <textarea
                     id="profile-bio"
                     required
@@ -412,10 +407,10 @@ export default function ProfilePage() {
 
                 <div className="profile-form-full card-action-row" style={{ marginTop: 4 }}>
                   <button className="btn-primary" disabled={busy}>
-                    {busy ? 'Saving your profile…' : 'Save profile ↗'}
+                    {busy ? 'Saving…' : 'Save profile ↗'}
                   </button>
                   <Link className="text-anchor" href="/dashboard">
-                    Back to overview
+                    Overview
                   </Link>
                 </div>
               </form>
@@ -429,14 +424,6 @@ export default function ProfilePage() {
           </div>
         )}
       </main>
-
-      <footer className="member-footer">
-        <Link className="brand" href="/">
-          VELO<span>.</span>
-        </Link>
-        <span>Meet people worth knowing.</span>
-        <span>© {new Date().getFullYear()} VELO</span>
-      </footer>
     </div>
   );
 }

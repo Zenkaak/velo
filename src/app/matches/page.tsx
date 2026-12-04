@@ -28,6 +28,7 @@ export default function MatchesPage() {
   const [busyBlock, setBusyBlock] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
 
@@ -133,6 +134,25 @@ export default function MatchesPage() {
   }, [load]);
 
   useEffect(() => {
+    if (!openMenuId) return;
+    function handlePointerDown(event: MouseEvent) {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.inbox-menu-wrap')) {
+        setOpenMenuId(null);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpenMenuId(null);
+    }
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenuId]);
+
+  useEffect(() => {
     const supabase = createClient();
     let channel: ReturnType<typeof supabase.channel> | undefined;
     let cancelled = false;
@@ -202,17 +222,13 @@ export default function MatchesPage() {
   return (
     <div className="member-shell">
       <MemberNav />
-      <main className="page-main">
+      <main className="page-main page-main-narrow">
         <div className="page-header">
           <div>
-            <span className="eyebrow-line">Connections</span>
-            <h1>
-              Matches &amp; <em>messages.</em>
-            </h1>
-            <p className="page-lead">New mutual matches and your active conversations.</p>
+            <h1>Matches</h1>
           </div>
           <Link className="btn-secondary" href="/discover">
-            Discover people ↗
+            Discover ↗
           </Link>
         </div>
 
@@ -228,14 +244,11 @@ export default function MatchesPage() {
         )}
 
         {loading ? (
-          <p className="status-text">Loading your matches…</p>
+          <p className="status-text">Loading matches…</p>
         ) : matches.length === 0 ? (
           <div className="empty-state">
             <h2>No matches yet.</h2>
-            <p>
-              When someone you like likes you back, you will see them here and can message right
-              away.
-            </p>
+            <p>When someone you like likes you back, they appear here ready to message.</p>
             <Link className="btn-primary" href="/discover">
               Open discovery ↗
             </Link>
@@ -312,7 +325,7 @@ export default function MatchesPage() {
                             {match.latestMessage
                               ? (match.latestMessage.sender_id === match.person.id ? '' : 'You: ') +
                                 match.latestMessage.body
-                              : 'Say hello to start your conversation.'}
+                              : 'Say hello'}
                           </p>
                         </div>
                       </Link>
@@ -336,21 +349,40 @@ export default function MatchesPage() {
                             </span>
                           )}
                         </div>
-                        <div className="inbox-safety">
+                        <div className="inbox-menu-wrap">
                           <button
                             type="button"
-                            className="btn-text-action"
-                            onClick={() => setReportingPerson(match.person)}
+                            className="inbox-menu-btn"
+                            aria-label={`Safety options for ${match.person.display_name}`}
+                            aria-expanded={openMenuId === match.id}
+                            onClick={() =>
+                              setOpenMenuId(current => (current === match.id ? null : match.id))
+                            }
                           >
-                            Report
+                            ⋯
                           </button>
-                          <button
-                            type="button"
-                            className="btn-text-action"
-                            onClick={() => setBlockingPerson(match.person)}
-                          >
-                            Block
-                          </button>
+                          {openMenuId === match.id && (
+                            <div className="inbox-popover">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setReportingPerson(match.person);
+                                }}
+                              >
+                                Report
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setBlockingPerson(match.person);
+                                }}
+                              >
+                                Block
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </article>
@@ -358,8 +390,8 @@ export default function MatchesPage() {
                 </div>
               ) : (
                 <div className="surface-card">
-                  <h2>Break the ice.</h2>
-                  <p>Tap any new match above to send the first message.</p>
+                  <h2>Start a conversation.</h2>
+                  <p>Tap any new match above to send your first message.</p>
                 </div>
               )}
             </section>
@@ -427,14 +459,6 @@ export default function MatchesPage() {
           </div>
         )}
       </main>
-
-      <footer className="member-footer">
-        <Link className="brand" href="/">
-          VELO<span>.</span>
-        </Link>
-        <span>Meet people worth knowing.</span>
-        <span>© {new Date().getFullYear()} VELO</span>
-      </footer>
     </div>
   );
 }

@@ -9,6 +9,59 @@ type MemberNavProps = {
   isAdmin?: boolean;
 };
 
+function TabIcon({ name }: { name: 'discover' | 'matches' | 'alerts' | 'overview' | 'profile' }) {
+  const props = {
+    width: 19,
+    height: 19,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+  if (name === 'discover') {
+    return (
+      <svg {...props}>
+        <rect x="4" y="3" width="16" height="18" rx="3" />
+        <path d="M9 11l3 3 3-3" />
+      </svg>
+    );
+  }
+  if (name === 'matches') {
+    return (
+      <svg {...props}>
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      </svg>
+    );
+  }
+  if (name === 'alerts') {
+    return (
+      <svg {...props}>
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+      </svg>
+    );
+  }
+  if (name === 'overview') {
+    return (
+      <svg {...props}>
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...props}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 20a8 8 0 0 1 16 0" />
+    </svg>
+  );
+}
+
 export default function MemberNav({ isAdmin = false }: MemberNavProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -65,25 +118,30 @@ export default function MemberNav({ isAdmin = false }: MemberNavProps) {
     router.replace('/');
   }
 
-  const navItems = [
-    { href: '/discover', label: 'Discover', active: pathname === '/discover' },
+  const navItems: Array<{
+    href: string;
+    label: string;
+    icon: 'discover' | 'matches' | 'alerts' | 'overview' | 'profile';
+    active: boolean;
+    badge?: number;
+  }> = [
+    { href: '/discover', label: 'Discover', icon: 'discover', active: pathname === '/discover' },
     {
       href: '/matches',
       label: 'Matches',
+      icon: 'matches',
       active: pathname.startsWith('/matches') || pathname.startsWith('/messages'),
     },
     {
       href: '/notifications',
-      label: unreadCount > 0 ? `Alerts (${unreadCount > 99 ? '99+' : unreadCount})` : 'Alerts',
+      label: 'Alerts',
+      icon: 'alerts',
       active: pathname === '/notifications',
+      badge: unreadCount,
     },
-    { href: '/dashboard', label: 'Overview', active: pathname === '/dashboard' },
-    { href: '/profile', label: 'Profile', active: pathname === '/profile' },
+    { href: '/dashboard', label: 'Overview', icon: 'overview', active: pathname === '/dashboard' },
+    { href: '/profile', label: 'Profile', icon: 'profile', active: pathname === '/profile' },
   ];
-
-  if (adminFlag) {
-    navItems.push({ href: '/admin/reports', label: 'Moderation', active: pathname.startsWith('/admin') });
-  }
 
   return (
     <>
@@ -100,8 +158,21 @@ export default function MemberNav({ isAdmin = false }: MemberNavProps) {
                 className={item.active ? 'member-link active' : 'member-link'}
               >
                 {item.label}
+                {item.badge && item.badge > 0 ? (
+                  <span className="nav-count tabular-nums">
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                ) : null}
               </Link>
             ))}
+            {adminFlag && (
+              <Link
+                href="/admin/reports"
+                className={pathname.startsWith('/admin') ? 'member-link active' : 'member-link'}
+              >
+                Moderation
+              </Link>
+            )}
           </nav>
           <button type="button" className="member-signout" onClick={signOut}>
             Sign out
@@ -110,12 +181,20 @@ export default function MemberNav({ isAdmin = false }: MemberNavProps) {
       </header>
 
       <nav className="mobile-tabbar" aria-label="Mobile navigation">
-        {navItems.slice(0, 5).map(item => (
+        {navItems.map(item => (
           <Link
             key={item.href}
             href={item.href}
             className={item.active ? 'mobile-tab active' : 'mobile-tab'}
           >
+            <span className="mobile-tab-icon">
+              <TabIcon name={item.icon} />
+              {item.badge && item.badge > 0 ? (
+                <span className="mobile-tab-count tabular-nums">
+                  {item.badge > 99 ? '99+' : item.badge}
+                </span>
+              ) : null}
+            </span>
             <span>{item.label}</span>
           </Link>
         ))}

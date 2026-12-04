@@ -140,7 +140,7 @@ export default function DiscoverPage() {
   }, [members, likedIds, blockedIds, passedIds, cityFilter, sortOrder, pinnedId]);
 
   const topCard = visibleMembers[0] ?? null;
-  const upcomingCards = visibleMembers.slice(1, 6);
+  const upcomingCards = visibleMembers.slice(1, 5);
 
   const like = useCallback(
     async (person: Member) => {
@@ -259,7 +259,7 @@ export default function DiscoverPage() {
       setPassedIds(current => current.filter(id => id !== lastId));
       setSessionPassHistory(current => current.slice(0, -1));
       setPinnedId(lastId);
-      setNotice('Rewound your last pass — free on VELO.');
+      setNotice('Rewound your last pass.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not rewind right now.');
     } finally {
@@ -373,14 +373,11 @@ export default function DiscoverPage() {
       <MemberNav />
       <main className="page-main">
         <div className="page-header">
-          <div>
-            <span className="eyebrow-line">Discovery</span>
-            <h1>
-              Meet someone <em>new.</em>
-            </h1>
-            <p className="page-lead">
-              Complete profiles matched to your mutual preferences.
-            </p>
+          <div className="discover-title-cluster">
+            <h1>Discover</h1>
+            <span className="discover-count tabular-nums">
+              {visibleMembers.length} {visibleMembers.length === 1 ? 'profile' : 'profiles'}
+            </span>
           </div>
 
           <div className="discover-controls-row">
@@ -392,7 +389,7 @@ export default function DiscoverPage() {
                 className={viewMode === 'deck' ? 'selected' : ''}
                 onClick={() => setViewMode('deck')}
               >
-                Card view
+                Card
               </button>
               <button
                 type="button"
@@ -401,34 +398,29 @@ export default function DiscoverPage() {
                 className={viewMode === 'grid' ? 'selected' : ''}
                 onClick={() => setViewMode('grid')}
               >
-                Grid view
+                Grid
               </button>
             </div>
-            <div className="discover-control">
-              <label htmlFor="city-filter">City</label>
-              <input
-                id="city-filter"
-                value={cityFilter}
-                onChange={event => setCityFilter(event.target.value)}
-                placeholder="Filter by city…"
-              />
-            </div>
-            <div className="discover-control">
-              <label htmlFor="discover-sort">Arrange by</label>
-              <select
-                id="discover-sort"
-                value={sortOrder}
-                onChange={event => setSortOrder(event.target.value)}
-              >
-                <option value="recommended">Recommended</option>
-                <option value="age-youngest">Age: youngest first</option>
-                <option value="age-oldest">Age: oldest first</option>
-                <option value="name">Name: A to Z</option>
-              </select>
-            </div>
-            <span className="discover-count tabular-nums">
-              {visibleMembers.length} {visibleMembers.length === 1 ? 'profile' : 'profiles'}
-            </span>
+            <input
+              id="city-filter"
+              aria-label="Filter by city"
+              className="discover-compact-input"
+              value={cityFilter}
+              onChange={event => setCityFilter(event.target.value)}
+              placeholder="City…"
+            />
+            <select
+              id="discover-sort"
+              aria-label="Sort profiles"
+              className="discover-compact-select"
+              value={sortOrder}
+              onChange={event => setSortOrder(event.target.value)}
+            >
+              <option value="recommended">Recommended</option>
+              <option value="age-youngest">Youngest</option>
+              <option value="age-oldest">Oldest</option>
+              <option value="name">Name A–Z</option>
+            </select>
           </div>
         </div>
 
@@ -436,7 +428,7 @@ export default function DiscoverPage() {
           <div className="match-celebration-banner" role="status">
             <div>
               <strong>It’s a match with {matchedChat.name}!</strong>
-              <span>You both liked each other — your private thread is open.</span>
+              <span>Your private conversation is ready.</span>
             </div>
             <Link className="btn-light" href={`/messages/${matchedChat.matchId}`}>
               Message {matchedChat.name.split(' ')[0]} ↗
@@ -456,18 +448,18 @@ export default function DiscoverPage() {
         )}
 
         {loading ? (
-          <p className="status-text">Finding compatible people near you…</p>
+          <p className="status-text">Finding compatible people…</p>
         ) : visibleMembers.length === 0 ? (
           <div className="empty-state">
             <h2>
               {cityFilter
-                ? 'No one in that city just yet.'
+                ? 'No one in that city right now.'
                 : 'You have seen everyone for now.'}
             </h2>
             <p>
               {cityFilter
-                ? 'Try another city or clear the filter to see more people.'
-                : 'Rewind your last pass for free or check your mutual matches.'}
+                ? 'Try another city or clear the filter.'
+                : 'Rewind your last pass for free or check your matches.'}
             </p>
             <div className="card-action-row" style={{ justifyContent: 'center' }}>
               {sessionPassHistory.length > 0 && (
@@ -488,7 +480,7 @@ export default function DiscoverPage() {
                     setSortOrder('recommended');
                   }}
                 >
-                  Reset discovery filters
+                  Reset filters
                 </button>
               )}
               {!cityFilter && members.length === 0 && (
@@ -543,7 +535,6 @@ export default function DiscoverPage() {
                 <div>
                   <div className="deck-body-top">
                     <div>
-                      <span className="eyebrow-line">Compatible match</span>
                       <h2 className="tabular-nums">
                         {topCard.display_name}, {topCard.age}
                       </h2>
@@ -576,7 +567,7 @@ export default function DiscoverPage() {
                 </div>
 
                 <div className="deck-split-footer">
-                  <p className="deck-hint">Drag or press ← pass · Z rewind · → like</p>
+                  <p className="deck-hint">Drag or press ← · Z · →</p>
                   <div className="deck-actions-inline">
                     <button
                       type="button"
@@ -615,7 +606,7 @@ export default function DiscoverPage() {
               <aside className="deck-queue" aria-label="Upcoming profiles">
                 <div className="deck-queue-head">
                   <h3>Up next</h3>
-                  <span className="tabular-nums">{visibleMembers.length - 1} waiting</span>
+                  <span className="tabular-nums">{visibleMembers.length - 1}</span>
                 </div>
                 <div className="deck-queue-list">
                   {upcomingCards.map(person => (
@@ -788,14 +779,6 @@ export default function DiscoverPage() {
           </div>
         )}
       </main>
-
-      <footer className="member-footer">
-        <Link className="brand" href="/">
-          VELO<span>.</span>
-        </Link>
-        <span>Meet people worth knowing.</span>
-        <span>© {new Date().getFullYear()} VELO</span>
-      </footer>
     </div>
   );
 }

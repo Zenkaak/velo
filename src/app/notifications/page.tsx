@@ -117,15 +117,11 @@ export default function NotificationsPage() {
       <main className="page-main page-main-narrow">
         <div className="page-header">
           <div>
-            <span className="eyebrow-line">Your VELO updates</span>
-            <h1>
-              A little <em>something.</em>
-            </h1>
-            <p className="page-lead">New messages and activity from your mutual connections.</p>
+            <h1>Alerts</h1>
           </div>
           {unreadCount > 0 && (
             <button type="button" className="btn-secondary" onClick={markAllRead}>
-              Mark all as read
+              Mark all read
             </button>
           )}
         </div>
@@ -205,14 +201,6 @@ export default function NotificationsPage() {
           </div>
         )}
       </main>
-
-      <footer className="member-footer">
-        <Link className="brand" href="/">
-          VELO<span>.</span>
-        </Link>
-        <span>Meet with intention.</span>
-        <span>© {new Date().getFullYear()} VELO</span>
-      </footer>
     </div>
   );
 }

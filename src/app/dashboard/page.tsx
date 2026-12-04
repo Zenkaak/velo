@@ -100,123 +100,88 @@ export default function DashboardPage() {
   return (
     <div className="member-shell">
       <MemberNav isAdmin={isAdmin} />
-      <main className="page-main">
-        <section className="dashboard-welcome">
+      <main className="page-main page-main-narrow">
+        <div className="page-header">
           <div>
-            <span className="eyebrow-line">Overview</span>
             <h1>
               {profile?.display_name ? (
                 <>
-                  Welcome back, <em>{profile.display_name}.</em>
+                  Hi, <em>{profile.display_name}.</em>
                 </>
               ) : (
-                <>
-                  Good to have <em>you here.</em>
-                </>
+                'Overview'
               )}
             </h1>
-            <p className="dashboard-welcome-meta">
-              {email ? `Signed in as ${email}` : 'Your space for meaningful connections.'}
-            </p>
+            {email && <p className="page-lead">{email}</p>}
           </div>
           <Link className="btn-primary" href={ready ? '/discover' : '/profile'}>
             {ready ? 'Open discovery ↗' : 'Complete profile ↗'}
           </Link>
-        </section>
+        </div>
 
         {loading ? (
-          <p className="status-text">Preparing your space…</p>
+          <p className="status-text">Loading overview…</p>
         ) : error ? (
           <p className="banner-error" role="alert">
             {error}
           </p>
         ) : (
-          <div className="dashboard-grid">
-            <article className="surface-card">
-              <div className="progress-header">
-                <span className="eyebrow-line">Profile status</span>
-                <span className="progress-pct tabular-nums">{progress}%</span>
-              </div>
-              <h2>{ready ? 'You’re visible in discovery.' : 'Finish your profile card.'}</h2>
-              <p>
-                {ready
-                  ? 'Your profile is complete. Compatible members can discover and match with you.'
-                  : 'Complete all 7 profile details and upload a photo to start matching.'}
-              </p>
-              <div className="progress-track">
-                <span style={{ width: `${progress}%` }} />
-              </div>
-              <div className="progress-caption tabular-nums">
-                <span>Profile completion</span>
-                <span>{completed} of 7 details</span>
-              </div>
-              <div className="card-action-row">
-                <Link className="btn-primary" href="/profile">
-                  {profile ? 'Edit profile ↗' : 'Create profile ↗'}
-                </Link>
-                <Link className="text-anchor" href="/matches">
-                  View matches
-                </Link>
-              </div>
-
-              <div className="dashboard-push">
-                <span className="eyebrow-line">Message alerts</span>
-                <p>Get notified when a mutual match sends a new message.</p>
-                <PushNotificationToggle />
-              </div>
-            </article>
-
-            <article className="surface-card">
-              <span className="eyebrow-line">Activity</span>
-              <h2>Your connections at a glance.</h2>
-              <p>Live totals synced with your VELO account.</p>
-              <div className="dashboard-stats-list">
-                <Link href="/matches" className="dashboard-stat-row">
-                  <span>Mutual matches</span>
-                  <strong className="tabular-nums">{matchCount}</strong>
-                </Link>
-                <Link href="/discover" className="dashboard-stat-row">
-                  <span>Likes sent</span>
-                  <strong className="tabular-nums">{likesCount}</strong>
-                </Link>
-                <Link href="/notifications" className="dashboard-stat-row">
-                  <span>Unread alerts</span>
-                  <strong className="tabular-nums">{unreadAlerts}</strong>
-                </Link>
-              </div>
-              <div className="card-action-row">
-                <Link className="text-anchor" href={ready ? '/discover' : '/profile'}>
-                  {ready ? 'Browse compatible profiles →' : 'Update your introduction →'}
-                </Link>
-              </div>
-            </article>
-
-            <article className="surface-card dashboard-feature">
-              <div>
-                <span className="eyebrow-line">Discovery</span>
-                <h2>
-                  Meaningful connections. <em>Not endless guesswork.</em>
-                </h2>
-                <p>
-                  Filter by city, switch between card-stack and grid views, and chat immediately
-                  when interest is mutual.
-                </p>
-              </div>
-              <Link className="btn-secondary" href={ready ? '/discover' : '/profile'}>
-                {ready ? 'Explore compatible people →' : 'Finish your profile →'}
+          <div className="dash-stack">
+            <div className="dash-metrics-row">
+              <Link href="/matches" className="dash-metric-card">
+                <strong className="tabular-nums">{matchCount}</strong>
+                <span>Matches</span>
               </Link>
-            </article>
+              <Link href="/discover" className="dash-metric-card">
+                <strong className="tabular-nums">{likesCount}</strong>
+                <span>Likes sent</span>
+              </Link>
+              <Link href="/notifications" className="dash-metric-card">
+                <strong className="tabular-nums">{unreadAlerts}</strong>
+                <span>Unread alerts</span>
+              </Link>
+            </div>
+
+            <div className="dashboard-grid">
+              <article className="surface-card">
+                <div className="progress-header">
+                  <h2>Profile</h2>
+                  <span className="progress-pct tabular-nums">{progress}%</span>
+                </div>
+                <p>
+                  {ready
+                    ? 'Your profile is complete and visible in discovery.'
+                    : `Complete ${7 - completed} remaining detail${7 - completed === 1 ? '' : 's'} to appear in discovery.`}
+                </p>
+                <div className="progress-track">
+                  <span style={{ width: `${progress}%` }} />
+                </div>
+                <div className="card-action-row">
+                  <Link className="btn-secondary" href="/profile">
+                    {profile ? 'Edit profile' : 'Create profile'}
+                  </Link>
+                  <Link className="text-anchor" href="/matches">
+                    View matches →
+                  </Link>
+                </div>
+              </article>
+
+              <article className="surface-card">
+                <h2>Notifications</h2>
+                <p>Get alerted on this device when a match messages you.</p>
+                <div style={{ marginTop: 14 }}>
+                  <PushNotificationToggle />
+                </div>
+                <div className="card-action-row">
+                  <Link className="text-anchor" href="/notifications">
+                    Open alerts inbox →
+                  </Link>
+                </div>
+              </article>
+            </div>
           </div>
         )}
       </main>
-
-      <footer className="member-footer">
-        <Link className="brand" href="/">
-          VELO<span>.</span>
-        </Link>
-        <span>Meet people worth knowing.</span>
-        <span>© {new Date().getFullYear()} VELO</span>
-      </footer>
     </div>
   );
 }
