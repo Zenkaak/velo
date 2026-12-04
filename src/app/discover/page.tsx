@@ -1169,11 +1169,6 @@ function DiscoverContent() {
           </div>
         )}
 
-        {notice && !matchedChat && (
-          <p className="banner-notice" role="status">
-            {notice}
-          </p>
-        )}
         {error && (
           <p className="banner-error" role="alert">
             {error}
