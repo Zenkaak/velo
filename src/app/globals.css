@@ -6258,6 +6258,12 @@ h2 em {
   .member-shell.is-dark .swipe-card-stack {
     min-height: 0;
     max-height: 100%;
+    overflow: hidden;
+  }
+
+  /* Keep the next card from peeking out below the active card on phones. */
+  .member-shell.is-dark .swipe-card-behind {
+    display: none;
   }
 
   .member-shell.is-dark .swipe-card {
