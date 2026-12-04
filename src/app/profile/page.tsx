@@ -921,62 +921,35 @@ export default function ProfilePage() {
 
             <h2 className="profile-section-heading">My Basics &amp; Lifestyle</h2>
             <div className="settings-menu-card" style={{ marginBottom: 16 }}>
-              <button
-                type="button"
-                className="settings-menu-row"
-                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() => setView('edit')}
-              >
-                <div>
-                  <strong>Gender &amp; Age</strong>
-                  <span className="tabular-nums">
-                    {gender || 'Add gender'}
-                    {previewAge ? ` · ${previewAge}` : ''}
-                  </span>
-                </div>
-                <span className="settings-chevron" aria-hidden="true">›</span>
+              <button type="button" className="settings-menu-row" style={{ width: "100%", textAlign: "left", border: 0, background: "transparent", cursor: "pointer" }} onClick={() => setView("edit")}>
+                <div><strong>Gender &amp; Age</strong><span className="tabular-nums">{gender || "Add gender"}{previewAge ? " · " + previewAge : ""}</span></div>
+                <span className="settings-chevron" aria-hidden="true">{gender && previewAge ? "›" : "+"}</span>
               </button>
-              <button
-                type="button"
-                className="settings-menu-row"
-                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() =>
-                  setEditingInterest({ key: 'zodiac', label: 'Zodiac', value: extras.zodiac })
-                }
-              >
-                <div>
-                  <strong>Basics</strong>
-                  <span>
-                    {extras.zodiac} · {extras.education} · {extras.familyPlans}
-                  </span>
-                </div>
-                <span className="settings-chevron" aria-hidden="true">›</span>
-              </button>
-              <button
-                type="button"
-                className="settings-menu-row"
-                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-                onClick={() =>
-                  setEditingInterest({ key: 'pets', label: 'Pets & Lifestyle', value: extras.pets })
-                }
-              >
-                <div>
-                  <strong>Lifestyle</strong>
-                  <span>
-                    {extras.pets} · {extras.smoking} · {extras.drinking}
-                  </span>
-                </div>
-                <span className="settings-chevron" aria-hidden="true">›</span>
-              </button>
+              {([
+                { key: 'zodiac', label: 'Zodiac' },
+                { key: 'education', label: 'Education' },
+                { key: 'familyPlans', label: 'Family Plans' },
+                { key: 'communicationStyle', label: 'Communication Style' },
+                { key: 'loveStyle', label: 'Love Style' },
+                { key: 'pets', label: 'Pets' },
+                { key: 'drinking', label: 'Drinking' },
+                { key: 'smoking', label: 'Smoking' },
+                { key: 'workout', label: 'Workout' },
+                { key: 'socialMedia', label: 'Social Media' },
+              ] as Array<{ key: keyof VeloProfileExtras; label: string }>).map(item => {
+                const value = String(extras[item.key] ?? "");
+                return (
+                  <button key={item.key} type="button" className="settings-menu-row" style={{ width: "100%", textAlign: "left", border: 0, background: "transparent", cursor: "pointer" }} onClick={() => setEditingInterest({ key: item.key, label: item.label, value })}>
+                    <div><strong>{item.label}</strong><span>{value || "Add " + item.label.toLowerCase()}</span></div>
+                    <span className="settings-chevron" aria-hidden="true">{value ? "✎" : "+"}</span>
+                  </button>
+                );
+              })}
               <Link href="/dashboard" className="settings-menu-row">
-                <div>
-                  <strong>More Profile Controls</strong>
-                  <span>Activity stats, push alerts &amp; discovery preferences</span>
-                </div>
+                <div><strong>More Profile Controls</strong><span>Activity stats, push alerts &amp; discovery preferences</span></div>
                 <span className="settings-chevron" aria-hidden="true">›</span>
               </Link>
             </div>
-
             {view === 'edit' && (
               <div
                 className="profile-editor-backdrop"
