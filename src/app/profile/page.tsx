@@ -232,8 +232,8 @@ export default function ProfilePage() {
           // A stale or malformed cache is ignored; the database remains authoritative.
         }
 
-        // The core profile is required to render this route. Member settings are
-        // optional enhancements and must never prevent the profile from opening.
+        // Load the core profile first. Optional settings must never hold the
+        // Profile screen behind a second network request.
         const { data, error } = await supabase
           .from('profiles')
           .select('id, display_name, birth_date, gender, interested_in, city, bio, avatar_url, is_complete')
@@ -242,14 +242,6 @@ export default function ProfilePage() {
         if (error) throw error;
         if (!active) return;
 
-        let memberSettings: Awaited<ReturnType<typeof loadMemberSettings>> = null;
-        try {
-          memberSettings = await loadMemberSettings(supabase, user.id);
-        } catch (settingsError) {
-          console.warn('VELO profile settings could not be loaded; using local defaults.', settingsError);
-          if (active) setMessage('Your profile loaded, but some preferences could not be refreshed.');
-        }
-        if (!active) return;
         const current = (data as Profile | null) ?? {
           id: user.id,
           display_name: '',
@@ -271,15 +263,15 @@ export default function ProfilePage() {
         setCity(current.city ?? '');
         setBio(current.bio ?? '');
         setPreview(current.avatar_url ?? '');
-        const storedPrefs = memberSettings?.preferences;
-        const storedSettings = memberSettings?.settings;
-        const storedExtras = memberSettings?.profile_extras;
-        const initialPrefs = storedPrefs ? { ...DEFAULT_PREFS, ...storedPrefs } : readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
-        const initialSettings = storedSettings ? { ...DEFAULT_SETTINGS, ...storedSettings } : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
-        const initialExtras = storedExtras ? { ...DEFAULT_PROFILE_EXTRAS, ...storedExtras } : readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS);
+
+        const initialPrefs = readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS);
+        const initialSettings = readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+        const initialExtras = readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS);
         setPrefs(initialPrefs);
         setSettings(initialSettings);
         setExtras(initialExtras);
+        setPreviewError(false);
+        setLoading(false);
         try {
           window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
             id: user.id,
@@ -289,11 +281,39 @@ export default function ProfilePage() {
             extras: initialExtras,
           }));
         } catch {
-          // Cache is an optimization only; persistence remains in Supabase.
+          // A cache write must never delay the profile screen.
         }
-        // Do not create a settings row during page load. Settings are persisted
-        // when the member actually changes them, keeping profile viewing resilient.
-        setPreviewError(false);
+
+        // Refresh optional preferences in the background after the profile is visible.
+        void loadMemberSettings(supabase, user.id).then(memberSettings => {
+          if (!active || !memberSettings) return;
+          const nextPrefs = memberSettings.preferences
+            ? { ...DEFAULT_PREFS, ...memberSettings.preferences }
+            : initialPrefs;
+          const nextSettings = memberSettings.settings
+            ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
+            : initialSettings;
+          const nextExtras = memberSettings.profile_extras
+            ? { ...DEFAULT_PROFILE_EXTRAS, ...memberSettings.profile_extras }
+            : initialExtras;
+          setPrefs(nextPrefs);
+          setSettings(nextSettings);
+          setExtras(nextExtras);
+          try {
+            window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
+              id: user.id,
+              profile: current,
+              preferences: nextPrefs,
+              settings: nextSettings,
+              extras: nextExtras,
+            }));
+          } catch {
+            // Cache is an optimization only.
+          }
+        }).catch(settingsError => {
+          console.warn('VELO profile settings could not be refreshed; keeping local values.', settingsError);
+        });
+        // Settings rows are persisted only when the member changes settings.
         // Opening Profile should always show the profile page first.
         // Incomplete members can choose Edit explicitly; do not force-open the completion form.
       } catch (error) {
