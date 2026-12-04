@@ -33,6 +33,8 @@ type Member = {
   bio: string;
   avatar_url: string | null;
   interests?: string[];
+  last_active_at?: string | null;
+  distance_km?: number | null;
   profile_extras?: {
     zodiac?: string | null;
     listening?: string | null;
@@ -264,6 +266,23 @@ function DiscoverContent() {
       }
 
       memberIdRef.current = session.user.id;
+      // Presence is recorded even when location permission is denied. Coordinates are
+      // stored privately on the member row and are never returned to the browser.
+      void supabase.rpc('update_member_presence');
+      if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          position => {
+            void supabase.rpc('update_member_presence', {
+              p_latitude: position.coords.latitude,
+              p_longitude: position.coords.longitude,
+            });
+          },
+          () => {
+            // Location is optional; presence still works without it.
+          },
+          { enableHighAccuracy: false, timeout: 8000, maximumAge: 10 * 60 * 1000 }
+        );
+      }
       // The feed is one RPC; member-owned settings are fetched alongside it.
       const [{ data, error: feedError }, memberSettings, impressionsResult] = await Promise.all([
         supabase.rpc('get_discovery_feed'),
@@ -432,6 +451,10 @@ function DiscoverContent() {
         return false;
       }
       if (prefs.hasBioOnly && (person.bio ?? '').trim().length < 35) return false;
+      if (feedTag === 'recent') {
+        const lastActive = person.last_active_at ? new Date(person.last_active_at).getTime() : 0;
+        if (!lastActive || Date.now() - lastActive > 15 * 60 * 1000) return false;
+      }
       if (feedTag === 'music' && !(
         person.profile_extras?.listening ||
         person.profile_extras?.topArtists ||
@@ -1142,7 +1165,7 @@ function DiscoverContent() {
                       ) : (
                         <div className="swipe-status-pill">
                           <span className="swipe-active-dot" aria-hidden="true" />
-                          <span>Recently Active</span>
+                          <span>{topCard.last_active_at && Date.now() - new Date(topCard.last_active_at).getTime() <= 15 * 60 * 1000 ? 'Active Now' : 'Recently Active'}</span>
                         </div>
                       )}
 
@@ -1212,9 +1235,16 @@ function DiscoverContent() {
                           </div>
                           <div className="swipe-card-chips">
                             <span className="swipe-card-chip accent">{topCard.city}</span>
-                            <span className="swipe-card-chip tabular-nums">
-                              12 {settings.distanceUnit === 'km' ? 'km' : 'miles'} away
-                            </span>
+                            {topCard.distance_km != null && (
+                              <span className="swipe-card-chip tabular-nums">
+                                {(() => {
+                                  const distance = settings.distanceUnit === 'mi'
+                                    ? topCard.distance_km! * 0.621371
+                                    : topCard.distance_km!;
+                                  return distance < 1 ? '<1' : String(Math.round(distance));
+                                })()} {settings.distanceUnit} away
+                              </span>
+                            )}
                             {feedTag === 'astrology' && zodiacBadge && (
                               <span className="swipe-card-chip">{zodiacBadge}</span>
                             )}
