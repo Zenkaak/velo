@@ -7,25 +7,32 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: velo-main
+  group: velo-production
   cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NEXT_PUBLIC_SUPABASE_URL: https://gsjjxdcbjrkpsjjootte.supabase.co
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_EqPda4Z9JrkzWLc_fQ7W5A_JVF4szPq
+  VERCEL_ORG_ID: team_FUjJJLDSAITzmg32U4dQzNwD
+  VERCEL_PROJECT_ID: prj_I9BY6RBQUqTiVC62vnsIuQVBlTFs
 
 jobs:
   verify:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    env:
-      NEXT_PUBLIC_SUPABASE_URL: https://gsjjxdcbjrkpsjjootte.supabase.co
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_EqPda4Z9JrkzWLc_fQ7W5A_JVF4szPq
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -38,12 +45,35 @@ jobs:
 
   deploy:
     needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    environment: production
     steps:
-      - name: Confirm Vercel Git deployment trigger
-        run: |
-          echo "Verification passed for commit $GITHUB_SHA."
-          echo "The connected Vercel Git integration deploys this main-branch commit to production."
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@41.7.2
+
+      - name: Pull production environment
+        run: vercel pull --yes --environment=production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+      - name: Build for production
+        run: vercel build --prod
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+      - name: Deploy prebuilt production build
+        run: vercel deploy --prebuilt --prod --yes
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
