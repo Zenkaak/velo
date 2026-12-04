@@ -40,6 +40,7 @@ grant usage on schema private to authenticated;
 grant execute on function private.discover_profiles() to authenticated;
 
 drop policy if exists "Members and admins can view profiles" on public.profiles;
+drop policy if exists "Users and admins can view profile records" on public.profiles;
 create policy "Users and admins can view profile records"
 on public.profiles
 for select
