@@ -232,15 +232,23 @@ export default function ProfilePage() {
           // A stale or malformed cache is ignored; the database remains authoritative.
         }
 
-        const [{ data, error }, memberSettings] = await Promise.all([
-          supabase
-            .from('profiles')
-            .select('id, display_name, birth_date, gender, interested_in, city, bio, avatar_url, is_complete')
-            .eq('id', user.id)
-            .maybeSingle(),
-          loadMemberSettings(supabase, user.id),
-        ]);
+        // The core profile is required to render this route. Member settings are
+        // optional enhancements and must never prevent the profile from opening.
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('id, display_name, birth_date, gender, interested_in, city, bio, avatar_url, is_complete')
+          .eq('id', user.id)
+          .maybeSingle();
         if (error) throw error;
+        if (!active) return;
+
+        let memberSettings = null;
+        try {
+          memberSettings = await loadMemberSettings(supabase, user.id);
+        } catch (settingsError) {
+          console.warn('VELO profile settings could not be loaded; using local defaults.', settingsError);
+          if (active) setMessage('Your profile loaded, but some preferences could not be refreshed.');
+        }
         if (!active) return;
         const current = (data as Profile | null) ?? {
           id: user.id,
@@ -283,14 +291,8 @@ export default function ProfilePage() {
         } catch {
           // Cache is an optimization only; persistence remains in Supabase.
         }
-        if (!memberSettings) {
-          await saveMemberSettings(supabase, user.id, {
-            preferences: initialPrefs,
-            settings: initialSettings,
-            profile_extras: cleanProfileExtras(initialExtras),
-            double_date_friends: [],
-          });
-        }
+        // Do not create a settings row during page load. Settings are persisted
+        // when the member actually changes them, keeping profile viewing resilient.
         setPreviewError(false);
         // Opening Profile should always show the profile page first.
         // Incomplete members can choose Edit explicitly; do not force-open the completion form.
