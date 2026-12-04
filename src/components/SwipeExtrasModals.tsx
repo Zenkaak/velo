@@ -7,14 +7,33 @@ import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.j
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
 import type { VeloFriend } from '@/lib/velo-local';
 
+export type HangoutEventCard = {
+  id: string;
+  title: string;
+  topic: string;
+  city: string;
+  starts_at: string;
+  details: string;
+};
+
 export function GroupHangoutsSheet({
   activeTopic,
+  events,
+  joinedEventIds,
+  loadingEvents,
   onSelectTopic,
+  onCreateEvent,
+  onJoinEvent,
   onTryMode,
   onClose,
 }: {
   activeTopic: string;
+  events: HangoutEventCard[];
+  joinedEventIds: string[];
+  loadingEvents: boolean;
   onSelectTopic: (topic: string) => void;
+  onCreateEvent: (event: { title: string; topic: string; city: string; starts_at: string; details: string }) => Promise<void>;
+  onJoinEvent: (eventId: string) => Promise<void>;
   onTryMode: () => void;
   onClose: () => void;
 }) {
@@ -24,57 +43,79 @@ export function GroupHangoutsSheet({
     { id: 'Coffee & Gallery', sub: 'Casual art walks' },
     { id: 'Live Music', sub: 'Concerts & vinyl bars' },
   ];
+  const [title, setTitle] = useState('');
+  const [city, setCity] = useState('');
+  const [details, setDetails] = useState('');
+  const [startsAt, setStartsAt] = useState(() => {
+    const date = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    date.setMinutes(0, 0, 0);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
   return (
     <div className="hangouts-sheet" role="dialog" aria-modal="true" aria-label="Group Hangouts">
       <div className="hangouts-topbar">
-        <button type="button" className="hangouts-close-btn" onClick={onClose} aria-label="Close Group Hangouts">
-          ×
-        </button>
-        <span style={{ fontSize: 13, fontWeight: 700, color: 'rgba(255,255,255,0.78)' }}>
-          Group Hangouts
-        </span>
+        <button type="button" className="hangouts-close-btn" onClick={onClose} aria-label="Close Group Hangouts">×</button>
+        <span style={{ fontSize: 13, fontWeight: 700, color: 'rgba(255,255,255,0.78)' }}>Group Hangouts</span>
         <span style={{ width: 36 }} aria-hidden="true" />
       </div>
-
       <div className="hangouts-body">
         <div className="hangouts-collage" aria-hidden="true">
-          <div className="hangouts-collage-card left">
-            <Image src={ethanPortrait} alt="" fill sizes="120px" />
-          </div>
-          <div className="hangouts-collage-card center">
-            <Image src={amaraPortrait} alt="" fill sizes="120px" />
-          </div>
-          <div className="hangouts-collage-card right">
-            <Image src={zuriPortrait} alt="" fill sizes="120px" />
-          </div>
+          <div className="hangouts-collage-card left"><Image src={ethanPortrait} alt="" fill sizes="120px" /></div>
+          <div className="hangouts-collage-card center"><Image src={amaraPortrait} alt="" fill sizes="120px" /></div>
+          <div className="hangouts-collage-card right"><Image src={zuriPortrait} alt="" fill sizes="120px" /></div>
           <span className="hangouts-mini-badge nope">✕</span>
           <span className="hangouts-mini-badge heart">♥</span>
         </div>
-
-        <span className="hangouts-new-pill">NEW</span>
+        <span className="hangouts-new-pill">MEET PEOPLE</span>
         <h2>Go out with friends. Meet new people.</h2>
-        <p>
-          Create a hangout plan or join local groups heading out for trivia, coffee, live music, and weekend meetups.
-        </p>
-
+        <p>Publish a real plan, invite people nearby, and join other groups heading out. Romance is optional.</p>
         <div className="hangouts-groups-row">
           {topics.map(topic => (
-            <button
-              key={topic.id}
-              type="button"
-              className={`hangouts-topic-card${activeTopic === topic.id ? ' active' : ''}`}
-              onClick={() => onSelectTopic(topic.id)}
-            >
-              <strong>{topic.id}</strong>
-              <span>{topic.sub}</span>
+            <button key={topic.id} type="button" className={`hangouts-topic-card${activeTopic === topic.id ? ' active' : ''}`} onClick={() => onSelectTopic(topic.id)}>
+              <strong>{topic.id}</strong><span>{topic.sub}</span>
             </button>
           ))}
         </div>
-
-        <button type="button" className="hangouts-cta-white" onClick={onTryMode}>
-          Try Group Hangouts
-        </button>
+        <form className="pref-card" style={{ display: 'grid', gap: 10, marginTop: 16 }} onSubmit={async event => {
+          event.preventDefault();
+          if (!title.trim() || !city.trim() || !startsAt) return;
+          setSaving(true); setFormError('');
+          try {
+            await onCreateEvent({ title: title.trim(), topic: activeTopic, city: city.trim(), starts_at: new Date(startsAt).toISOString(), details: details.trim() });
+            setTitle(''); setDetails('');
+          } catch (error) {
+            setFormError(error instanceof Error ? error.message : 'Could not publish your hangout.');
+          } finally { setSaving(false); }
+        }}>
+          <strong>Host a hangout</strong>
+          <input value={title} onChange={event => setTitle(event.target.value)} placeholder="What are you planning? (e.g. Friday rooftop meetup)" maxLength={80} required />
+          <input value={city} onChange={event => setCity(event.target.value)} placeholder="City or neighbourhood" maxLength={100} required />
+          <input type="datetime-local" value={startsAt} onChange={event => setStartsAt(event.target.value)} required />
+          <textarea value={details} onChange={event => setDetails(event.target.value)} placeholder="Add a few details (optional)" maxLength={1000} rows={3} />
+          {formError && <p className="banner-error" role="alert">{formError}</p>}
+          <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Publishing…' : 'Publish hangout +'}</button>
+        </form>
+        <div style={{ display: 'grid', gap: 10, marginTop: 20 }}>
+          <h3 style={{ margin: 0, color: '#fff' }}>Upcoming hangouts</h3>
+          {loadingEvents ? <p>Loading local plans…</p> : events.length === 0 ? (
+            <p>No upcoming hangouts yet. Be the first to host one.</p>
+          ) : events.map(item => {
+            const joined = joinedEventIds.includes(item.id);
+            return (
+              <article key={item.id} className="hangouts-topic-card" style={{ display: 'grid', gap: 6 }}>
+                <strong>{item.title}</strong>
+                <span>{item.topic} · {item.city}</span>
+                <span>{new Date(item.starts_at).toLocaleString()}</span>
+                {item.details && <span>{item.details}</span>}
+                <button type="button" className="hangouts-cta-white" disabled={joined} onClick={() => void onJoinEvent(item.id)}>{joined ? 'Joined ✓' : 'Join hangout'}</button>
+              </article>
+            );
+          })}
+        </div>
+        <button type="button" className="hangouts-cta-white" style={{ marginTop: 16 }} onClick={onTryMode}>Return to swipe</button>
       </div>
     </div>
   );
