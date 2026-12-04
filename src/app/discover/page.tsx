@@ -63,16 +63,18 @@ export default function DiscoverPage() {
         return;
       }
 
-      const [mine, people, likes, blocks] = await Promise.all([
+      const [mine, people, likes, blocks, passes] = await Promise.all([
         supabase.from('profiles').select('gender, interested_in, is_complete').eq('id', user.id).maybeSingle(),
         supabase.from('discover_profiles').select('id, display_name, age, gender, interested_in, city, bio, avatar_url').neq('id', user.id).limit(100),
         supabase.from('likes').select('to_user').eq('from_user', user.id),
         supabase.from('user_blocks').select('blocked_id').eq('blocker_id', user.id),
+        supabase.from('user_passes').select('passed_user_id').eq('user_id', user.id),
       ]);
       if (mine.error) throw mine.error;
       if (people.error) throw people.error;
       if (likes.error) throw likes.error;
       if (blocks.error) throw blocks.error;
+      if (passes.error) throw passes.error;
 
       const me = mine.data as MyProfile | null;
       if (!me?.is_complete) {
@@ -82,6 +84,7 @@ export default function DiscoverPage() {
       setMyProfile(me);
       setLikedIds((likes.data ?? []).map(row => row.to_user));
       setBlockedIds((blocks.data ?? []).map(row => row.blocked_id));
+      setPassedIds((passes.data ?? []).map(row => row.passed_user_id));
       setMembers(((people.data ?? []) as Member[]).filter(person => isCompatible(me, person)));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load people right now.');
@@ -166,8 +169,24 @@ export default function DiscoverPage() {
     setNotice('Thank you. Your report has been submitted for review.');
   }
 
-  function pass(id: string) {
-    setPassedIds(current => [...current, id]);
+  async function pass(id: string) {
+    if (busyId) return;
+    setBusyId(id);
+    setError('');
+    try {
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) { router.replace('/auth'); return; }
+      const { error: passError } = await supabase
+        .from('user_passes')
+        .upsert({ user_id: user.id, passed_user_id: id }, { onConflict: 'user_id,passed_user_id', ignoreDuplicates: true });
+      if (passError) throw passError;
+      setPassedIds(current => current.includes(id) ? current : [...current, id]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save this decision. Please try again.');
+    } finally {
+      setBusyId('');
+    }
   }
 
   return (
