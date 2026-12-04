@@ -200,7 +200,7 @@ export default function ProfilePage() {
           <p className="form-message" role="status">{message}</p>
         )}
         {message && profile && <p className="form-message" role="status">{message}</p>}
-        {profile && profile.is_complete && <Link className="dashboard-text-link" href="/dashboard">Back to your dashboard <span>→</span></Link>}
+        {profile && profile.is_complete && <div className="profile-next-actions"><Link className="button button-primary dashboard-action" href="/discover">Explore compatible people ↗</Link><Link className="dashboard-text-link" href="/dashboard">Back to your dashboard <span>→</span></Link></div>}
       </section>
     </main>
   );
