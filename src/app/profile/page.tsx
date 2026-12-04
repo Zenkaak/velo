@@ -101,6 +101,15 @@ export default function ProfilePage() {
   const previewAge = useMemo(() => computeAge(birthDate), [birthDate]);
   const previewObjectUrl = useRef<string | null>(null);
 
+  useEffect(() => {
+    if (view !== 'edit') return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [view]);
+
   function saveExtras(next: VeloProfileExtras) {
     setExtras(next);
     writeLocalState(PROFILE_EXTRAS_KEY, next);
