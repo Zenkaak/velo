@@ -355,7 +355,7 @@ export default function ProfilePage() {
         updated_at: new Date().toISOString(),
       });
       if (error) throw error;
-      setProfile({
+      const updatedProfile: Profile = {
         ...profile,
         display_name: name.trim(),
         birth_date: birthDate,
@@ -365,7 +365,19 @@ export default function ProfilePage() {
         bio: bio.trim(),
         avatar_url: avatarUrl || null,
         is_complete: complete,
-      });
+      };
+      setProfile(updatedProfile);
+      try {
+        window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
+          id: profile.id,
+          profile: updatedProfile,
+          preferences: prefs,
+          settings,
+          extras,
+        }));
+      } catch {
+        // Cache is optional; the saved profile remains authoritative in Supabase.
+      }
       setPhoto(null);
       if (previewObjectUrl.current) {
         URL.revokeObjectURL(previewObjectUrl.current);
