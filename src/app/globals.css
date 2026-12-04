@@ -5086,3 +5086,61 @@ h2 em {
     align-items: flex-start;
   }
 }
+
+
+/* Viewport-centred profile editor: never render the form below the profile page. */
+.profile-editor-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  padding: max(14px, env(safe-area-inset-top)) 14px calc(78px + env(safe-area-inset-bottom));
+  background: rgba(12, 14, 22, 0.62);
+  backdrop-filter: blur(7px);
+  overscroll-behavior: contain;
+}
+
+.profile-editor-modal {
+  position: relative;
+  width: min(100%, 720px);
+  max-height: min(88dvh, 860px);
+  overflow-y: auto;
+  margin: auto;
+  padding: 24px;
+  border-radius: 22px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.28);
+  overscroll-behavior: contain;
+}
+
+.profile-editor-modal > .report-close {
+  position: sticky;
+  top: 0;
+  float: right;
+  z-index: 2;
+  margin: -8px -8px 4px 8px;
+}
+
+@media (max-width: 640px) {
+  .profile-editor-backdrop {
+    align-items: flex-start;
+    padding: max(10px, env(safe-area-inset-top)) 10px calc(78px + env(safe-area-inset-bottom));
+  }
+
+  .profile-editor-modal {
+    width: 100%;
+    max-height: calc(100dvh - 100px - env(safe-area-inset-top));
+    padding: 18px 16px;
+    border-radius: 18px;
+  }
+
+  .profile-editor-modal .profile-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .profile-editor-modal .profile-form-full {
+    grid-column: 1;
+  }
+}
