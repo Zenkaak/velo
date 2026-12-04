@@ -6,7 +6,16 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
+import ReportDialog from '@/components/ReportDialog';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
+import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_STORAGE_KEY,
+  readLocalState,
+  writeLocalState,
+  type VeloSettingsState,
+} from '@/lib/velo-local';
 
 type Message = { id: string; match_id: string; sender_id: string; body: string; created_at: string };
 type Person = MemberProfileModalData & { city: string };
@@ -30,6 +39,12 @@ export default function ConversationPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [gifTrayOpen, setGifTrayOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [blockOpen, setBlockOpen] = useState(false);
+  const [busyBlock, setBusyBlock] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const accessTokenRef = useRef<string | null>(null);
@@ -51,16 +66,22 @@ export default function ConversationPage() {
       setUserId(user.id);
       accessTokenRef.current = session.access_token ?? null;
 
-      const { data: bundle, error: bundleError } = await supabase.rpc('get_conversation_bundle', {
-        p_match_id: matchId,
-      });
-      if (bundleError) throw bundleError;
-      if (!bundle) {
+      const [bundleRes, memberSettings] = await Promise.all([
+        supabase.rpc('get_conversation_bundle', { p_match_id: matchId }),
+        loadMemberSettings(supabase, user.id).catch(() => null),
+      ]);
+      if (bundleRes.error) throw bundleRes.error;
+      if (!bundleRes.data) {
         setError('This conversation is not available to your account.');
         return;
       }
 
-      const payload = bundle as { person?: Person; messages?: Message[] };
+      const loadedSettings = memberSettings?.settings
+        ? { ...DEFAULT_SETTINGS, ...memberSettings.settings }
+        : readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+      setSettings(loadedSettings);
+
+      const payload = bundleRes.data as { person?: Person; messages?: Message[] };
       if (!payload.person) throw new Error('This member profile is unavailable.');
 
       setPerson(payload.person);
@@ -82,6 +103,25 @@ export default function ConversationPage() {
       setLoading(false);
     }
   }, [matchId, router]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.inbox-menu-wrap')) {
+        setMenuOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenuOpen(false);
+    }
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     void loadConversation();
@@ -183,6 +223,58 @@ export default function ConversationPage() {
     void deliverMessage(draft, true);
   }
 
+  const isMuted = Boolean(
+    matchId && (settings.mutedMatchIds.includes(matchId) || (person && settings.mutedMatchIds.includes(person.id)))
+  );
+
+  function toggleMute() {
+    if (!matchId || !person) return;
+    const nextIds = isMuted
+      ? settings.mutedMatchIds.filter(id => id !== matchId && id !== person.id)
+      : [...settings.mutedMatchIds, matchId];
+    const nextSettings = { ...settings, mutedMatchIds: nextIds };
+    setSettings(nextSettings);
+    writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+    if (userId) {
+      void saveMemberSettings(createClient(), userId, { settings: nextSettings }).catch(() => undefined);
+    }
+    setNotice(
+      isMuted
+        ? `Notifications unmuted for ${person.display_name.split(' ')[0]}.`
+        : `${person.display_name.split(' ')[0]} is muted. You can still message anytime.`
+    );
+  }
+
+  async function confirmBlock() {
+    if (!person || !userId) return;
+    setBusyBlock(true);
+    setError('');
+    try {
+      const { error: blockError } = await createClient()
+        .from('user_blocks')
+        .insert({ blocker_id: userId, blocked_id: person.id });
+      if (blockError && blockError.code !== '23505') throw blockError;
+      setBlockOpen(false);
+      router.replace('/matches');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not block this member.');
+    } finally {
+      setBusyBlock(false);
+    }
+  }
+
+  async function submitReport(reason: string, details: string) {
+    if (!person || !userId) throw new Error('Please sign in again.');
+    const { error: reportError } = await createClient().from('user_reports').insert({
+      reporter_id: userId,
+      reported_id: person.id,
+      reason,
+      details: details.slice(0, 2000) || null,
+    });
+    if (reportError) throw reportError;
+    setNotice('Your report has been submitted for review.');
+  }
+
   const starters = person
     ? [
         `Hey ${person.display_name.split(' ')[0]}! What’s your favorite spot in ${person.city}?`,
@@ -232,7 +324,7 @@ export default function ConversationPage() {
                   person.display_name.slice(0, 1).toUpperCase()
                 )}
               </button>
-              <div>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <h1>
                   <button
                     type="button"
@@ -243,13 +335,75 @@ export default function ConversationPage() {
                     {person.age ? `, ${person.age}` : ''}
                   </button>
                 </h1>
-                <p>{person.city} · Mutual match · Tap name for full profile</p>
+                <p>{person.city} · Mutual match</p>
               </div>
-              <span className="chat-live-status" title="Realtime messaging active">
-                <span className="chat-live-dot" aria-hidden="true" />
-                <span>Live</span>
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', flexShrink: 0 }}>
+                {isMuted ? (
+                  <span
+                    className="velo-free-badge"
+                    style={{ fontSize: 11, padding: '3px 8px', background: '#f3f4f6', color: '#4b5563' }}
+                  >
+                    Muted
+                  </span>
+                ) : (
+                  <span className="chat-live-status" title="Realtime messaging active">
+                    <span className="chat-live-dot" aria-hidden="true" />
+                    <span>Live</span>
+                  </span>
+                )}
+                <div className="inbox-menu-wrap">
+                  <button
+                    type="button"
+                    className="inbox-menu-btn"
+                    aria-label={`Chat actions for ${person.display_name}`}
+                    aria-expanded={menuOpen}
+                    onClick={() => setMenuOpen(open => !open)}
+                  >
+                    ⋯
+                  </button>
+                  {menuOpen && (
+                    <div className="inbox-popover" role="menu" aria-label="Chat safety options">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          toggleMute();
+                        }}
+                      >
+                        {isMuted ? 'Unmute' : 'Mute'}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setBlockOpen(true);
+                        }}
+                      >
+                        Block
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setReportOpen(true);
+                        }}
+                      >
+                        Report
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
+
+            {notice && (
+              <p className="banner-notice" role="status" style={{ margin: '10px 16px 0' }}>
+                {notice}
+              </p>
+            )}
 
             <div className="chat-messages" aria-live="polite">
               <div className="chat-matched-banner">
@@ -361,7 +515,71 @@ export default function ConversationPage() {
           <MemberProfileModal
             member={person}
             onClose={() => setDetailOpen(false)}
+            onReport={() => {
+              setDetailOpen(false);
+              setReportOpen(true);
+            }}
+            onBlock={() => {
+              setDetailOpen(false);
+              setBlockOpen(true);
+            }}
           />
+        )}
+
+        {reportOpen && person && (
+          <ReportDialog
+            personName={person.display_name}
+            onClose={() => setReportOpen(false)}
+            onSubmit={submitReport}
+          />
+        )}
+
+        {blockOpen && person && (
+          <div
+            className="report-backdrop"
+            role="presentation"
+            onMouseDown={event => {
+              if (event.target === event.currentTarget && !busyBlock) setBlockOpen(false);
+            }}
+          >
+            <section className="report-dialog" role="dialog" aria-modal="true" aria-labelledby="chat-block-title">
+              <button
+                className="report-close"
+                type="button"
+                onClick={() => setBlockOpen(false)}
+                disabled={busyBlock}
+                aria-label="Close block confirmation"
+              >
+                ×
+              </button>
+              <span className="eyebrow-line">Trust &amp; Safety</span>
+              <h2 id="chat-block-title">Block {person.display_name}?</h2>
+              <p className="report-lead">
+                This will remove your match and prevent further messages between both accounts.
+              </p>
+              <div className="report-dialog-foot">
+                <span />
+                <div className="report-dialog-buttons">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setBlockOpen(false)}
+                    disabled={busyBlock}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => void confirmBlock()}
+                    disabled={busyBlock}
+                  >
+                    {busyBlock ? 'Blocking…' : 'Block member'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
         )}
       </main>
     </div>

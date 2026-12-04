@@ -170,6 +170,25 @@ export default function MatchesPage() {
     }
   }
 
+  function toggleMuteMatch(match: MatchCard) {
+    const currentlyMuted =
+      settings.mutedMatchIds.includes(match.id) || settings.mutedMatchIds.includes(match.person.id);
+    const nextIds = currentlyMuted
+      ? settings.mutedMatchIds.filter(id => id !== match.id && id !== match.person.id)
+      : [...settings.mutedMatchIds, match.id];
+    const nextSettings = { ...settings, mutedMatchIds: nextIds };
+    setSettings(nextSettings);
+    writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+    if (memberIdRef.current) {
+      void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(() => undefined);
+    }
+    setNotice(
+      currentlyMuted
+        ? `Unmuted notifications for ${match.person.display_name.split(' ')[0]}.`
+        : `Muted notifications for ${match.person.display_name.split(' ')[0]}.`
+    );
+  }
+
   async function submitReport(reason: string, details: string) {
     const supabase = createClient();
     const { data: { session } } = await supabase.auth.getSession();
@@ -499,7 +518,7 @@ export default function MatchesPage() {
                 <button
                   type="button"
                   className="team-velo-row"
-                  style={{ width: '100%', textAlign: 'left', cursor: 'pointer', borderColor: '#fde68a' }}
+                  style={{ width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', textAlign: 'left', cursor: 'pointer', borderColor: '#fde68a' }}
                   onClick={() => setUpgradeTierOpen(true)}
                 >
                   <span className="inbox-avatar" style={{ border: '2px solid #f59e0b', padding: 2, background: '#fef3c7' }}>
@@ -659,6 +678,17 @@ export default function MatchesPage() {
                           </button>
                           {openMenuId === match.id && (
                             <div className="inbox-popover">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  toggleMuteMatch(match);
+                                }}
+                              >
+                                {settings.mutedMatchIds.includes(match.id) || settings.mutedMatchIds.includes(match.person.id)
+                                  ? 'Unmute'
+                                  : 'Mute'}
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {

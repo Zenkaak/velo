@@ -9,6 +9,8 @@ import PreferencesSheet from '@/components/PreferencesSheet';
 import SettingsView from '@/components/SettingsView';
 import LikesFilterModal from '@/components/LikesFilterModal';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
+import ReportDialog from '@/components/ReportDialog';
+import ReportDialog from '@/components/ReportDialog';
 import {
   BoostSheet,
   FriendsSheet,
@@ -432,6 +434,10 @@ export default function VeloShowcaseApp() {
   const [likesFilterActive, setLikesFilterActive] = useState(false);
   const [likesPrefs, setLikesPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [gifTrayOpen, setGifTrayOpen] = useState(false);
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const [inboxMenuId, setInboxMenuId] = useState<string | null>(null);
+  const [reportingChatPerson, setReportingChatPerson] = useState<ShowcaseProfile | null>(null);
+  const [blockingChatPerson, setBlockingChatPerson] = useState<ShowcaseProfile | null>(null);
   const [teamVeloOpen, setTeamVeloOpen] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
 
@@ -461,6 +467,60 @@ export default function VeloShowcaseApp() {
       document.documentElement.style.overflow = prevHtml;
     };
   }, [guestEditOpen]);
+
+  useEffect(() => {
+    setChatMenuOpen(false);
+  }, [activeChatId]);
+
+  useEffect(() => {
+    if (!chatMenuOpen && !inboxMenuId) return;
+    function handlePointerDown(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest('.inbox-menu-wrap')) {
+        setChatMenuOpen(false);
+        setInboxMenuId(null);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setChatMenuOpen(false);
+        setInboxMenuId(null);
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [chatMenuOpen, inboxMenuId]);
+
+  useEffect(() => {
+    setChatMenuOpen(false);
+  }, [activeChatId]);
+
+  useEffect(() => {
+    if (!chatMenuOpen && !inboxMenuId) return;
+    function handlePointerDown(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest('.inbox-menu-wrap')) {
+        setChatMenuOpen(false);
+        setInboxMenuId(null);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setChatMenuOpen(false);
+        setInboxMenuId(null);
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [chatMenuOpen, inboxMenuId]);
 
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [hangoutsOpen, setHangoutsOpen] = useState(false);
@@ -1467,6 +1527,72 @@ export default function VeloShowcaseApp() {
                   </h1>
                   <p>{activeChatPerson.city} · Tap name for full profile</p>
                 </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', flexShrink: 0 }}>
+                  {settings.mutedMatchIds.includes(activeChatPerson.id) && (
+                    <span
+                      className="velo-free-badge"
+                      style={{ fontSize: 11, padding: '3px 8px', background: '#f3f4f6', color: '#4b5563' }}
+                    >
+                      Muted
+                    </span>
+                  )}
+                  <div className="inbox-menu-wrap">
+                    <button
+                      type="button"
+                      className="inbox-menu-btn"
+                      aria-label={`Chat actions for ${activeChatPerson.name}`}
+                      aria-expanded={chatMenuOpen}
+                      onClick={() => setChatMenuOpen(open => !open)}
+                    >
+                      ⋯
+                    </button>
+                    {chatMenuOpen && (
+                      <div className="inbox-popover" role="menu" aria-label="Chat safety options">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            const isMuted = settings.mutedMatchIds.includes(activeChatPerson.id);
+                            const nextIds = isMuted
+                              ? settings.mutedMatchIds.filter(id => id !== activeChatPerson.id)
+                              : [...settings.mutedMatchIds, activeChatPerson.id];
+                            const nextSettings = { ...settings, mutedMatchIds: nextIds };
+                            setSettings(nextSettings);
+                            writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+                            setChatMenuOpen(false);
+                            setToast(
+                              isMuted
+                                ? `Notifications unmuted for ${activeChatPerson.name.split(' ')[0]}.`
+                                : `${activeChatPerson.name.split(' ')[0]} is muted. You can still message anytime.`
+                            );
+                          }}
+                        >
+                          {settings.mutedMatchIds.includes(activeChatPerson.id) ? 'Unmute' : 'Mute'}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setChatMenuOpen(false);
+                            setBlockingChatPerson(activeChatPerson);
+                          }}
+                        >
+                          Block
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setChatMenuOpen(false);
+                            setReportingChatPerson(activeChatPerson);
+                          }}
+                        >
+                          Report
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
               <div className="chat-messages">
                 <div className="chat-matched-banner">
@@ -1632,7 +1758,15 @@ export default function VeloShowcaseApp() {
                   <button
                     type="button"
                     className="team-velo-row"
-                    style={{ width: '100%', textAlign: 'left', cursor: 'pointer', borderColor: '#fde68a' }}
+                    style={{
+                      width: '100%',
+                      maxWidth: '100%',
+                      minWidth: 0,
+                      overflow: 'hidden',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      borderColor: '#fde68a',
+                    }}
                     onClick={() => setTierOpen(true)}
                   >
                     <span className="inbox-avatar" style={{ border: '2px solid #f59e0b', padding: 2, background: '#fef3c7' }}>
@@ -1666,6 +1800,9 @@ export default function VeloShowcaseApp() {
                         alignItems: 'center',
                         gap: 12,
                         flex: 1,
+                        minWidth: 0,
+                        maxWidth: '100%',
+                        overflow: 'hidden',
                         border: 0,
                         background: 'transparent',
                         padding: 0,
@@ -1703,6 +1840,8 @@ export default function VeloShowcaseApp() {
                     {filteredMatchedProfiles.map(person => {
                       const msgs = chatHistory[person.id] ?? [];
                       const lastMsg = msgs[msgs.length - 1];
+                      const isPersonMuted = settings.mutedMatchIds.includes(person.id);
+                      const isPopoverOpen = inboxMenuId === person.id;
                       return (
                         <article key={person.id} className="inbox-row">
                           <div className="inbox-main-link">
@@ -1722,6 +1861,14 @@ export default function VeloShowcaseApp() {
                                   </button>
                                 </h2>
                                 <span className="inbox-city">{person.city}</span>
+                                {isPersonMuted && (
+                                  <span
+                                    className="velo-free-badge"
+                                    style={{ fontSize: 10, padding: '1px 6px', background: '#f3f4f6', color: '#4b5563' }}
+                                  >
+                                    Muted
+                                  </span>
+                                )}
                               </div>
                               <button
                                 type="button"
@@ -1742,6 +1889,61 @@ export default function VeloShowcaseApp() {
                             >
                               Chat
                             </button>
+                            <div className="inbox-menu-wrap">
+                              <button
+                                type="button"
+                                className="inbox-menu-btn"
+                                aria-label={`Conversation options for ${person.name}`}
+                                aria-expanded={isPopoverOpen}
+                                onClick={() => setInboxMenuId(curr => (curr === person.id ? null : person.id))}
+                              >
+                                ⋯
+                              </button>
+                              {isPopoverOpen && (
+                                <div className="inbox-popover" role="menu" aria-label="Conversation options">
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      const nextIds = isPersonMuted
+                                        ? settings.mutedMatchIds.filter(id => id !== person.id)
+                                        : [...settings.mutedMatchIds, person.id];
+                                      const nextSettings = { ...settings, mutedMatchIds: nextIds };
+                                      setSettings(nextSettings);
+                                      writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
+                                      setInboxMenuId(null);
+                                      setToast(
+                                        isPersonMuted
+                                          ? `Notifications unmuted for ${person.name.split(' ')[0]}.`
+                                          : `${person.name.split(' ')[0]} is muted. You can still message anytime.`
+                                      );
+                                    }}
+                                  >
+                                    {isPersonMuted ? 'Unmute' : 'Mute'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setInboxMenuId(null);
+                                      setBlockingChatPerson(person);
+                                    }}
+                                  >
+                                    Block
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setInboxMenuId(null);
+                                      setReportingChatPerson(person);
+                                    }}
+                                  >
+                                    Report
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </article>
                       );
@@ -2492,6 +2694,65 @@ export default function VeloShowcaseApp() {
           }}
           onClose={() => setHighlightPickerKey(null)}
         />
+      )}
+
+      {reportingChatPerson && (
+        <ReportDialog
+          personName={reportingChatPerson.name}
+          onClose={() => setReportingChatPerson(null)}
+          onSubmit={async () => {
+            setReportingChatPerson(null);
+            setToast('Your report has been submitted for review.');
+          }}
+        />
+      )}
+
+      {blockingChatPerson && (
+        <div
+          className="report-backdrop"
+          role="presentation"
+          onMouseDown={e => {
+            if (e.target === e.currentTarget) setBlockingChatPerson(null);
+          }}
+        >
+          <section className="report-dialog" role="dialog" aria-modal="true" aria-labelledby="showcase-block-title">
+            <button
+              className="report-close"
+              type="button"
+              onClick={() => setBlockingChatPerson(null)}
+              aria-label="Close block confirmation"
+            >
+              ×
+            </button>
+            <span className="eyebrow-line">Trust &amp; Safety</span>
+            <h2 id="showcase-block-title">Block {blockingChatPerson.name}?</h2>
+            <p className="report-lead">
+              This will remove your match and hide {blockingChatPerson.name.split(' ')[0]} from your chats and feed.
+            </p>
+            <div className="report-dialog-foot">
+              <span />
+              <div className="report-dialog-buttons">
+                <button type="button" className="btn-secondary" onClick={() => setBlockingChatPerson(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    const target = blockingChatPerson;
+                    setDecidedIds(prev => (prev.includes(target.id) ? prev : [...prev, target.id]));
+                    setMatchedIds(prev => prev.filter(id => id !== target.id));
+                    if (activeChatId === target.id) setActiveChatId(null);
+                    setBlockingChatPerson(null);
+                    setToast(`${target.name.split(' ')[0]} has been blocked and removed from matches.`);
+                  }}
+                >
+                  Block member
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

@@ -1209,20 +1209,25 @@ h2 em {
 
 /* Member Workspace */
 .member-shell {
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
 }
 
 .page-main {
-  width: min(1240px, calc(100% - 48px));
+  width: min(1240px, calc(100% - 32px));
+  max-width: 100%;
+  min-width: 0;
   margin-inline: auto;
   padding-block: 20px 32px;
   flex: 1;
 }
 
 .page-main-narrow {
-  width: min(1040px, calc(100% - 48px));
+  width: min(1040px, calc(100% - 32px));
 }
 
 .page-header {
@@ -2793,9 +2798,11 @@ h2 em {
 .inbox-row {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 14px 18px;
+  gap: 12px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--border);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .inbox-row:first-child {
@@ -2816,9 +2823,10 @@ h2 em {
 .inbox-main-link {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   flex: 1;
   min-width: 0;
+  max-width: 100%;
 }
 
 .inbox-avatar {
@@ -2930,8 +2938,8 @@ h2 em {
   position: absolute;
   right: 0;
   top: 40px;
-  z-index: 20;
-  min-width: 120px;
+  z-index: 40;
+  min-width: 140px;
   padding: 4px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
@@ -2947,7 +2955,7 @@ h2 em {
   border-radius: 6px;
   text-align: left;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--ink);
   cursor: pointer;
 }
@@ -2969,15 +2977,19 @@ h2 em {
   background: var(--surface);
   overflow: hidden;
   box-shadow: var(--shadow-md);
+  max-width: 100%;
 }
 
 .chat-header {
-  padding: 12px 18px;
+  position: relative;
+  z-index: 10;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
 }
 
 .chat-avatar {
@@ -3003,24 +3015,30 @@ h2 em {
 }
 
 .chat-header h1 {
-  font-size: 18px;
+  font-size: 17px;
   line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chat-header p {
   margin: 2px 0 0;
   font-size: 12px;
   color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chat-live-status {
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 12px;
   font-weight: 600;
   color: var(--live);
+  flex-shrink: 0;
 }
 
 .chat-live-dot {
@@ -6033,13 +6051,23 @@ h2 em {
 .team-velo-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: 14px 16px;
   border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   margin-bottom: 12px;
+}
+
+.team-velo-row > button {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 @media (max-width: 720px) {
@@ -6095,7 +6123,8 @@ h2 em {
 }
 
 .new-match-avatar.is-blurred img {
-  filter: blur(10px) scale(1.12);
+  filter: blur(18px) saturate(1.25);
+  transform: scale(1.22);
 }
 
 .likes-you-badge {
