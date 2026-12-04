@@ -30,6 +30,7 @@ type LikedByMember = {
   city: string;
   bio: string | null;
   avatar_url: string | null;
+  liked_at: string;
 };
 
 type MyProfile = {
@@ -37,7 +38,7 @@ type MyProfile = {
   interested_in: string[] | null;
 };
 
-type LikesTab = 'type' | 'all' | 'recent' | 'distance' | 'online' | 'alerts';
+type LikesTab = 'type' | 'all' | 'recent' | 'alerts';
 
 function isCompatible(me: MyProfile | null, person: LikedByMember) {
   if (!me?.gender || !me.interested_in?.length) return true;
@@ -240,11 +241,8 @@ export default function NotificationsPage() {
     if (tab === 'type') {
       return base.filter(person => isCompatible(myProfile, person));
     }
-    if (tab === 'distance') {
-      return base.sort((a, b) => (a.city || '').localeCompare(b.city || ''));
-    }
-    if (tab === 'online') {
-      return base.sort((a, b) => b.age - a.age);
+    if (tab === 'recent') {
+      return base.sort((a, b) => new Date(b.liked_at).getTime() - new Date(a.liked_at).getTime());
     }
     return base;
   }, [myProfile, pendingLikes, tab]);
@@ -294,24 +292,6 @@ export default function NotificationsPage() {
             onClick={() => setTab('recent')}
           >
             Most Recent
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'distance'}
-            className={tab === 'distance' ? 'likes-filter-pill active' : 'likes-filter-pill'}
-            onClick={() => setTab('distance')}
-          >
-            Distance
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'online'}
-            className={tab === 'online' ? 'likes-filter-pill active' : 'likes-filter-pill'}
-            onClick={() => setTab('online')}
-          >
-            Last Online
           </button>
           <button
             type="button"
