@@ -12,7 +12,7 @@ my_profile as (
 ),
 pending as (
   select coalesce(jsonb_agg(jsonb_build_object(
-    'id', p.id, 'display_name', p.display_name, 'age', p.age,
+    'id', p.id, 'display_name', p.display_name, 'age', p.age, 'liked_at', l.created_at,
     'gender', p.gender, 'interested_in', p.interested_in,
     'city', p.city, 'bio', p.bio, 'avatar_url', p.avatar_url
   ) order by l.created_at desc), '[]'::jsonb) as value
