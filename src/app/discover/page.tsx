@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import NotificationBell from '@/components/NotificationBell';
+import ReportDialog from '@/components/ReportDialog';
 
 type Member = {
   id: string;
@@ -51,6 +52,7 @@ export default function DiscoverPage() {
   const [busyId, setBusyId] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -154,18 +156,17 @@ export default function DiscoverPage() {
     setNotice(`${person.display_name} has been blocked.`);
   }
 
-  async function report(person: Member) {
-    const reason = window.prompt('Why are you reporting this profile? Enter: fake_profile, harassment, inappropriate_content, spam, underage, or other');
-    if (!reason) return;
-    const allowed = ['fake_profile', 'harassment', 'inappropriate_content', 'spam', 'underage', 'other'];
-    const normalized = reason.trim().toLowerCase();
-    if (!allowed.includes(normalized)) { setError('Please enter one of the listed report reasons.'); return; }
-    const details = window.prompt('Add any helpful details (optional, max 2000 characters).') ?? '';
+  async function submitReport(reason: string, details: string) {
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { router.replace('/auth'); return; }
-    const { error: reportError } = await supabase.from('user_reports').insert({ reporter_id: user.id, reported_id: person.id, reason: normalized, details: details.slice(0, 2000) || null });
-    if (reportError) { setError(reportError.message); return; }
+    if (!user) { router.replace('/auth'); throw new Error('Please sign in again.'); }
+    const { error: reportError } = await supabase.from('user_reports').insert({
+      reporter_id: user.id,
+      reported_id: reportingPerson?.id,
+      reason,
+      details: details.slice(0, 2000) || null
+    });
+    if (reportError) throw reportError;
     setNotice('Thank you. Your report has been submitted for review.');
   }
 
@@ -237,7 +238,7 @@ export default function DiscoverPage() {
                     <p>{person.bio || 'Still writing their introduction.'}</p>
                     <div className="member-actions">
                       <button className="member-pass" onClick={() => pass(person.id)} disabled={busyId === person.id}>Not now</button>
-                      <button className="member-safety" onClick={() => void report(person)}>Report</button>
+                      <button className="member-safety" onClick={() => setReportingPerson(person)}>Report</button>
                       <button className="member-safety" onClick={() => void block(person)}>Block</button>
                       <button className="button button-primary member-like" onClick={() => like(person)} disabled={busyId === person.id}>{busyId === person.id ? 'Sending…' : 'Like ♡'}</button>
                     </div>
@@ -253,6 +254,7 @@ export default function DiscoverPage() {
               {(cityFilter || sortOrder !== 'recommended') && <button className="member-pass" onClick={() => { setCityFilter(''); setSortOrder('recommended'); }}>Reset discovery filters</button>}{!cityFilter && members.length === 0 && <Link className="button button-primary" href="/profile">Review my profile ↗</Link>}
             </div>
           )}
+        {reportingPerson && <ReportDialog personName={reportingPerson.display_name} onClose={() => setReportingPerson(null)} onSubmit={submitReport} />}
         <footer className="dashboard-footer"><span>VELO<span className="footer-dot">.</span></span><span>Meet with intention.</span><span>© {new Date().getFullYear()} VELO</span></footer>
       </section>
     </main>
