@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: profile } = await admin.from('profiles').select('country_code').eq('id', user.id).maybeSingle();
   const countryCode = String(profile?.country_code || user.user_metadata?.country_code || 'KE').toUpperCase();
-  const currency = COUNTRY_CURRENCY[countryCode] || 'KES';
+  const currency = COUNTRY_CURRENCY[countryCode] || 'USD';
 
   let rate = 1;
   let rateAvailable = currency === 'KES';
