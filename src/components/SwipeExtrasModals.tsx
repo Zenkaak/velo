@@ -1204,7 +1204,7 @@ export function TierPerksSheet({
   const [paystackStatus, setPaystackStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
   const [paystackMessage, setPaystackMessage] = useState('');
   const [pesalinkPayment, setPesalinkPayment] = useState<{
-    bankName: string; accountName: string; accountNumber: string; accountExpiresAt: string | null; instructions: string;
+    bankName: string; accountName: string; accountNumber: string; transactionReference: string; accountExpiresAt: string | null; instructions: string;
   } | null>(null);
   const [showPaymentBurst, setShowPaymentBurst] = useState(false);
 
@@ -1467,6 +1467,7 @@ export function TierPerksSheet({
           bankName: String(data.bankName || 'PesaLink'),
           accountName: String(data.accountName || ''),
           accountNumber: String(data.accountNumber || ''),
+          transactionReference: String(data.transactionReference || data.reference),
           accountExpiresAt: data.accountExpiresAt ? String(data.accountExpiresAt) : null,
           instructions: String(data.instructions || 'Transfer the exact amount and use the payment reference as narration.'),
         });
@@ -1788,7 +1789,7 @@ export function TierPerksSheet({
                         <label>Temporary account number</label>
                         <strong className="tabular-nums" style={{ fontSize: 20, letterSpacing: 1 }}>{pesalinkPayment.accountNumber || 'Waiting for account details…'}</strong>
                         <label>Payment reference / narration</label>
-                        <strong className="tabular-nums">{paystackReference}</strong>
+                        <strong className="tabular-nums">{pesalinkPayment.transactionReference}</strong>
                         {pesalinkPayment.accountExpiresAt && <small>Account expires: {new Date(pesalinkPayment.accountExpiresAt).toLocaleString()}</small>}
                         <p>{pesalinkPayment.instructions}</p>
                       </div>
