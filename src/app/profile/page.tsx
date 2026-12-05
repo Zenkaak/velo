@@ -130,6 +130,7 @@ export default function ProfilePage() {
   const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
 
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
+  const [photosModalOpen, setPhotosModalOpen] = useState(false);
   const [tierSheetOpen, setTierSheetOpen] = useState(false);
   const [tierSheetInitial, setTierSheetInitial] = useState<VeloTierId>('plus');
   const [superLikesSheetOpen, setSuperLikesSheetOpen] = useState(false);
@@ -953,109 +954,79 @@ export default function ProfilePage() {
               </button>
             </section>
 
-            <section className="profile-photos-card" aria-label="My Photos">
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                <h2 style={{ margin: 0 }}>My Photos</h2>
-                <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-muted)' }}>
-                  {totalPhotosCount}/6
-                </span>
-              </div>
-              <div className="profile-photos-grid-6">
-                <div className="profile-photo-frame">
+            <h2 className="profile-section-heading profile-photos-heading">My Photos</h2>
+            <section className="profile-photos-card profile-photos-strip-card" aria-label="My Photos">
+              <div className="profile-photos-strip-6">
+                {hasValidPreview ? (
+                  <button
+                    type="button"
+                    className="profile-strip-slot is-filled is-first"
+                    aria-label="Edit main profile photo"
+                    onClick={() => setPhotosModalOpen(true)}
+                  >
+                    <Image
+                      src={preview}
+                      alt="Primary profile photo"
+                      fill
+                      sizes="140px"
+                      unoptimized
+                      referrerPolicy="no-referrer"
+                      style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                      onError={() => setPreviewError(true)}
+                    />
+                  </button>
+                ) : (
                   <label
                     htmlFor="profile-photo"
-                    className={`profile-photo-label-btn${!hasValidPreview ? ' is-empty' : ''}`}
-                    aria-label={hasValidPreview ? 'Change main profile photo' : 'Upload main profile photo'}
+                    className="profile-strip-slot is-empty is-first"
+                    aria-label="Upload main profile photo"
                   >
-                    {hasValidPreview ? (
-                      <>
-                        <Image
-                          src={preview}
-                          alt="Primary profile photo"
-                          fill
-                          sizes="180px"
-                          unoptimized
-                          referrerPolicy="no-referrer"
-                          style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
-                          onError={() => setPreviewError(true)}
-                        />
-                        <span className="profile-photo-main-badge">Main</span>
-                        <span className="profile-photo-change-pill">Change</span>
-                      </>
-                    ) : (
-                      <>
-                        <svg
-                          width="22"
-                          height="22"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="var(--brand)"
-                          strokeWidth="2.4"
-                          aria-hidden="true"
-                        >
-                          <circle cx="12" cy="12" r="9" />
-                          <path d="M12 8v8M8 12h8" />
-                        </svg>
-                        <strong style={{ fontSize: 12 }}>Add main photo</strong>
-                        <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Profile pic</span>
-                      </>
-                    )}
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
                   </label>
-                </div>
+                )}
 
                 {[0, 1, 2, 3, 4].map(idx => {
                   const extraUrl = extras.extraPhotos[idx];
+                  const isLast = idx === 4;
                   if (extraUrl && isSafeImageUrl(extraUrl)) {
                     const isBroken = Boolean(brokenExtraUrls[extraUrl]);
                     return (
-                      <div key={idx} className="profile-photo-frame">
+                      <button
+                        key={idx}
+                        type="button"
+                        className={`profile-strip-slot is-filled${isLast ? ' is-last' : ''}`}
+                        aria-label={`Edit photo ${idx + 2}`}
+                        onClick={() => setPhotosModalOpen(true)}
+                      >
                         {!isBroken ? (
                           <Image
                             unoptimized
-                            width={1200}
-                            height={1200}
+                            fill
+                            sizes="140px"
                             src={extraUrl}
                             alt={`Gallery photo ${idx + 2}`}
                             referrerPolicy="no-referrer"
-                            style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }}
+                            style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                             onError={() => setBrokenExtraUrls(curr => ({ ...curr, [extraUrl]: true }))}
                           />
                         ) : (
-                          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink-muted)', textAlign: 'center', padding: 8 }}>
-                            Photo unavailable
-                          </span>
+                          <span className="profile-strip-broken" aria-hidden="true">!</span>
                         )}
-                        <button
-                          type="button"
-                          className="profile-photo-remove"
-                          aria-label={`Remove photo ${idx + 2}`}
-                          onClick={() =>
-                            void saveExtras({
-                              ...extras,
-                              extraPhotos: extras.extraPhotos.filter((_, i) => i !== idx),
-                            })
-                          }
-                        >
-                          ×
-                        </button>
-                      </div>
+                      </button>
                     );
                   }
                   return (
-                    <label key={idx} htmlFor="profile-extra-photo" className="profile-photo-upload-tile">
-                      <svg
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="var(--brand)"
-                        strokeWidth="2.4"
-                        aria-hidden="true"
-                      >
-                        <circle cx="12" cy="12" r="9" />
-                        <path d="M12 8v8M8 12h8" />
+                    <label
+                      key={idx}
+                      htmlFor={hasValidPreview ? 'profile-extra-photo' : 'profile-photo'}
+                      className={`profile-strip-slot is-empty${isLast ? ' is-last' : ''}`}
+                      aria-label={`Add photo ${idx + 2}`}
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
                       </svg>
-                      <strong>{idx === extras.extraPhotos.length ? 'Add photo' : 'Photo slot'}</strong>
                     </label>
                   );
                 })}
@@ -1083,39 +1054,194 @@ export default function ProfilePage() {
                   void addExtraPhoto(file);
                 }}
               />
-              <div className="profile-photos-foot">
-                <p>Get up to 2x more Likes with 6 pics.</p>
+
+              <div className="profile-photos-strip-foot">
+                <p className="profile-strip-tip">
+                  <span className="profile-strip-info-dot" aria-hidden="true">i</span>
+                  <span>
+                    {photo
+                      ? 'New main photo selected. Tap Save to update your profile.'
+                      : totalPhotosCount >= 6
+                        ? 'All 6 photos added. Looking great on VELO.'
+                        : totalPhotosCount === 0
+                          ? 'Let’s add up to 6 photos so people can get to know you.'
+                          : `Let’s add ${6 - totalPhotosCount} more photo${6 - totalPhotosCount === 1 ? '' : 's'}, including a photo of you outdoors.`}
+                  </span>
+                </p>
                 {photo ? (
                   <button
                     type="button"
-                    className="btn-dark-pill"
-                    style={{ width: 'auto', minHeight: 36, padding: '7px 16px' }}
+                    className="profile-strip-edit-btn"
                     disabled={busy}
                     onClick={() => void saveProfileChanges(false)}
                   >
-                    {busy ? 'Saving…' : 'Save Photo'}
+                    {busy ? 'Saving…' : 'Save'}
                   </button>
                 ) : (
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <label
-                      htmlFor="profile-photo"
-                      className="btn-secondary"
-                      style={{ minHeight: 36, padding: '7px 12px', fontSize: 12, cursor: 'pointer' }}
-                    >
-                      Main Photo
-                    </label>
-                    <button
-                      type="button"
-                      className="btn-dark-pill"
-                      style={{ width: 'auto', minHeight: 36, padding: '7px 18px' }}
-                      onClick={() => setView(current => (current === 'edit' ? 'main' : 'edit'))}
-                    >
-                      {view === 'edit' ? 'Close' : 'Edit'}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="profile-strip-edit-btn"
+                    onClick={() => setPhotosModalOpen(true)}
+                  >
+                    Edit
+                  </button>
                 )}
               </div>
             </section>
+
+            {mounted && photosModalOpen && typeof document !== 'undefined' && createPortal(
+              <div
+                className="profile-editor-backdrop"
+                role="presentation"
+                onMouseDown={event => {
+                  if (event.target === event.currentTarget) setPhotosModalOpen(false);
+                }}
+              >
+                <section
+                  className="profile-form-card profile-photos-manager-modal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Edit My Photos"
+                >
+                  <div className="profile-photos-manager-head">
+                    <div>
+                      <h2>My Photos</h2>
+                      <span className="tabular-nums">{totalPhotosCount} of 6 added</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="my-boosts-close"
+                      onClick={() => setPhotosModalOpen(false)}
+                      aria-label="Close photo manager"
+                    >
+                      ×
+                    </button>
+                  </div>
+
+                  <div className="profile-photos-grid-6">
+                    <div className="profile-photo-frame">
+                      <label
+                        htmlFor="profile-photo"
+                        className={`profile-photo-label-btn${!hasValidPreview ? ' is-empty' : ''}`}
+                        aria-label={hasValidPreview ? 'Change main profile photo' : 'Upload main profile photo'}
+                      >
+                        {hasValidPreview ? (
+                          <>
+                            <Image
+                              src={preview}
+                              alt="Primary profile photo"
+                              fill
+                              sizes="180px"
+                              unoptimized
+                              referrerPolicy="no-referrer"
+                              style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                              onError={() => setPreviewError(true)}
+                            />
+                            <span className="profile-photo-main-badge">Main</span>
+                            <span className="profile-photo-change-pill">Change</span>
+                          </>
+                        ) : (
+                          <>
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" strokeWidth="2.2" aria-hidden="true">
+                              <circle cx="12" cy="12" r="9" />
+                              <path d="M12 8v8M8 12h8" />
+                            </svg>
+                            <strong style={{ fontSize: 12 }}>Add main</strong>
+                          </>
+                        )}
+                      </label>
+                    </div>
+
+                    {[0, 1, 2, 3, 4].map(idx => {
+                      const extraUrl = extras.extraPhotos[idx];
+                      if (extraUrl && isSafeImageUrl(extraUrl)) {
+                        const isBroken = Boolean(brokenExtraUrls[extraUrl]);
+                        return (
+                          <div key={idx} className="profile-photo-frame">
+                            {!isBroken ? (
+                              <Image
+                                unoptimized
+                                fill
+                                sizes="180px"
+                                src={extraUrl}
+                                alt={`Gallery photo ${idx + 2}`}
+                                referrerPolicy="no-referrer"
+                                style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                                onError={() => setBrokenExtraUrls(curr => ({ ...curr, [extraUrl]: true }))}
+                              />
+                            ) : (
+                              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink-muted)', textAlign: 'center', padding: 8 }}>
+                                Unavailable
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="profile-photo-remove"
+                              aria-label={`Remove photo ${idx + 2}`}
+                              onClick={() =>
+                                void saveExtras({
+                                  ...extras,
+                                  extraPhotos: extras.extraPhotos.filter((_, i) => i !== idx),
+                                })
+                              }
+                            >
+                              ×
+                            </button>
+                          </div>
+                        );
+                      }
+                      return (
+                        <label
+                          key={idx}
+                          htmlFor={hasValidPreview ? 'profile-extra-photo' : 'profile-photo'}
+                          className="profile-photo-upload-tile"
+                        >
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                            <path d="M12 5v14M5 12h14" />
+                          </svg>
+                          <strong>Add photo</strong>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  <div className="profile-photos-manager-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setPhotosModalOpen(false);
+                        setView('edit');
+                      }}
+                    >
+                      Edit bio &amp; details
+                    </button>
+                    {photo ? (
+                      <button
+                        type="button"
+                        className="btn-dark-pill"
+                        disabled={busy}
+                        onClick={async () => {
+                          await saveProfileChanges(false);
+                          setPhotosModalOpen(false);
+                        }}
+                      >
+                        {busy ? 'Saving…' : 'Save photo'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-dark-pill"
+                        onClick={() => setPhotosModalOpen(false)}
+                      >
+                        Done
+                      </button>
+                    )}
+                  </div>
+                </section>
+              </div>,
+              document.body
+            )}
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
               <h2 className="profile-section-heading" style={{ margin: 0 }}>

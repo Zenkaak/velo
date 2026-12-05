@@ -470,6 +470,7 @@ export default function VeloShowcaseApp() {
   const [superLikesOpen, setSuperLikesOpen] = useState(false);
   const [myBoostsOpen, setMyBoostsOpen] = useState(false);
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
+  const [guestPhotosModalOpen, setGuestPhotosModalOpen] = useState(false);
   const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
   const [exploreRadar, setExploreRadar] = useState(false);
   const radarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2511,13 +2512,8 @@ export default function VeloShowcaseApp() {
                 <span className="profile-chip">💬 {extras.languages.length ? extras.languages.join(', ') : 'English'}</span>
               </div>
 
-              <section className="profile-photos-card" aria-label="My Photos">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <h2 style={{ margin: 0 }}>My Photos</h2>
-                  <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-muted)' }}>
-                    {guestPhotos.length}/6
-                  </span>
-                </div>
+              <h2 className="profile-section-heading profile-photos-heading">My Photos</h2>
+              <section className="profile-photos-card profile-photos-strip-card" aria-label="My Photos">
                 <input
                   id="guest-slot1-upload"
                   type="file"
@@ -2554,57 +2550,157 @@ export default function VeloShowcaseApp() {
                     setToast('Photo added to your gallery!');
                   }}
                 />
-                <div className="profile-photos-grid-6">
-                  <div className="profile-photo-frame">
-                    <label htmlFor="guest-slot1-upload" className={`profile-photo-label-btn${!guestPhotos[0] ? ' is-empty' : ''}`}>
-                      {guestPhotos[0] ? (
-                        <>
-                          <Image unoptimized width={800} height={1000} src={guestPhotos[0]} alt="Main profile photo" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
-                          <span className="profile-photo-main-badge">Main</span>
-                          <span className="profile-photo-change-pill">Change</span>
-                        </>
-                      ) : (
-                        <>
-                          <span style={{ fontSize: 20 }}>📷</span>
-                          <span style={{ fontSize: 12, fontWeight: 700 }}>Add main photo</span>
-                        </>
-                      )}
-                    </label>
-                  </div>
-                  {[1, 2, 3, 4, 5].map(idx => {
+
+                <div className="profile-photos-strip-6">
+                  {[0, 1, 2, 3, 4, 5].map(idx => {
                     const src = guestPhotos[idx];
-                    return src ? (
-                      <div key={idx} className="profile-photo-frame">
-                        <Image unoptimized width={800} height={1000} src={src} alt={`Sample photo ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+                    const isFirst = idx === 0;
+                    const isLast = idx === 5;
+                    if (src) {
+                      return (
                         <button
+                          key={idx}
                           type="button"
-                          className="profile-photo-remove"
-                          aria-label={`Remove photo ${idx + 1}`}
-                          onClick={() => setGuestPhotos(curr => curr.filter((_, i) => i !== idx))}
+                          className={`profile-strip-slot is-filled${isFirst ? ' is-first' : ''}${isLast ? ' is-last' : ''}`}
+                          aria-label={isFirst ? 'Edit main profile photo' : `Edit photo ${idx + 1}`}
+                          onClick={() => setGuestPhotosModalOpen(true)}
                         >
-                          ×
+                          <Image
+                            unoptimized
+                            fill
+                            sizes="140px"
+                            src={src}
+                            alt={isFirst ? 'Main profile photo' : `Sample photo ${idx + 1}`}
+                            style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                          />
                         </button>
-                      </div>
-                    ) : (
-                      <label key={idx} htmlFor="guest-extra-upload" className="profile-photo-upload-tile" style={{ cursor: 'pointer' }}>
-                        <span style={{ fontSize: 18 }} aria-hidden="true">+</span>
-                        <span>Add photo</span>
+                      );
+                    }
+                    return (
+                      <label
+                        key={idx}
+                        htmlFor={guestPhotos[0] ? 'guest-extra-upload' : 'guest-slot1-upload'}
+                        className={`profile-strip-slot is-empty${isFirst ? ' is-first' : ''}${isLast ? ' is-last' : ''}`}
+                        aria-label={`Add photo ${idx + 1}`}
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+                          <path d="M12 5v14M5 12h14" />
+                        </svg>
                       </label>
                     );
                   })}
                 </div>
-                <div className="profile-photos-foot">
-                  <p>Get up to 2x more Likes with 6 pics.</p>
+
+                <div className="profile-photos-strip-foot">
+                  <p className="profile-strip-tip">
+                    <span className="profile-strip-info-dot" aria-hidden="true">i</span>
+                    <span>
+                      {guestPhotos.length >= 6
+                        ? 'All 6 photos added. Looking great on VELO.'
+                        : guestPhotos.length === 0
+                          ? 'Let’s add up to 6 photos so people can get to know you.'
+                          : `Let’s add ${6 - guestPhotos.length} more photo${6 - guestPhotos.length === 1 ? '' : 's'}, including a photo of you outdoors.`}
+                    </span>
+                  </p>
                   <button
                     type="button"
-                    className="btn-dark-pill"
-                    style={{ width: 'auto', minHeight: 36, padding: '7px 18px' }}
-                    onClick={() => setGuestEditOpen(true)}
+                    className="profile-strip-edit-btn"
+                    onClick={() => setGuestPhotosModalOpen(true)}
                   >
                     Edit
                   </button>
                 </div>
               </section>
+
+              {guestPhotosModalOpen && typeof document !== 'undefined' && createPortal(
+                <div
+                  className="profile-editor-backdrop"
+                  role="presentation"
+                  onMouseDown={e => {
+                    if (e.target === e.currentTarget) setGuestPhotosModalOpen(false);
+                  }}
+                >
+                  <section
+                    className="profile-form-card profile-photos-manager-modal"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Edit My Photos"
+                  >
+                    <div className="profile-photos-manager-head">
+                      <div>
+                        <h2>My Photos</h2>
+                        <span className="tabular-nums">{guestPhotos.length} of 6 added</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="my-boosts-close"
+                        onClick={() => setGuestPhotosModalOpen(false)}
+                        aria-label="Close photo manager"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <div className="profile-photos-grid-6">
+                      <div className="profile-photo-frame">
+                        <label htmlFor="guest-slot1-upload" className={`profile-photo-label-btn${!guestPhotos[0] ? ' is-empty' : ''}`}>
+                          {guestPhotos[0] ? (
+                            <>
+                              <Image unoptimized fill sizes="180px" src={guestPhotos[0]} alt="Main profile photo" style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
+                              <span className="profile-photo-main-badge">Main</span>
+                              <span className="profile-photo-change-pill">Change</span>
+                            </>
+                          ) : (
+                            <strong style={{ fontSize: 12 }}>Add main</strong>
+                          )}
+                        </label>
+                      </div>
+                      {[1, 2, 3, 4, 5].map(idx => {
+                        const src = guestPhotos[idx];
+                        return src ? (
+                          <div key={idx} className="profile-photo-frame">
+                            <Image unoptimized fill sizes="180px" src={src} alt={`Sample photo ${idx + 1}`} style={{ objectFit: 'cover', objectPosition: 'center 20%' }} />
+                            <button
+                              type="button"
+                              className="profile-photo-remove"
+                              aria-label={`Remove photo ${idx + 1}`}
+                              onClick={() => setGuestPhotos(curr => curr.filter((_, i) => i !== idx))}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ) : (
+                          <label key={idx} htmlFor="guest-extra-upload" className="profile-photo-upload-tile" style={{ cursor: 'pointer' }}>
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                              <path d="M12 5v14M5 12h14" />
+                            </svg>
+                            <strong>Add photo</strong>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <div className="profile-photos-manager-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          setGuestPhotosModalOpen(false);
+                          setGuestEditOpen(true);
+                        }}
+                      >
+                        Edit bio &amp; details
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dark-pill"
+                        onClick={() => setGuestPhotosModalOpen(false)}
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </section>
+                </div>,
+                document.body
+              )}
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
                 <h2 className="profile-section-heading" style={{ margin: 0 }}>

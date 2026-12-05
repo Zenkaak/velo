@@ -12469,3 +12469,226 @@ h2 em {
   }
 }
 
+/* ==========================================================================
+   Profile "My Photos" Single-Row 6-Slot Horizontal Strip (matches reference)
+   ========================================================================== */
+.profile-photos-heading {
+  margin: 14px 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.profile-photos-card.profile-photos-strip-card {
+  padding: 12px 12px 13px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.035);
+  margin-bottom: 16px;
+}
+
+.profile-photos-strip-6 {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 3px;
+  align-items: stretch;
+}
+
+.profile-strip-slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 3 / 4.7;
+  min-height: 78px;
+  max-height: 132px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  transition: transform 0.14s ease, filter 0.14s ease, background-color 0.14s ease;
+}
+
+.profile-strip-slot:active {
+  transform: scale(0.975);
+}
+
+.profile-strip-slot.is-filled {
+  background: var(--surface-subtle);
+  border-radius: 2px;
+}
+
+.profile-strip-slot.is-filled.is-first {
+  border-top-left-radius: 11px;
+  border-bottom-left-radius: 11px;
+}
+
+.profile-strip-slot.is-filled.is-last {
+  border-top-right-radius: 11px;
+  border-bottom-right-radius: 11px;
+}
+
+.profile-strip-slot.is-filled:hover {
+  filter: brightness(0.94);
+}
+
+.profile-strip-slot.is-empty {
+  background: #f1f2f5;
+  color: #8b919c;
+  border-radius: 9px;
+  margin-left: 1px;
+}
+
+.profile-strip-slot.is-empty.is-first {
+  margin-left: 0;
+  border-top-left-radius: 11px;
+  border-bottom-left-radius: 11px;
+}
+
+.profile-strip-slot.is-empty.is-last {
+  border-top-right-radius: 11px;
+  border-bottom-right-radius: 11px;
+}
+
+.profile-strip-slot.is-empty:hover {
+  background: #e7e9ee;
+  color: #111827;
+}
+
+.profile-strip-broken {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.profile-photos-strip-foot {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.profile-strip-tip {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.38;
+  color: var(--ink-secondary);
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-strip-info-dot {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: #14161a;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-style: normal;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.profile-strip-edit-btn {
+  flex-shrink: 0;
+  min-width: 68px;
+  height: 36px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: #14161a;
+  color: #ffffff;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.14s ease, transform 0.12s ease;
+}
+
+.profile-strip-edit-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.profile-strip-edit-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.profile-strip-edit-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Manage Photos modal (opens when tapping Edit or a photo thumbnail) */
+.profile-photos-manager-modal {
+  width: min(460px, 100%);
+  max-height: min(88dvh, 720px);
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+}
+
+.profile-photos-manager-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.profile-photos-manager-head h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.profile-photos-manager-head span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.profile-photos-manager-actions {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.profile-photos-manager-actions .btn-secondary,
+.profile-photos-manager-actions .btn-dark-pill {
+  min-height: 44px;
+  width: 100%;
+  font-size: 13.5px;
+}
+
+@media (max-width: 480px) {
+  .profile-photos-card.profile-photos-strip-card {
+    padding: 11px 10px 12px;
+  }
+  .profile-photos-strip-6 {
+    gap: 2.5px;
+  }
+  .profile-strip-slot {
+    aspect-ratio: 3 / 5.1;
+    min-height: 82px;
+  }
+  .profile-strip-tip {
+    font-size: 12px;
+  }
+}
+
+
