@@ -800,7 +800,7 @@ function DiscoverContent() {
         pendingSwipeIds.current.delete(person.id);
       }
     },
-    [myProfile, openGoldPrompt, pinnedId, router, settings.membershipTier]
+    [goldUnlocked, myProfile, openGoldPrompt, pinnedId, router]
   );
 
   const pass = useCallback(
@@ -889,7 +889,7 @@ function DiscoverContent() {
     } finally {
       pendingSwipeIds.current.delete(lastId);
     }
-  }, [openGoldPrompt, router, sessionPassHistory, settings.membershipTier]);
+  }, [goldUnlocked, openGoldPrompt, router, sessionPassHistory]);
 
   const triggerAnimatedSwipe = useCallback(
     (person: Member, action: 'pass' | 'like') => {
