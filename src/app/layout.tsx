@@ -1,7 +1,23 @@
 import type { Metadata, Viewport } from 'next';
+import { Figtree, Lora } from 'next/font/google';
 import Script from 'next/script';
 import PWABootstrap from '@/components/PWABootstrap';
 import './globals.css';
+
+const figtree = Figtree({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800', '900'],
+  variable: '--font-velo-sans',
+  display: 'swap',
+});
+
+const lora = Lora({
+  subsets: ['latin'],
+  weight: ['600', '700'],
+  style: ['normal', 'italic'],
+  variable: '--font-velo-serif',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   applicationName: 'VELO',
@@ -41,7 +57,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${figtree.variable} ${lora.variable}`}>
       <body>
         <Script src="/pwa-capture.js" strategy="beforeInteractive" />
         <PWABootstrap />

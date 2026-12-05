@@ -937,7 +937,7 @@ export default function ProfilePage() {
                       src={preview}
                       alt={name.trim() || 'Your avatar'}
                       fill
-                      sizes="56px"
+                      sizes="48px"
                       unoptimized
                       referrerPolicy="no-referrer"
                       style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
@@ -955,14 +955,14 @@ export default function ProfilePage() {
                     </h1>
                     {isVideoVerified && (
                       <span className="swipe-verified" title="Video verified member" aria-label="Video verified profile">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                           <path d="M12 2 14.9 4.2l3.6-.3 1.2 3.4 3.1 1.9-.9 3.5 1.8 3.2-2.6 2.5-.1 3.6-3.5.7L15.6 24 12 22.5 8.4 24l-1.9-3.1-3.5-.7-.1-3.6L.3 14.1l1.8-3.2-.9-3.5 3.1-1.9 1.2-3.4 3.6.3L12 2zm-1.1 13.7 5.3-5.3-1.4-1.4-3.9 3.9-1.9-1.9-1.4 1.4 3.3 3.3z" />
                         </svg>
                       </span>
                     )}
                   </div>
                   <button type="button" className="profile-preview-link" onClick={() => setView('preview')}>
-                    Preview ▸
+                    Preview ›
                   </button>
                 </div>
               </div>
@@ -975,8 +975,8 @@ export default function ProfilePage() {
                   onClick={() => void shareProfile()}
                 >
                   <svg
-                    width="17"
-                    height="17"
+                    width="16"
+                    height="16"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -997,8 +997,8 @@ export default function ProfilePage() {
                   onClick={() => setView('settings')}
                 >
                   <svg
-                    width="18"
-                    height="18"
+                    width="17"
+                    height="17"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -1250,7 +1250,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 className="btn-dark-pill"
-                style={{ width: 32, height: 32, minHeight: 32, padding: 0, borderRadius: '50%' }}
+                style={{ width: 28, height: 28, minHeight: 28, padding: 0, borderRadius: '50%', fontSize: 16 }}
                 aria-label="Add photo prompt"
                 onClick={() => setPhotoPromptOpen(true)}
               >
@@ -1293,14 +1293,14 @@ export default function ProfilePage() {
               </button>
             </section>
 
-            <div style={{ height: 14 }} aria-hidden="true" />
+            <div style={{ height: 10 }} aria-hidden="true" />
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <h2 className="profile-section-heading" style={{ margin: 0 }}>My Interests</h2>
               <button
                 type="button"
                 className="btn-dark-pill"
-                style={{ width: 34, height: 34, minHeight: 34, padding: 0, borderRadius: '50%' }}
+                style={{ width: 28, height: 28, minHeight: 28, padding: 0, borderRadius: '50%', fontSize: 16 }}
                 aria-label="Add an interest"
                 onClick={() => setInterestSheetTab('interests')}
               >
@@ -1352,16 +1352,15 @@ export default function ProfilePage() {
               ))}
             </div>
 
-            <div className="settings-menu-card" style={{ marginBottom: 16 }}>
+            <div className="settings-menu-card" style={{ marginBottom: 14 }}>
               <button
                 type="button"
-                className="settings-menu-row"
-                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+                className="settings-menu-row is-compact"
                 onClick={() => setHighlightPickerKey('topArtists')}
               >
-                <div>
-                  <strong>🎧 Top artists</strong>
-                  <span>{extras.topArtists ? extras.topArtists : 'Add favorite artists'}</span>
+                <div className="settings-row-stack">
+                  <span className="settings-row-label">🎧 Top artists</span>
+                  <span className="settings-row-sub">{extras.topArtists ? extras.topArtists : 'Add favorite artists'}</span>
                 </div>
                 <span className="velo-free-badge">
                   {extras.topArtists ? 'Edit' : 'Connect'}
@@ -1369,13 +1368,12 @@ export default function ProfilePage() {
               </button>
               <button
                 type="button"
-                className="settings-menu-row"
-                style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+                className="settings-menu-row is-compact"
                 onClick={() => setHighlightPickerKey('duolingoCourse')}
               >
-                <div>
-                  <strong>🦉 Connect Duolingo</strong>
-                  <span>{extras.duolingoCourse ? extras.duolingoCourse : 'Add Courses & Streak'}</span>
+                <div className="settings-row-stack">
+                  <span className="settings-row-label">🦉 Connect Duolingo</span>
+                  <span className="settings-row-sub">{extras.duolingoCourse ? extras.duolingoCourse : 'Add Courses & Streak'}</span>
                 </div>
                 <span className="velo-free-badge">
                   {extras.duolingoCourse ? 'Edit' : 'Add Courses'}
@@ -1384,10 +1382,13 @@ export default function ProfilePage() {
             </div>
 
             <h2 className="profile-section-heading">My Basics &amp; Lifestyle</h2>
-            <div className="settings-menu-card" style={{ marginBottom: 16 }}>
-              <button type="button" className="settings-menu-row" style={{ width: "100%", textAlign: "left", border: 0, background: "transparent", cursor: "pointer" }} onClick={() => setView("edit")}>
-                <div><strong>Gender &amp; Age</strong><span className="tabular-nums">{gender || "Add gender"}{previewAge ? " · " + previewAge : ""}</span></div>
-                <span className="settings-chevron" aria-hidden="true">{gender && previewAge ? "›" : "+"}</span>
+            <div className="settings-menu-card" style={{ marginBottom: 14 }}>
+              <button type="button" className="settings-menu-row is-compact" onClick={() => setView('edit')}>
+                <span className="settings-row-label">Gender &amp; Age</span>
+                <span className="settings-row-end">
+                  <span className="settings-row-val tabular-nums">{gender || 'Add gender'}{previewAge ? ` · ${previewAge}` : ''}</span>
+                  <span className="settings-chevron" aria-hidden="true">{gender && previewAge ? '›' : '+'}</span>
+                </span>
               </button>
               {([
                 { key: 'zodiac', label: 'Zodiac' },
@@ -1401,16 +1402,22 @@ export default function ProfilePage() {
                 { key: 'workout', label: 'Workout' },
                 { key: 'socialMedia', label: 'Social Media' },
               ] as Array<{ key: HighlightPickerKey; label: string }>).map(item => {
-                const value = String(extras[item.key] ?? "");
+                const value = String(extras[item.key] ?? '');
                 return (
-                  <button key={item.key} type="button" className="settings-menu-row" style={{ width: "100%", textAlign: "left", border: 0, background: "transparent", cursor: "pointer" }} onClick={() => setHighlightPickerKey(item.key)}>
-                    <div><strong>{item.label}</strong><span>{value || "Add " + item.label.toLowerCase()}</span></div>
-                    <span className="settings-chevron" aria-hidden="true">{value ? "›" : "+"}</span>
+                  <button key={item.key} type="button" className="settings-menu-row is-compact" onClick={() => setHighlightPickerKey(item.key)}>
+                    <span className="settings-row-label">{item.label}</span>
+                    <span className="settings-row-end">
+                      <span className="settings-row-val">{value || 'Select'}</span>
+                      <span className="settings-chevron" aria-hidden="true">{value ? '›' : '+'}</span>
+                    </span>
                   </button>
                 );
               })}
-              <Link href="/dashboard" className="settings-menu-row">
-                <div><strong>More Profile Controls</strong><span>Activity stats, push alerts &amp; discovery preferences</span></div>
+              <Link href="/dashboard" className="settings-menu-row is-compact">
+                <div className="settings-row-stack">
+                  <span className="settings-row-label">More Profile Controls</span>
+                  <span className="settings-row-sub">Activity stats, push alerts &amp; discovery preferences</span>
+                </div>
                 <span className="settings-chevron" aria-hidden="true">›</span>
               </Link>
             </div>

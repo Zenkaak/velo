@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
+import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
+import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
+import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
 import { createClient } from '@/lib/supabase/client';
 import {
   BoostSheet,
@@ -10,6 +14,7 @@ import {
   TierPerksSheet,
   type VeloTierId,
 } from '@/components/SwipeExtrasModals';
+import { VeloMark } from '@/components/VeloLogo';
 import type { VeloPrefsState, VeloSettingsState } from '@/lib/velo-local';
 
 type Props = {
@@ -79,6 +84,113 @@ const DISCOVERY_DETAIL_PICKERS: DiscoveryPickerDef[] = [
   { key: 'workout', label: 'Workout', options: ['Everyday', 'Often', 'Sometimes', 'Never'] },
   { key: 'socialMedia', label: 'Social Media', options: ['Passive scroller', 'Active', 'Off the grid'] },
 ];
+
+function DiscoveryRowIcon({ label }: { label: string }) {
+  const common = {
+    width: 18,
+    height: 18,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.75,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+  switch (label) {
+    case 'Interests':
+      return (
+        <svg {...common}>
+          <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+          <circle cx="17.25" cy="7.25" r="3.25" />
+          <polygon points="7.25 13.5 11 20 3.5 20" />
+          <rect x="14" y="13.8" width="6.5" height="6.5" rx="1.5" />
+        </svg>
+      );
+    case 'Looking for':
+      return (
+        <svg {...common}>
+          <path d="M2.5 12s3.5-5.5 9.5-5.5S21.5 12 21.5 12s-3.5 5.5-9.5 5.5S2.5 12 2.5 12Z" />
+          <circle cx="12" cy="12" r="2.6" />
+          <path d="M12 3v1.5M7 4.2l.8 1.3M17 4.2l-.8 1.3" />
+        </svg>
+      );
+    case 'Add languages':
+      return (
+        <svg {...common}>
+          <path d="m4 6 6 10M4 16l6-10M2 10h10M14 18l3.5-9 3.5 9M15 15.5h5" />
+        </svg>
+      );
+    case 'Zodiac':
+      return (
+        <svg {...common}>
+          <path d="M15.5 18.5A7 7 0 0 1 9 6.2a7 7 0 1 0 9.8 9.8 6.9 6.9 0 0 1-3.3 2.5Z" />
+          <path d="m16 5 1 2 2 1-2 1-1 2-1-2-2-1 2-1 1-2Z" />
+        </svg>
+      );
+    case 'Education':
+      return (
+        <svg {...common}>
+          <path d="m3 9.5 9-4 9 4-9 4-9-4Z" />
+          <path d="M6.5 11.2v4.3c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4.3" />
+        </svg>
+      );
+    case 'Family Plans':
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="18" r="1.5" />
+          <circle cx="17" cy="18" r="1.5" />
+          <path d="M5 7h2l1.6 7h9.4l1.5-5H8" />
+          <path d="M14 9V5.5a3.5 3.5 0 0 1 3.5 3.5H14Z" />
+        </svg>
+      );
+    case 'Communication Style':
+    case 'Love Style':
+      return (
+        <svg {...common}>
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V16H6.5A2.5 2.5 0 0 1 4 13.5v-8Z" />
+          <path d="M12 12.2s-3-1.8-3-3.7a1.7 1.7 0 0 1 3-.9 1.7 1.7 0 0 1 3 .9c0 1.9-3 3.7-3 3.7Z" />
+        </svg>
+      );
+    case 'Pets':
+      return (
+        <svg {...common}>
+          <circle cx="6.5" cy="9.5" r="1.4" />
+          <circle cx="10.2" cy="6.8" r="1.4" />
+          <circle cx="14.2" cy="6.8" r="1.4" />
+          <circle cx="17.8" cy="9.5" r="1.4" />
+          <path d="M8.5 16.5c0-2 1.6-3.5 3.5-3.5s3.5 1.5 3.5 3.5c0 1.3-1.1 2-3.5 2s-3.5-.7-3.5-2Z" />
+        </svg>
+      );
+    case 'Drinking':
+      return (
+        <svg {...common}>
+          <path d="M8 3h8l-1 6.5a3 3 0 0 1-6 0L8 3Z" />
+          <path d="M12 12.5V20M9 20h6" />
+        </svg>
+      );
+    case 'Smoking':
+      return (
+        <svg {...common}>
+          <rect x="3" y="14" width="14" height="3.2" rx="1" />
+          <path d="M19 14v3.2M15 9.5c0-1.5 1.5-2 1.5-3.5M18 10c0-1.2 1.2-1.8 1.2-3" />
+        </svg>
+      );
+    case 'Workout':
+      return (
+        <svg {...common}>
+          <path d="M6.5 7v10M17.5 7v10M4 9v6M20 9v6M6.5 12h11" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="3.5" />
+          <path d="M15.5 12v1.2a2.2 2.2 0 0 0 4.4 0V12a8 8 0 1 0-3.2 6.4" />
+        </svg>
+      );
+  }
+}
 
 export default function SettingsView({
   userEmail,
@@ -196,21 +308,25 @@ export default function SettingsView({
     onPrefsChange({ ...prefs, [key]: prefs[key] === val ? '' : val });
   }
 
+  const distanceSuffix = settings.distanceUnit === 'km' ? 'km.' : 'mi.';
+
   return (
-    <div style={{ paddingBottom: 32 }}>
-      <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+    <div className="settings-screen-root" style={{ paddingBottom: 32 }}>
+      <div className="settings-topbar">
+        <div className="settings-topbar-left">
           <button
             type="button"
-            className="icon-circle-btn"
+            className="settings-back-arrow"
             aria-label="Back to profile"
             onClick={onBack}
           >
-            ‹
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
           </button>
           <h1>Settings</h1>
         </div>
-        <button type="button" className="btn-text-action" onClick={onBack} style={{ color: '#e11d48', fontWeight: 700 }}>
+        <button type="button" className="settings-done-link" onClick={onBack}>
           Done
         </button>
       </div>
@@ -221,36 +337,46 @@ export default function SettingsView({
         </p>
       )}
 
-      {/* Video 2 & 3 Top 3 Tier Cards + 4 Quick Tiles */}
+      {/* Top 3 Stacked White Tier Cards */}
       <div className="settings-tier-strip" aria-label="VELO Access Tiers">
-        <button type="button" className="settings-tier-card platinum" onClick={() => setActiveTierModal('platinum')}>
-          <strong>VELO Platinum</strong>
-          <span>Priority &amp; Openers</span>
+        <button type="button" className="settings-tier-card" onClick={() => setActiveTierModal('platinum')}>
+          <div className="settings-tier-brand-row">
+            <span className="settings-tier-wordmark">VELO</span>
+            <span className="settings-tier-badge is-platinum">PLATINUM</span>
+          </div>
+          <span className="settings-tier-sub">Priority Likes, See who Likes you &amp; More</span>
         </button>
         <button
           type="button"
-          className="settings-tier-card gold"
+          className="settings-tier-card"
           onClick={() => {
             setTierPromptReason(undefined);
             setActiveTierModal('gold');
           }}
         >
-          <strong>VELO Gold</strong>
-          <span>Likes · Rewind · Super</span>
+          <div className="settings-tier-brand-row">
+            <span className="settings-tier-wordmark">VELO</span>
+            <span className="settings-tier-badge is-gold">GOLD</span>
+          </div>
+          <span className="settings-tier-sub">See who Likes You &amp; More!</span>
         </button>
         <button
           type="button"
-          className="settings-tier-card plus"
+          className="settings-tier-card"
           onClick={() => {
             setTierPromptReason(undefined);
             setActiveTierModal('plus');
           }}
         >
-          <strong>VELO Plus</strong>
-          <span>Unlimited Swipes</span>
+          <div className="settings-tier-brand-row">
+            <span className="settings-tier-wordmark">VELO</span>
+            <span className="settings-tier-badge is-plus">PLUS</span>
+          </div>
+          <span className="settings-tier-sub">Unlimited Likes &amp; More!</span>
         </button>
       </div>
 
+      {/* 2x2 Centered Quick Action Tiles */}
       <div className="settings-quick-tiles" aria-label="Quick discovery tools">
         <button
           type="button"
@@ -260,38 +386,43 @@ export default function SettingsView({
             setActiveTierModal('gold');
           }}
         >
-          <span className="settings-quick-tile-icon" aria-hidden="true">⭐</span>
-          <div>
-            <strong>Super Likes</strong>
-            <span>Included in Gold</span>
-          </div>
+          <span className="settings-quick-tile-icon is-blue" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="#3b82f6">
+              <path d="M12 2.5 14.9 8.4l6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.5Z" />
+            </svg>
+          </span>
+          <strong>Get Super Likes</strong>
         </button>
         <button type="button" className="settings-quick-tile" onClick={() => setShowBoostSheet(true)}>
-          <span className="settings-quick-tile-icon" aria-hidden="true">⚡</span>
-          <div>
-            <strong>Get Boosts</strong>
-            <span>{boostActive ? 'Boost active ✓' : 'Primetime & Super'}</span>
-          </div>
+          <span className="settings-quick-tile-icon is-purple" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="#d946ef">
+              <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+            </svg>
+          </span>
+          <strong>{boostActive ? 'Boost Active ✓' : 'Get Boosts'}</strong>
         </button>
         <button
           type="button"
           className="settings-quick-tile"
           onClick={toggleIncognito}
         >
-          <span className="settings-quick-tile-icon" aria-hidden="true">🕶️</span>
-          <div>
-            <strong>Go Incognito</strong>
-            <span>
-              {isIncognitoActive ? 'Active ✓' : hasPaidAccess ? 'Browse privately' : 'Included in Plus'}
-            </span>
-          </div>
+          <span className="settings-quick-tile-icon is-dark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#18181b" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 11h18M6 11l2-5.5L12 7l4-1.5L18 11" />
+              <circle cx="8.5" cy="15.5" r="2.2" />
+              <circle cx="15.5" cy="15.5" r="2.2" />
+              <path d="M10.7 15.5h2.6" />
+            </svg>
+          </span>
+          <strong>{isIncognitoActive ? 'Incognito Active' : 'Go Incognito'}</strong>
         </button>
         <button type="button" className="settings-quick-tile" onClick={openPassportMode}>
-          <span className="settings-quick-tile-icon" aria-hidden="true">✈️</span>
-          <div>
-            <strong>Passport Mode</strong>
-            <span>{hasPaidAccess ? activePassportCity || 'Any city' : 'Included in Plus'}</span>
-          </div>
+          <span className="settings-quick-tile-icon is-red" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z" />
+            </svg>
+          </span>
+          <strong>{hasPaidAccess && activePassportCity ? activePassportCity : 'Passport Mode'}</strong>
         </button>
       </div>
 
@@ -300,77 +431,70 @@ export default function SettingsView({
       <div className="settings-menu-card">
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={() => {
             setPhoneDraft(settings.phoneNumber);
             setModalTopic('phone');
           }}
         >
-          <div>
-            <strong>Phone Number</strong>
-            <span className="tabular-nums">{settings.phoneNumber || 'Add phone number'}</span>
-          </div>
-          <span className="settings-chevron">›</span>
+          <span className="settings-row-label">Phone Number</span>
+          <span className="settings-row-end">
+            <span className="settings-row-val tabular-nums">{settings.phoneNumber || 'Select'}</span>
+            <span className="settings-chevron">›</span>
+          </span>
         </button>
-        <div className="settings-menu-row">
-          <div>
-            <strong>Email</strong>
-            <span>{userEmail || 'Sign in to link your email'}</span>
-          </div>
-          <span className="settings-chevron">{isGuest ? '›' : '✓'}</span>
+        <div className="settings-menu-row is-compact">
+          <span className="settings-row-label">Email</span>
+          <span className="settings-row-end">
+            <span className="settings-row-val">{userEmail || 'Link email'}</span>
+            <span className="settings-chevron">{isGuest ? '›' : '›'}</span>
+          </span>
         </div>
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={() => setModalTopic('connected')}
         >
-          <div>
-            <strong>Connected Accounts</strong>
-            <span>
-              {prefs.connectDuolingo || prefs.connectSpotify
-                ? [prefs.connectDuolingo ? 'Duolingo' : '', prefs.connectSpotify ? 'Spotify' : ''].filter(Boolean).join(' · ')
-                : 'Connect Duolingo & Spotify'}
-            </span>
-          </div>
-          <span className="settings-chevron">›</span>
-        </button>
-        <button
-          type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-          onClick={() => setModalTopic('blockContacts')}
-        >
-          <div>
-            <strong>Block Contacts</strong>
-            <span>{settings.blockedContacts.length ? `${settings.blockedContacts.length} blocked` : 'Manage contact privacy'}</span>
-          </div>
-          <span className="settings-chevron">›</span>
+          <span className="settings-row-label">Connected Accounts</span>
+          <span className="settings-row-end">
+            {(prefs.connectDuolingo || prefs.connectSpotify) && (
+              <span className="settings-row-val">
+                {[prefs.connectDuolingo ? 'Duolingo' : '', prefs.connectSpotify ? 'Spotify' : ''].filter(Boolean).join(', ')}
+              </span>
+            )}
+            <span className="settings-chevron">›</span>
+          </span>
         </button>
       </div>
+      <p className="settings-helper-caption">Verify a Phone Number to help secure your account.</p>
 
       {/* Discovery Settings */}
       <p className="settings-group-label">Discovery Settings</p>
-      <div className="settings-menu-card">
+      <div className="settings-stack">
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-card-box settings-location-box"
           onClick={() => setShowLocationSheet(true)}
         >
-          <div>
-            <strong>Location</strong>
+          <span className="settings-card-sublabel">Location</span>
+          <span className="settings-location-val-row">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z" />
+              <circle cx="12" cy="10" r="2.2" />
+            </svg>
             <span>{activePassportCity || city.trim() || 'My Current Location'}</span>
-          </div>
-          <span className="settings-chevron">›</span>
+          </span>
+          <span className="settings-location-add">Add a new location ›</span>
         </button>
+      </div>
+      <p className="settings-helper-caption">Change locations to find matches anywhere.</p>
 
-        <div className="settings-menu-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong>Maximum Distance</strong>
-            <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink-secondary)' }}>
-              {prefs.maxDistance} {settings.distanceUnit}.
+      <div className="settings-stack" style={{ marginTop: 10 }}>
+        <div className="settings-card-box">
+          <div className="settings-slider-head">
+            <span className="settings-row-label">Maximum Distance</span>
+            <span className="settings-row-val tabular-nums">
+              {prefs.maxDistance}{distanceSuffix}
             </span>
           </div>
           <input
@@ -382,13 +506,13 @@ export default function SettingsView({
             onChange={e => onPrefsChange({ ...prefs, maxDistance: Number(e.target.value) })}
             aria-label="Maximum distance"
           />
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Only show people in this range</span>
+          <div className="settings-toggle-subrow">
+            <span>Show people further away if I run out of profiles to see</span>
             <button
               type="button"
               role="switch"
-              aria-checked={prefs.distanceOnlyInRange}
-              className={`velo-switch${prefs.distanceOnlyInRange ? ' on' : ''}`}
+              aria-checked={!prefs.distanceOnlyInRange}
+              className={`velo-switch${!prefs.distanceOnlyInRange ? ' on' : ''}`}
               onClick={() => onPrefsChange({ ...prefs, distanceOnlyInRange: !prefs.distanceOnlyInRange })}
             />
           </div>
@@ -396,22 +520,21 @@ export default function SettingsView({
 
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-card-box settings-showme-box"
           onClick={() => setShowMeSheet(true)}
         >
-          <div>
-            <strong>Show Me</strong>
-            <span>{prefs.lookingForAudience || interestedInLabel}</span>
+          <div className="settings-showme-copy">
+            <span className="settings-card-sublabel">Show Me</span>
+            <span className="settings-row-label">{prefs.lookingForAudience || interestedInLabel}</span>
           </div>
           <span className="settings-chevron">›</span>
         </button>
 
-        <div className="settings-menu-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong>Age Range</strong>
-            <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink-secondary)' }}>
-              {prefs.ageMin} – {prefs.ageMax}
+        <div className="settings-card-box">
+          <div className="settings-slider-head">
+            <span className="settings-row-label">Age Range</span>
+            <span className="settings-row-val tabular-nums">
+              {prefs.ageMin} - {prefs.ageMax}
             </span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -434,119 +557,148 @@ export default function SettingsView({
               aria-label="Maximum age"
             />
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Only show people in this range</span>
+          <div className="settings-toggle-subrow">
+            <span>Show people slightly out of my preferred range if I run out of profiles to see</span>
             <button
               type="button"
               role="switch"
-              aria-checked={prefs.ageOnlyInRange}
-              className={`velo-switch${prefs.ageOnlyInRange ? ' on' : ''}`}
+              aria-checked={!prefs.ageOnlyInRange}
+              className={`velo-switch${!prefs.ageOnlyInRange ? ' on' : ''}`}
               onClick={() => onPrefsChange({ ...prefs, ageOnlyInRange: !prefs.ageOnlyInRange })}
             />
           </div>
         </div>
 
-        <div className="settings-menu-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong>Minimum Number of Photos</strong>
-            <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 700 }}>
-              {prefs.minPhotos}
-            </span>
+        {/* Gold Promo Card matching Reference Screenshot 2 */}
+        <div className="settings-gold-card">
+          <div className="pref-gold-brand-row">
+            <VeloMark size={18} variant="gold" boxed={false} />
+            <span className="settings-gold-wordmark">VELO</span>
+            <span className="settings-tier-badge is-gold">GOLD</span>
           </div>
-          <input
-            type="range"
-            min={1}
-            max={6}
-            value={prefs.minPhotos}
-            className="velo-range"
-            onChange={e => onPrefsChange({ ...prefs, minPhotos: Number(e.target.value) })}
-            aria-label="Minimum photos"
-          />
-        </div>
-
-        <div className="settings-menu-row">
-          <div>
-            <strong>Has a bio</strong>
-            <span>Only discover members with a written bio</span>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={prefs.hasBioOnly}
-            className={`velo-switch${prefs.hasBioOnly ? ' on' : ''}`}
-            onClick={() => onPrefsChange({ ...prefs, hasBioOnly: !prefs.hasBioOnly })}
-          />
-        </div>
-
-        {DISCOVERY_DETAIL_PICKERS.map(picker => {
-          const val = prefs[picker.key];
-          const display = Array.isArray(val)
-            ? val.length > 0
-              ? val.join(', ')
-              : 'Any'
-            : (val as string) || 'Any';
-          return (
+          <strong className="settings-gold-title">Get better matches with premium preferences</strong>
+          <p className="settings-gold-copy">
+            Set premium preferences to see profiles that better match your vibe with VELO Gold.
+          </p>
+          <div className="pref-gold-foot">
+            <div className="pref-avatar-stack is-compact" aria-hidden="true">
+              <Image src={amaraPortrait} alt="" width={42} height={42} />
+              <Image src={zuriPortrait} alt="" width={42} height={42} />
+              <Image src={ethanPortrait} alt="" width={42} height={42} />
+            </div>
             <button
-              key={picker.label}
               type="button"
-              className="settings-menu-row"
-              style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-              onClick={() => setActiveDetailPicker(picker)}
+              className="btn-dark-pill pref-unlock-btn"
+              onClick={() => {
+                setTierPromptReason(undefined);
+                setActiveTierModal('gold');
+              }}
             >
-              <div>
-                <strong>{picker.label}</strong>
-                <span>{display}</span>
-              </div>
-              <span className="settings-chevron">›</span>
+              Unlock
             </button>
-          );
-        })}
+          </div>
+        </div>
+
+        {/* Discovery Details Card (Min photos, Bio toggle, 13 Pickers with icons) */}
+        <div className="settings-menu-card">
+          <div className="settings-menu-row is-slider-row">
+            <div className="settings-slider-head">
+              <span className="settings-row-label">Minimum Number of Photos</span>
+              <span className="settings-row-val tabular-nums">{prefs.minPhotos}</span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={6}
+              value={prefs.minPhotos}
+              className="velo-range"
+              onChange={e => onPrefsChange({ ...prefs, minPhotos: Number(e.target.value) })}
+              aria-label="Minimum photos"
+            />
+          </div>
+
+          <div className="settings-menu-row is-compact">
+            <span className="settings-row-label">Has a bio</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.hasBioOnly}
+              className={`velo-switch${prefs.hasBioOnly ? ' on' : ''}`}
+              onClick={() => onPrefsChange({ ...prefs, hasBioOnly: !prefs.hasBioOnly })}
+            />
+          </div>
+
+          {DISCOVERY_DETAIL_PICKERS.map(picker => {
+            const val = prefs[picker.key];
+            const display = Array.isArray(val)
+              ? val.length > 0
+                ? val.join(', ')
+                : 'Select'
+              : (val as string) || 'Select';
+            const showIcon = picker.label !== 'Interests';
+            return (
+              <button
+                key={picker.label}
+                type="button"
+                className="settings-menu-row is-compact"
+                onClick={() => setActiveDetailPicker(picker)}
+              >
+                <span className="settings-row-left">
+                  {showIcon && (
+                    <span className="settings-row-icon">
+                      <DiscoveryRowIcon label={picker.label} />
+                    </span>
+                  )}
+                  <span className="settings-row-label">{picker.label}</span>
+                </span>
+                <span className="settings-row-end">
+                  <span className="settings-row-val">{display}</span>
+                  <span className="settings-chevron">›</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Control My Visibility & Discovery */}
+      {/* Control My Visibility */}
       <p className="settings-group-label">Control My Visibility</p>
       <div className="settings-menu-card">
         <button
           type="button"
           className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
           onClick={() => onSettingsChange({ ...settings, visibility: 'standard' })}
         >
-          <div>
-            <strong>Standard</strong>
-            <span>Visible in Swipe &amp; Explore to compatible members</span>
+          <div className="settings-row-stack">
+            <span className="settings-row-label">Standard</span>
+            <span className="settings-row-sub">You will be discoverable in the card stack</span>
           </div>
-          <span style={{ fontWeight: 800, color: !isIncognitoActive ? '#ff2e63' : 'var(--ink-muted)' }}>
-            {!isIncognitoActive ? '✓' : ''}
+          <span className="settings-check-mark" style={{ color: !isIncognitoActive ? '#dc1e0e' : 'transparent' }}>
+            ✓
           </span>
         </button>
         <button
           type="button"
           className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
           onClick={toggleIncognito}
         >
-          <div>
-            <strong>Incognito</strong>
-            <span>
-              {hasPaidAccess
-                ? 'Only people you already liked can see your profile'
-                : 'Only people you like can see you · Plus, Gold & Platinum'}
+          <div className="settings-row-stack">
+            <span className="settings-row-title-inline">
+              <span className="settings-row-label">Incognito</span>
+              <span className="settings-tier-badge is-plus">PLUS</span>
             </span>
+            <span className="settings-row-sub">You will be discoverable only by people you Like</span>
           </div>
-          <span style={{ fontWeight: 800, color: isIncognitoActive ? '#ff2e63' : 'var(--ink-muted)', fontSize: isIncognitoActive ? undefined : 12 }}>
-            {isIncognitoActive ? '✓' : hasPaidAccess ? '' : '🔒 Plus'}
-          </span>
+          {isIncognitoActive && (
+            <span className="settings-check-mark" style={{ color: '#dc1e0e' }}>✓</span>
+          )}
         </button>
       </div>
 
-      <p className="settings-group-label">Discovery &amp; Safety</p>
+      <p className="settings-group-label">Enable Discovery</p>
       <div className="settings-menu-card">
-        <div className="settings-menu-row">
-          <div>
-            <strong>Enable Discovery</strong>
-            <span>When turned off, your card is hidden from new stacks</span>
-          </div>
+        <div className="settings-menu-row is-compact">
+          <span className="settings-row-label">Enable Discovery</span>
           <button
             type="button"
             role="switch"
@@ -555,10 +707,19 @@ export default function SettingsView({
             onClick={() => onSettingsChange({ ...settings, enableDiscovery: !settings.enableDiscovery })}
           />
         </div>
+      </div>
+      <p className="settings-helper-caption">
+        When turned off, your profile will be hidden from the card stack and Discovery will be disabled. People you have already Liked may still see and match with you.
+      </p>
+
+      <p className="settings-group-label">Control Who Messages You</p>
+      <div className="settings-menu-card">
         <div className="settings-menu-row">
-          <div>
-            <strong>Photo Verified Chat</strong>
-            <span>Only receive messages from complete verified profiles</span>
+          <div className="settings-row-stack">
+            <span className="settings-row-label">Photo Verified Chat</span>
+            <span className="settings-row-sub">
+              Photo Verified members can enable this to only receive messages from other Photo Verified profiles.
+            </span>
           </div>
           <button
             type="button"
@@ -570,32 +731,45 @@ export default function SettingsView({
         </div>
       </div>
 
-      {/* Appearance, Haptics, Web Profile, Modes */}
-      <p className="settings-group-label">Personalization &amp; Modes</p>
+      <div className="settings-menu-card" style={{ marginTop: 14 }}>
+        <button
+          type="button"
+          className="settings-menu-row is-compact"
+          onClick={() => setModalTopic('blockContacts')}
+        >
+          <span className="settings-row-label">Block Contacts</span>
+          <span className="settings-row-end">
+            {settings.blockedContacts.length > 0 && (
+              <span className="settings-row-val tabular-nums">{settings.blockedContacts.length}</span>
+            )}
+            <span className="settings-chevron">›</span>
+          </span>
+        </button>
+      </div>
+
+      <p className="settings-group-label">Appearance</p>
       <div className="settings-menu-card">
-        <div className="settings-menu-row">
-          <div>
-            <strong>Appearance</strong>
-            <span>Theme preference</span>
-          </div>
+        <div className="settings-menu-row is-compact">
+          <span className="settings-row-label">Use System Setting</span>
           <select
-            className="prefs-inline-pill"
+            className="settings-inline-select"
             value={settings.appearance}
             onChange={e =>
               onSettingsChange({ ...settings, appearance: e.target.value as VeloSettingsState['appearance'] })
             }
             aria-label="Appearance"
           >
-            <option value="system">System default</option>
-            <option value="light">Light mode</option>
-            <option value="dark">Dark mode</option>
+            <option value="system">System default ›</option>
+            <option value="light">Light mode ›</option>
+            <option value="dark">Dark mode ›</option>
           </select>
         </div>
-        <div className="settings-menu-row">
-          <div>
-            <strong>Swipe haptics</strong>
-            <span>Tactile feedback when swiping cards</span>
-          </div>
+      </div>
+
+      <p className="settings-group-label">Configure haptics</p>
+      <div className="settings-menu-card">
+        <div className="settings-menu-row is-compact">
+          <span className="settings-row-label">Swipe haptics</span>
           <button
             type="button"
             role="switch"
@@ -604,44 +778,49 @@ export default function SettingsView({
             onClick={() => onSettingsChange({ ...settings, swipeHaptics: !settings.swipeHaptics })}
           />
         </div>
-        <div className="settings-menu-row">
-          <div>
-            <strong>Autoplay Videos</strong>
-            <span>Media playback behavior</span>
-          </div>
+      </div>
+      <p className="settings-helper-caption">
+        Feel a subtle vibration when your swipe is far enough to like, pass, or super like.
+      </p>
+
+      <p className="settings-group-label">Data Usage</p>
+      <div className="settings-menu-card">
+        <div className="settings-menu-row is-compact">
+          <span className="settings-row-label">Autoplay Videos</span>
           <select
-            className="prefs-inline-pill"
+            className="settings-inline-select"
             value={settings.autoplayVideos}
             onChange={e =>
               onSettingsChange({ ...settings, autoplayVideos: e.target.value as VeloSettingsState['autoplayVideos'] })
             }
             aria-label="Autoplay Videos"
           >
-            <option value="wifi_mobile">On Wi-Fi and Mobile Data</option>
-            <option value="wifi">On Wi-Fi only</option>
-            <option value="never">Never</option>
+            <option value="wifi_mobile">On Wi-Fi &amp; Mobile ›</option>
+            <option value="wifi">On Wi-Fi only ›</option>
+            <option value="never">Never ›</option>
           </select>
         </div>
+      </div>
+
+      {/* Web Profile, Status & Modes */}
+      <p className="settings-group-label">Web Profile &amp; Modes</p>
+      <div className="settings-menu-card">
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={() => {
             setUsernameDraft(settings.username);
             setModalTopic('username');
           }}
         >
-          <div>
-            <strong>Web Profile · Username</strong>
-            <span>{settings.username ? `velo.app/@${settings.username}` : 'Claim Yours'}</span>
-          </div>
-          <span className="settings-chevron">›</span>
+          <span className="settings-row-label">Username</span>
+          <span className="settings-row-end">
+            <span className="settings-row-val">{settings.username ? `@${settings.username}` : 'Claim Yours'}</span>
+            <span className="settings-chevron">›</span>
+          </span>
         </button>
-        <div className="settings-menu-row">
-          <div>
-            <strong>Active Status</strong>
-            <span>Show Active indicator on your card</span>
-          </div>
+        <div className="settings-menu-row is-compact">
+          <span className="settings-row-label">Active Status</span>
           <button
             type="button"
             role="switch"
@@ -650,11 +829,8 @@ export default function SettingsView({
             onClick={() => onSettingsChange({ ...settings, activeStatus: !settings.activeStatus })}
           />
         </div>
-        <div className="settings-menu-row">
-          <div>
-            <strong>Recently Active Status</strong>
-            <span>Appear in &quot;Recently Active&quot; feeds</span>
-          </div>
+        <div className="settings-menu-row is-compact">
+          <span className="settings-row-label">Recently Active Status</span>
           <button
             type="button"
             role="switch"
@@ -665,7 +841,7 @@ export default function SettingsView({
         </div>
         {onOpenMode && (
           <div className="settings-menu-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
-            <strong>Modes</strong>
+            <span className="settings-row-label">Modes</span>
             <div className="pref-chips-wrap">
               <button type="button" className="pref-chip" onClick={() => onOpenMode('doubledate')}>
                 Double Date
@@ -685,22 +861,19 @@ export default function SettingsView({
       </div>
 
       {/* App Settings */}
-      <p className="settings-group-label">App Settings</p>
+      <p className="settings-group-label">Notifications &amp; Distance</p>
       <div className="settings-menu-card">
         {pushToggle && (
           <div className="settings-menu-row" style={{ flexWrap: 'wrap' }}>
-            <div>
-              <strong>Browser Push Notifications</strong>
-              <span>Real-time Web Push alerts for new matches and messages</span>
+            <div className="settings-row-stack">
+              <span className="settings-row-label">Browser Push Notifications</span>
+              <span className="settings-row-sub">Real-time Web Push alerts for matches and messages</span>
             </div>
             {pushToggle}
           </div>
         )}
-        <div className="settings-menu-row">
-          <div>
-            <strong>Email Notifications</strong>
-            <span>Match summaries and security alerts</span>
-          </div>
+        <div className="settings-menu-row is-compact">
+          <span className="settings-row-label">Email Notifications</span>
           <button
             type="button"
             role="switch"
@@ -709,11 +882,8 @@ export default function SettingsView({
             onClick={() => onSettingsChange({ ...settings, emailAlerts: !settings.emailAlerts })}
           />
         </div>
-        <div className="settings-menu-row">
-          <div>
-            <strong>Push Alerts</strong>
-            <span>New likes, matches, and messages</span>
-          </div>
+        <div className="settings-menu-row is-compact">
+          <span className="settings-row-label">Push Alerts</span>
           <button
             type="button"
             role="switch"
@@ -722,11 +892,8 @@ export default function SettingsView({
             onClick={() => onSettingsChange({ ...settings, pushAlerts: !settings.pushAlerts })}
           />
         </div>
-        <div className="settings-menu-row">
-          <div>
-            <strong>SMS</strong>
-            <span>Account verification alerts</span>
-          </div>
+        <div className="settings-menu-row is-compact">
+          <span className="settings-row-label">SMS</span>
           <button
             type="button"
             role="switch"
@@ -735,12 +902,10 @@ export default function SettingsView({
             onClick={() => onSettingsChange({ ...settings, smsAlerts: !settings.smsAlerts })}
           />
         </div>
-        <div className="settings-menu-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong>Show Distances in</strong>
-            <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-              {settings.distanceUnit === 'km' ? 'Kilometers' : 'Miles'}
-            </span>
+        <div className="settings-menu-row is-slider-row">
+          <div className="settings-slider-head">
+            <span className="settings-row-label">Show Distances in</span>
+            <span className="settings-row-val">{settings.distanceUnit === 'km' ? 'Kilometers' : 'Miles'}</span>
           </div>
           <div className="velo-unit-switch">
             <button
@@ -778,24 +943,20 @@ export default function SettingsView({
       <div className="settings-menu-card">
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={() => setModalTopic('payment')}
         >
-          <div>
-            <strong>Manage Payment Account</strong>
-            <span>
-              {verifiedTier !== 'free'
-                ? `Active: VELO ${verifiedTier.toUpperCase()}`
-                : 'View active plan & payment method'}
+          <span className="settings-row-label">Manage Payment Account</span>
+          <span className="settings-row-end">
+            <span className="settings-row-val">
+              {verifiedTier !== 'free' ? `VELO ${verifiedTier.toUpperCase()}` : 'Free'}
             </span>
-          </div>
-          <span className="settings-chevron">›</span>
+            <span className="settings-chevron">›</span>
+          </span>
         </button>
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={async () => {
             setTierSyncing(true);
             const { data, error } = await createClient().rpc('get_my_membership_tier');
@@ -809,10 +970,7 @@ export default function SettingsView({
             setFeedbackNotice(tier === 'free' ? 'No verified paid purchase found on this account.' : `Restored verified VELO ${tier.toUpperCase()} access.`);
           }}
         >
-          <div>
-            <strong>{tierSyncing ? 'Checking purchases…' : 'Restore Purchase'}</strong>
-            <span>Sync membership status across sessions</span>
-          </div>
+          <span className="settings-row-label">{tierSyncing ? 'Checking purchases…' : 'Restore Purchase'}</span>
           <span className="settings-chevron">›</span>
         </button>
       </div>
@@ -822,32 +980,24 @@ export default function SettingsView({
       <div className="settings-menu-card">
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={() => {
             setHelpQuery('');
             setModalTopic('help');
           }}
         >
-          <div>
-            <strong>Help &amp; Support</strong>
-            <span>Searchable guides, FAQs &amp; direct support</span>
-          </div>
+          <span className="settings-row-label">Help &amp; Support</span>
           <span className="settings-chevron">›</span>
         </button>
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={() => {
             setSupportError('');
             setModalTopic('support');
           }}
         >
-          <div>
-            <strong>Report a problem</strong>
-            <span>Submit a bug, photo, or safety ticket</span>
-          </div>
+          <span className="settings-row-label">Report a problem</span>
           <span className="settings-chevron">›</span>
         </button>
       </div>
@@ -857,79 +1007,54 @@ export default function SettingsView({
       <div className="settings-menu-card">
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={() => setModalTopic('guidelines')}
         >
-          <div>
-            <strong>Community Guidelines</strong>
-            <span>Respect, consent &amp; 18+ authenticity rules</span>
-          </div>
+          <span className="settings-row-label">Community Guidelines</span>
           <span className="settings-chevron">›</span>
         </button>
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={() => setModalTopic('safetyTips')}
         >
-          <div>
-            <strong>Safety Tips</strong>
-            <span>Interactive first-date safety checklist</span>
-          </div>
+          <span className="settings-row-label">Safety Tips</span>
           <span className="settings-chevron">›</span>
         </button>
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={() => setModalTopic('safetyCenter')}
         >
-          <div>
-            <strong>Safety Center</strong>
-            <span>Block, verify &amp; privacy controls</span>
-          </div>
+          <span className="settings-row-label">Safety Center</span>
           <span className="settings-chevron">›</span>
         </button>
       </div>
 
-      <div className="settings-menu-card" style={{ marginTop: 10 }}>
+      <div className="settings-menu-card" style={{ marginTop: 12 }}>
         <button
           type="button"
-          className="settings-menu-row"
-          style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
+          className="settings-menu-row is-compact"
           onClick={() => void shareVeloInvite()}
         >
-          <div>
-            <strong>Share VELO</strong>
-            <span>Invite friends to join or Double Date</span>
-          </div>
+          <span className="settings-row-label">Share VELO</span>
           <span className="settings-chevron">›</span>
         </button>
       </div>
 
       <p className="settings-group-label">Privacy &amp; Legal</p>
       <div className="settings-menu-card">
-        <Link href="/privacy" className="settings-menu-row">
-          <div>
-            <strong>Privacy Policy</strong>
-            <span>Data controls, location preferences &amp; video verification</span>
-          </div>
+        <Link href="/privacy" className="settings-menu-row is-compact">
+          <span className="settings-row-label">Privacy Policy</span>
           <span className="settings-chevron">›</span>
         </Link>
-        <Link href="/terms" className="settings-menu-row">
-          <div>
-            <strong>Terms &amp; Conditions</strong>
-            <span>18+ eligibility, community rules &amp; membership terms</span>
-          </div>
+        <Link href="/terms" className="settings-menu-row is-compact">
+          <span className="settings-row-label">Terms &amp; Conditions</span>
           <span className="settings-chevron">›</span>
         </Link>
         {isAdmin && (
-          <Link href="/admin/reports" className="settings-menu-row">
-            <div>
-              <strong>Moderation Reports</strong>
-              <span>Review open member safety reports</span>
-            </div>
+          <Link href="/admin/reports" className="settings-menu-row is-compact">
+            <span className="settings-row-label">Moderation Reports</span>
             <span className="settings-chevron">›</span>
           </Link>
         )}
@@ -946,8 +1071,7 @@ export default function SettingsView({
           </button>
           <button
             type="button"
-            className="settings-logout-card"
-            style={{ color: '#dc2626', marginTop: 10 }}
+            className="settings-logout-card is-danger"
             onClick={() => {
               setDeleteConfirm('');
               setDeleteError('');
@@ -960,7 +1084,7 @@ export default function SettingsView({
       )}
 
       <div className="settings-version-foot">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="var(--brand)" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="var(--brand)" aria-hidden="true">
           <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
         </svg>
         <span className="tabular-nums">Version 1.0.0 · VELO Mutual Dating</span>

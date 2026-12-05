@@ -250,8 +250,8 @@ export default function MatchesPage() {
                 onClick={() => setSafetyOpen(true)}
               >
                 <svg
-                  width="22"
-                  height="22"
+                  width="20"
+                  height="20"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -270,8 +270,8 @@ export default function MatchesPage() {
                 onClick={() => setFriendsOpen(true)}
               >
                 <svg
-                  width="23"
-                  height="23"
+                  width="21"
+                  height="21"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -515,6 +515,9 @@ export default function MatchesPage() {
                     </div>
 
                     <div className="chat-thread-end">
+                      {!sentByMe && match.latestMessage && (
+                        <span className="chat-your-turn-pill">Your Turn</span>
+                      )}
                       <div className="inbox-menu-wrap">
                         <button
                           type="button"
@@ -585,7 +588,7 @@ export default function MatchesPage() {
                   >
                     <span className="chat-thread-avatar-wrap">
                       <span className="chat-thread-avatar team-velo-avatar-circle">
-                        <VeloMark size={24} variant="light" boxed={false} />
+                        <VeloMark size={20} variant="light" boxed={false} />
                       </span>
                     </span>
                     <div className="chat-thread-body">
