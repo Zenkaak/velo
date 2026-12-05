@@ -32,6 +32,22 @@ const QUICK_GIFS = [
   { label: '🔥 10/10 energy', sub: 'Compliment', text: '🔥 10/10 energy—so glad we matched!' },
 ];
 
+function BrandVerifiedTick({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 20 20"
+      role="img"
+      aria-label="Verified brand"
+      style={{ display: 'inline-block', flexShrink: 0, verticalAlign: '-3px' }}
+    >
+      <circle cx="10" cy="10" r="9.5" fill="#F5C542" />
+      <path d="M5.3 10.2 8.5 13.2 14.8 6.9" fill="none" stroke="#fff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export default function ConversationPage() {
   const { matchId } = useParams<{ matchId: string }>();
   const router = useRouter();
@@ -297,7 +313,7 @@ export default function ConversationPage() {
                 <VeloMark size={34} boxed={false} />
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <h1>Team VELO</h1>
+                <h1 style={{ display: 'flex', alignItems: 'center', gap: 7 }}>Team VELO <BrandVerifiedTick size={20} /></h1>
                 <p>Official VELO updates</p>
               </div>
               <span className="velo-free-badge">Official</span>
