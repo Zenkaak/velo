@@ -824,19 +824,16 @@ export function TierPerksSheet({
   const tierDetails: Record<VeloTierId, { label: string; color: string; perks: string[] }> = {
     platinum: {
       label: 'VELO Platinum',
-      tagline: 'Everything in Gold plus top-ranked likes and weekly openers.',
       color: '#111827',
       perks: ['See Who Likes You', 'Unlimited Rewinds', 'Super Likes (Priority Likes)', 'Unlimited Likes', '1 Free Boost per month', '3 Free First Impressions per week', 'Unlimited Passport™ Mode'],
     },
     gold: {
       label: 'VELO Gold',
-      tagline: 'Get more control over your matches and make every like count.',
       color: '#d97706',
       perks: ['See Who Likes You', 'Unlimited Rewinds', 'Super Likes (Priority Likes)', 'Unlimited Likes', '1 Free Boost per month', 'Unlimited Passport™ Mode', 'Control Your Profile & Who Sees You', 'Hide Ads'],
     },
     plus: {
       label: 'VELO Plus',
-      tagline: 'Unlimited swipes and Passport hopping without daily caps.',
       color: '#e11d48',
       perks: ['Unlimited Likes', 'Unlimited Passport™ Mode', 'Control Your Profile & Who Sees You', 'Hide Ads'],
     },
