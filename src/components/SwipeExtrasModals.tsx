@@ -955,12 +955,33 @@ export function SuperLikesSheet({
   onClose: () => void;
 }) {
   const [pack, setPack] = useState<3 | 15 | 30>(3);
-  const [method, setMethod] = useState<'mpesa' | 'card' | 'airtel'>('mpesa');
-  const [email, setEmail] = useState('');
+  const [step, setStep] = useState<'plan' | 'checkout'>('plan');
+  const [method, setMethod] = useState<CheckoutMethod | null>(null);
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [billingPhone, setBillingPhone] = useState('');
+  const [airtelPhone, setAirtelPhone] = useState('');
   const [checkoutBusy, setCheckoutBusy] = useState(false);
-  const [checkoutNotice, setCheckoutNotice] = useState('');
-  const [noticeKind, setNoticeKind] = useState<'success' | 'error' | 'info'>('info');
+  const [checkoutMessage, setCheckoutMessage] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
+  const [mpesaCheckoutRequestId, setMpesaCheckoutRequestId] = useState('');
+  const [mpesaStatus, setMpesaStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [mpesaResultMessage, setMpesaResultMessage] = useState('');
+  const [paystackReference, setPaystackReference] = useState('');
+  const [paystackStatus, setPaystackStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [paystackMessage, setPaystackMessage] = useState('');
+  const [pesalinkPayment, setPesalinkPayment] = useState<{
+    bankName: string;
+    accountName: string;
+    accountNumber: string;
+    transactionReference: string;
+    accountExpiresAt: string | null;
+    instructions: string;
+  } | null>(null);
+  const [showPaymentBurst, setShowPaymentBurst] = useState(false);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+
   const packs = [
     { count: 3 as const, tag: '', save: '', unit: 'KES433.30/ea', total: 'KES1,300.00' },
     { count: 15 as const, tag: 'Popular', save: 'Save 22%', unit: 'KES340.00/ea', total: 'KES5,100.00' },
@@ -969,130 +990,268 @@ export function SuperLikesSheet({
   const activePack = packs.find(item => item.count === pack) ?? packs[0];
   const openGoldHandler = onOpenGold ?? onOpenPlatinum;
 
-  async function startCheckout() {
+  async function getSessionInfo() {
+    const supabase = createClient();
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('Please sign in again before purchasing Super Likes.');
+    return { supabase, token: session.access_token, userEmail: session.user.email || '' };
+  }
+
+  async function startMpesaCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (checkoutBusy) return;
+    setCheckoutError('');
+    setCheckoutMessage('');
     setCheckoutBusy(true);
-    setCheckoutNotice('');
-    setNoticeKind('info');
     try {
-      const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) throw new Error('Please sign in again before purchasing Super Likes.');
-      const customerEmail = (email.trim() || session.user.email || '').trim();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail)) {
-        throw new Error('Enter a valid email address for your receipt.');
-      }
-      if ((method === 'mpesa' || method === 'airtel') && !phoneNumber.trim()) {
-        throw new Error('Enter the phone number for this payment method.');
-      }
-      const isMpesa = method === 'mpesa';
-      const response = await fetch(
-        isMpesa ? '/api/payments/daraja/initialize' : '/api/payments/paystack/initialize',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: 'Bearer ' + session.access_token,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            tier: 'super_likes',
-            durationDays: 7,
-            superLikesCount: pack,
-            paymentMethod: method,
-            email: customerEmail,
-            phoneNumber: phoneNumber.trim(),
-          }),
-        }
+      const { token } = await getSessionInfo();
+      const response = await fetch('/api/payments/daraja/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          tier: 'super_likes',
+          durationDays: 7,
+          superLikesCount: pack,
+          phoneNumber: phoneNumber.trim(),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not start M-Pesa checkout.');
+      if (!data.checkoutRequestId) throw new Error('Safaricom did not return a transaction tracking ID.');
+      setMpesaCheckoutRequestId(String(data.checkoutRequestId));
+      setMpesaStatus('pending');
+      setMpesaResultMessage(
+        data.message || 'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete your request.'
       );
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || 'Could not start Super Likes checkout.');
-
-      if (method === 'card') {
-        if (!payload.authorizationUrl) throw new Error('Paystack did not return a card checkout link.');
-        window.location.assign(payload.authorizationUrl);
-        return;
-      }
-
-      if (method === 'airtel') {
-        if (!payload.reference) throw new Error('Paystack did not return a payment reference.');
-        setCheckoutNotice(payload.displayText || 'Approve the Airtel Money payment prompt on your phone. Waiting for confirmation…');
-        for (let attempt = 0; attempt < 40; attempt += 1) {
-          await new Promise(resolve => window.setTimeout(resolve, 3000));
-          const statusResponse = await fetch(
-            '/api/payments/paystack/status?reference=' + encodeURIComponent(payload.reference),
-            { headers: { Authorization: 'Bearer ' + session.access_token }, cache: 'no-store' }
-          );
-          const statusPayload = await statusResponse.json().catch(() => ({}));
-          if (!statusResponse.ok) throw new Error(statusPayload.error || 'Could not verify the Paystack payment.');
-          if (statusPayload.status === 'succeeded') {
-            const { data: balance } = await supabase.rpc('get_velo_super_like_wallet');
-            setCheckoutNotice(`Payment confirmed. ${pack} Super Likes have been added. Available Super Likes: ${Number(balance ?? pack)}.`);
-            setNoticeKind('success');
-            return;
-          }
-          if (statusPayload.status === 'failed' || statusPayload.status === 'cancelled') {
-            throw new Error('The payment was not completed. You can try again with another method.');
-          }
-        }
-        setCheckoutNotice('Payment is still processing. Your Super Likes will be added automatically once Paystack confirms the transaction.');
-        return;
-      }
-
-      const checkoutRequestId = String(payload.checkoutRequestId || '');
-      if (!checkoutRequestId) throw new Error('M-Pesa did not return a payment tracking reference.');
-      setCheckoutNotice('M-Pesa prompt sent. Enter your PIN on your phone; we are confirming the payment.');
-      for (let attempt = 0; attempt < 40; attempt += 1) {
-        await new Promise(resolve => window.setTimeout(resolve, 3000));
-        const statusResponse = await fetch(
-          '/api/payments/daraja/status?checkoutRequestId=' + encodeURIComponent(checkoutRequestId),
-          { headers: { Authorization: 'Bearer ' + session.access_token }, cache: 'no-store' }
-        );
-        const statusPayload = await statusResponse.json().catch(() => ({}));
-        if (!statusResponse.ok) throw new Error(statusPayload.error || 'Could not verify the M-Pesa payment.');
-        if (statusPayload.status === 'succeeded') {
-          const { data: balance } = await supabase.rpc('get_velo_super_like_wallet');
-          setCheckoutNotice(`Payment confirmed. ${pack} Super Likes have been added. Available Super Likes: ${Number(balance ?? pack)}.`);
-          setNoticeKind('success');
-          return;
-        }
-        if (statusPayload.status === 'failed' || statusPayload.status === 'cancelled') {
-          throw new Error(statusPayload.providerResultDescription || 'M-Pesa payment was not completed.');
-        }
-      }
-      setCheckoutNotice('Payment is still processing. Your Super Likes will appear automatically once Safaricom confirms the transaction.');
     } catch (error) {
-      setCheckoutNotice(error instanceof Error ? error.message : 'Could not complete checkout. Please try again.');
-      setNoticeKind('error');
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start M-Pesa checkout.');
     } finally {
       setCheckoutBusy(false);
     }
   }
 
+  useEffect(() => {
+    if (!mpesaCheckoutRequestId || mpesaStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const { supabase, token } = await getSessionInfo();
+        const response = await fetch(
+          '/api/payments/daraja/status?checkoutRequestId=' + encodeURIComponent(mpesaCheckoutRequestId),
+          {
+            headers: { Authorization: 'Bearer ' + token },
+            cache: 'no-store',
+          }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Could not check payment status.');
+        if (stopped) return;
+        if (data.status === 'succeeded') {
+          const { data: balance } = await supabase.rpc('get_velo_super_like_wallet');
+          setWalletBalance(Number(balance ?? pack));
+          setMpesaStatus('succeeded');
+          setMpesaResultMessage('Transaction successfully completed.');
+          setShowPaymentBurst(true);
+          window.setTimeout(() => window.location.reload(), 3000);
+          return;
+        }
+        if (data.status === 'failed' || data.status === 'cancelled') {
+          setMpesaStatus('failed');
+          setMpesaResultMessage(data.providerResultDescription || 'M-Pesa payment was not completed.');
+          return;
+        }
+      } catch {
+        // Keep polling while Safaricom callback settles.
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [mpesaCheckoutRequestId, mpesaStatus, pack]);
+
+  async function startPaystackCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (checkoutBusy) return;
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setCheckoutBusy(true);
+    try {
+      const { token, userEmail } = await getSessionInfo();
+      const customerEmail = (email.trim() || userEmail).trim();
+      const response = await fetch('/api/payments/paystack/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          tier: 'super_likes',
+          durationDays: 7,
+          superLikesCount: pack,
+          email: customerEmail,
+          fullName: fullName.trim(),
+          phoneNumber: method === 'airtel' ? airtelPhone.trim() : billingPhone.trim(),
+          paymentMethod: method,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not start Paystack checkout.');
+      if (method === 'card') {
+        if (!data.authorizationUrl) throw new Error('Paystack did not return a card checkout link.');
+        window.location.assign(data.authorizationUrl);
+        return;
+      }
+      if (!data.reference) throw new Error('Paystack did not return a payment reference.');
+      setPaystackReference(String(data.reference));
+      setPaystackStatus('pending');
+      if (method === 'airtel') {
+        setPaystackMessage(data.displayText || 'Approve the payment prompt on your Airtel Money phone.');
+      } else {
+        setPesalinkPayment({
+          bankName: String(data.bankName || 'PesaLink'),
+          accountName: String(data.accountName || ''),
+          accountNumber: String(data.accountNumber || ''),
+          transactionReference: String(data.transactionReference || data.reference),
+          accountExpiresAt: data.accountExpiresAt ? String(data.accountExpiresAt) : null,
+          instructions: String(data.instructions || 'Transfer the exact amount and use the payment reference as narration.'),
+        });
+        setPaystackMessage('Use the temporary account details below to complete your PesaLink transfer.');
+      }
+      setCheckoutBusy(false);
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start Paystack checkout.');
+      setCheckoutBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!paystackReference || paystackStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const { supabase, token } = await getSessionInfo();
+        const response = await fetch(
+          '/api/payments/paystack/status?reference=' + encodeURIComponent(paystackReference),
+          {
+            headers: { Authorization: 'Bearer ' + token },
+            cache: 'no-store',
+          }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!stopped && response.ok && data.status === 'succeeded') {
+          const { data: balance } = await supabase.rpc('get_velo_super_like_wallet');
+          setWalletBalance(Number(balance ?? pack));
+          setPaystackStatus('succeeded');
+          setPaystackMessage(`Payment confirmed. ${pack} Super Likes have been added.`);
+          setShowPaymentBurst(true);
+          window.setTimeout(() => window.location.reload(), 3000);
+          return;
+        }
+        if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
+          setPaystackStatus('failed');
+          setPaystackMessage('The payment was not completed. You can try again or choose another method.');
+          return;
+        }
+      } catch {
+        // Keep polling while Paystack confirmation settles.
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [paystackReference, paystackStatus, pack]);
+
   return (
-    <div className="upsell-fs-backdrop" role="presentation"
-      onMouseDown={e => { if (e.target === e.currentTarget && !checkoutBusy) onClose(); }}>
-      <section className="upsell-fs-sheet is-theme-super" role="dialog" aria-modal="true" aria-label="Get Super Likes">
+    <div
+      className="upsell-fs-backdrop"
+      role="presentation"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget && !checkoutBusy) onClose();
+      }}
+    >
+      <section
+        className="upsell-fs-sheet is-theme-super"
+        role="dialog"
+        aria-modal="true"
+        aria-label={step === 'plan' ? 'Get Super Likes' : 'Secure checkout'}
+      >
+        {showPaymentBurst && (
+          <div className="mpesa-success-overlay" role="status" aria-live="assertive">
+            <div className="mpesa-confetti" aria-hidden="true">
+              {Array.from({ length: 24 }, (_, i) => (
+                <i key={i} />
+              ))}
+            </div>
+            <div className="mpesa-success-burst" aria-hidden="true">
+              <span>✓</span>
+            </div>
+            <h2>Payment successful!</h2>
+            <p>
+              {pack} Super Likes added to your account
+              {walletBalance !== null ? ` · Available Super Likes: ${walletBalance}` : '.'}
+            </p>
+          </div>
+        )}
+
         <header className="upsell-fs-topbar">
-          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close" disabled={checkoutBusy}>×</button>
+          <button
+            type="button"
+            className="upsell-fs-close"
+            onClick={onClose}
+            aria-label="Close"
+            disabled={checkoutBusy}
+          >
+            ×
+          </button>
         </header>
+
         <div className="upsell-fs-body">
           <div className="upsell-fs-hero">
             <BlueStar3DIcon spin />
-            <h2 className="upsell-fs-title">Get <em className="upsell-serif-em">Super Likes</em></h2>
+            <h2 className="upsell-fs-title">
+              Get <em className="upsell-serif-em">Super Likes</em>
+            </h2>
             <p className="upsell-fs-subtitle">Stand out with Super Like. You’re 3x more likely to get a match!</p>
           </div>
+
           <div className="upsell-pack-stack" role="radiogroup" aria-label="Select a Super Likes pack">
             {packs.map(item => {
               const selected = pack === item.count;
               return (
-                <button key={item.count} type="button" role="radio" aria-checked={selected}
+                <button
+                  key={item.count}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
                   className={`upsell-pack-card is-blue${selected ? ' active' : ''}`}
-                  onClick={() => { setPack(item.count); setCheckoutNotice(''); }} disabled={checkoutBusy}>
+                  onClick={() => {
+                    setPack(item.count);
+                    setCheckoutError('');
+                  }}
+                  disabled={checkoutBusy}
+                >
                   <div className="upsell-pack-left">
-                    {(item.tag || item.save) && <div className="upsell-pack-meta">
-                      {item.tag && <span className="upsell-pack-kicker is-blue">{item.tag}</span>}
-                      {item.save && <span className="upsell-save-pill">{item.save}</span>}
-                    </div>}
+                    {(item.tag || item.save) && (
+                      <div className="upsell-pack-meta">
+                        {item.tag && <span className="upsell-pack-kicker is-blue">{item.tag}</span>}
+                        {item.save && <span className="upsell-save-pill">{item.save}</span>}
+                      </div>
+                    )}
                     <strong className="upsell-pack-name">{item.count} Super Likes</strong>
                   </div>
                   <strong className="upsell-pack-price tabular-nums">{item.unit}</strong>
@@ -1100,50 +1259,376 @@ export function SuperLikesSheet({
               );
             })}
           </div>
-          <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
-            <strong style={{ fontSize: 13 }}>Secure checkout · Choose a payment method</strong>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              {([
-                ['mpesa', 'M-Pesa'], ['card', 'Card'], ['airtel', 'Airtel Money'],
-              ] as const).map(([id, label]) => (
-                <button key={id} type="button"
-                  className={`upsell-pack-card is-blue${method === id ? ' active' : ''}`}
-                  onClick={() => { setMethod(id); setCheckoutNotice(''); }} disabled={checkoutBusy}>{label}</button>
-              ))}
-            </div>
-            {method !== 'mpesa' && (
-              <input type="email" value={email} onChange={event => setEmail(event.target.value)}
-                placeholder="Email address for your receipt" autoComplete="email" disabled={checkoutBusy} />
-            )}
-            {(method === 'mpesa' || method === 'airtel') && (
-              <input type="tel" value={phoneNumber} onChange={event => setPhoneNumber(event.target.value)}
-                placeholder={method === 'mpesa' ? 'M-Pesa phone number (e.g. 0712345678)' : 'Airtel Money number (e.g. 0733 123456)'}
-                autoComplete="tel" inputMode="tel" disabled={checkoutBusy} />
-            )}
-            {method === 'card' && <p className="tier-secure-note">You’ll be redirected to Paystack’s secure card checkout.</p>}
+
+          <div className="upsell-or-divider" aria-hidden="true">
+            <span>or</span>
           </div>
-          <div className="upsell-or-divider" aria-hidden="true"><span>or</span></div>
           <div className="upsell-alt-tier-card">
             <div className="upsell-alt-tier-left">
-              <span className="upsell-alt-tier-badge"><VeloMark size={17} variant="gold" boxed={false} /><strong>Get VELO Gold</strong></span>
+              <span className="upsell-alt-tier-badge">
+                <VeloMark size={17} variant="gold" boxed={false} />
+                <strong>Get VELO Gold</strong>
+              </span>
               <span>Includes 2 Free Super Likes Every Week</span>
             </div>
-            <button type="button" className="upsell-select-pill" onClick={() => { onClose(); openGoldHandler?.(); }} disabled={checkoutBusy}>Select</button>
+            <button
+              type="button"
+              className="upsell-select-pill"
+              onClick={() => {
+                onClose();
+                openGoldHandler?.();
+              }}
+              disabled={checkoutBusy}
+            >
+              Select
+            </button>
           </div>
-          {checkoutNotice && (
-            <div className="upsell-inline-notice" role="status" aria-live="polite"
-              style={{ borderColor: noticeKind === 'error' ? '#ef4444' : noticeKind === 'success' ? '#16a34a' : undefined }}>
-              <p>{checkoutNotice}</p>
-              {noticeKind === 'error' && openGoldHandler && <button type="button" className="upsell-inline-notice-btn"
-                onClick={() => { onClose(); openGoldHandler(); }}>Open VELO Gold plans →</button>}
-            </div>
-          )}
+
+          <p className="plan-terms-copy">
+            By tapping Continue, you confirm your pack selection and agree to our{' '}
+            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via M-Pesa, card, Airtel Money or PesaLink on the next step.
+          </p>
         </div>
+
         <footer className="upsell-fs-footer">
-          <button type="button" className="upsell-cta-dark tabular-nums" onClick={() => void startCheckout()} disabled={checkoutBusy}>
-            {checkoutBusy ? 'Connecting securely…' : `Continue for ${activePack.total} total`}
+          <button
+            type="button"
+            className="upsell-cta-dark tabular-nums"
+            disabled={checkoutBusy}
+            onClick={() => {
+              setStep('checkout');
+              setMethod(null);
+              setCheckoutError('');
+              setCheckoutMessage('');
+            }}
+          >
+            {`Continue for ${activePack.total} total`}
           </button>
         </footer>
+
+        {step === 'checkout' && (
+          <div
+            className="plan-checkout-overlay"
+            role="presentation"
+            onMouseDown={e => {
+              if (e.target === e.currentTarget && !checkoutBusy) {
+                setStep('plan');
+                setMethod(null);
+                setCheckoutError('');
+              }
+            }}
+          >
+            <div className="plan-checkout-drawer" role="dialog" aria-modal="true" aria-label="Secure checkout">
+              <span className="my-boosts-handle" aria-hidden="true" />
+              <div className="tier-checkout-content">
+                <button
+                  type="button"
+                  className="tier-back-link"
+                  onClick={() => {
+                    setStep('plan');
+                    setMethod(null);
+                    setCheckoutError('');
+                  }}
+                  disabled={checkoutBusy}
+                >
+                  ← Back to packs
+                </button>
+                <span className="eyebrow-line">VELO SECURE CHECKOUT</span>
+                <h2>Choose how to pay</h2>
+                <p className="tier-checkout-summary">
+                  {pack} Super Likes · <strong className="tabular-nums">{activePack.total}</strong>
+                </p>
+
+                <div className="tier-payment-methods">
+                  <button
+                    type="button"
+                    className={'tier-payment-method' + (method === 'mpesa' ? ' selected' : '')}
+                    onClick={() => {
+                      setMethod('mpesa');
+                      setCheckoutError('');
+                      setCheckoutMessage('');
+                      setPaystackStatus('idle');
+                      setPaystackReference('');
+                      setPesalinkPayment(null);
+                    }}
+                  >
+                    <span className="tier-method-icon">M</span>
+                    <span>
+                      <strong>M-Pesa</strong>
+                      <small>Pay securely on your phone</small>
+                    </span>
+                    <span className="tier-method-radio">{method === 'mpesa' ? '●' : '○'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={'tier-payment-method' + (method === 'card' ? ' selected' : '')}
+                    onClick={() => {
+                      setMethod('card');
+                      setCheckoutError('');
+                      setCheckoutMessage('');
+                      setPaystackStatus('idle');
+                      setPaystackReference('');
+                      setPesalinkPayment(null);
+                    }}
+                  >
+                    <span className="tier-method-icon card">▰</span>
+                    <span>
+                      <strong>Debit or credit card</strong>
+                      <small>Paystack card-only checkout</small>
+                    </span>
+                    <span className="tier-method-radio">{method === 'card' ? '●' : '○'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={'tier-payment-method' + (method === 'airtel' ? ' selected' : '')}
+                    onClick={() => {
+                      setMethod('airtel');
+                      setCheckoutError('');
+                      setCheckoutMessage('');
+                      setPaystackStatus('idle');
+                      setPaystackReference('');
+                      setPesalinkPayment(null);
+                    }}
+                  >
+                    <span className="tier-method-icon">A</span>
+                    <span>
+                      <strong>Airtel Money</strong>
+                      <small>Get a payment prompt on your Airtel line</small>
+                    </span>
+                    <span className="tier-method-radio">{method === 'airtel' ? '●' : '○'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={'tier-payment-method' + (method === 'pesalink' ? ' selected' : '')}
+                    onClick={() => {
+                      setMethod('pesalink');
+                      setCheckoutError('');
+                      setCheckoutMessage('');
+                      setPaystackStatus('idle');
+                      setPaystackReference('');
+                      setPesalinkPayment(null);
+                    }}
+                  >
+                    <span className="tier-method-icon card">P</span>
+                    <span>
+                      <strong>PesaLink</strong>
+                      <small>Pay from your bank using a temporary account</small>
+                    </span>
+                    <span className="tier-method-radio">{method === 'pesalink' ? '●' : '○'}</span>
+                  </button>
+                </div>
+
+                {method === 'mpesa' && mpesaStatus === 'pending' && (
+                  <div className="mpesa-waiting-panel" role="status" aria-live="polite">
+                    <span className="mpesa-waiting-spinner" aria-hidden="true" />
+                    <strong>Check your phone</strong>
+                    <p>
+                      {mpesaResultMessage ||
+                        'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete your request.'}
+                    </p>
+                    <small>Waiting for Safaricom to confirm your payment…</small>
+                  </div>
+                )}
+
+                {method === 'mpesa' && mpesaStatus === 'failed' && (
+                  <div className="mpesa-failed-panel" role="alert">
+                    <strong>Transaction failed</strong>
+                    <p>{mpesaResultMessage}</p>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setMpesaStatus('idle');
+                        setMpesaCheckoutRequestId('');
+                        setMpesaResultMessage('');
+                      }}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+
+                {method === 'mpesa' && mpesaStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startMpesaCheckout}>
+                    <label htmlFor="superlike-mpesa-phone">M-Pesa phone number</label>
+                    <input
+                      id="superlike-mpesa-phone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="07XX XXX XXX"
+                      value={phoneNumber}
+                      onChange={e => setPhoneNumber(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Sending payment request…' : `Pay ${activePack.total} with M-Pesa`}
+                    </button>
+                  </form>
+                )}
+
+                {(method === 'airtel' || method === 'pesalink') && paystackStatus === 'pending' && (
+                  <div className="mpesa-waiting-panel" role="status" aria-live="polite">
+                    <span className="mpesa-waiting-spinner" aria-hidden="true" />
+                    <strong>
+                      {method === 'airtel' ? 'Approve the Airtel Money prompt' : 'Complete your PesaLink transfer'}
+                    </strong>
+                    <p>{paystackMessage}</p>
+                    {method === 'pesalink' && pesalinkPayment && (
+                      <div className="tier-checkout-form" style={{ textAlign: 'left', marginTop: 12 }}>
+                        <strong>{pesalinkPayment.bankName}</strong>
+                        {pesalinkPayment.accountName && <span>Account name: {pesalinkPayment.accountName}</span>}
+                        <label>Temporary account number</label>
+                        <strong className="tabular-nums" style={{ fontSize: 20, letterSpacing: 1 }}>
+                          {pesalinkPayment.accountNumber || 'Waiting for account details…'}
+                        </strong>
+                        <label>Payment reference / narration</label>
+                        <strong className="tabular-nums">{pesalinkPayment.transactionReference}</strong>
+                        {pesalinkPayment.accountExpiresAt && (
+                          <small>Account expires: {new Date(pesalinkPayment.accountExpiresAt).toLocaleString()}</small>
+                        )}
+                        <p>{pesalinkPayment.instructions}</p>
+                      </div>
+                    )}
+                    <small>Waiting for Paystack to confirm your payment…</small>
+                  </div>
+                )}
+
+                {(method === 'airtel' || method === 'pesalink') && paystackStatus === 'failed' && (
+                  <div className="mpesa-failed-panel" role="alert">
+                    <strong>Payment not completed</strong>
+                    <p>{paystackMessage}</p>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setPaystackStatus('idle');
+                        setPaystackReference('');
+                        setPesalinkPayment(null);
+                      }}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+
+                {method === 'airtel' && paystackStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
+                    <label htmlFor="superlike-airtel-email">Email address</label>
+                    <input
+                      id="superlike-airtel-email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <label htmlFor="superlike-airtel-phone">Airtel Money phone number</label>
+                    <input
+                      id="superlike-airtel-phone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="07XX XXX XXX"
+                      value={airtelPhone}
+                      onChange={e => setAirtelPhone(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Sending Airtel prompt…' : `Pay ${activePack.total} with Airtel Money`}
+                    </button>
+                  </form>
+                )}
+
+                {method === 'pesalink' && paystackStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
+                    <label htmlFor="superlike-pesalink-email">Email address</label>
+                    <input
+                      id="superlike-pesalink-email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Preparing PesaLink…' : 'Continue to PesaLink'}
+                    </button>
+                    <p className="tier-secure-note">
+                      Pay the exact amount to the temporary account details Paystack provides. Use the transaction reference as narration.
+                    </p>
+                  </form>
+                )}
+
+                {method === 'card' && (
+                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
+                    <label htmlFor="superlike-card-name">Full name</label>
+                    <input
+                      id="superlike-card-name"
+                      autoComplete="name"
+                      placeholder="Name on your account"
+                      value={fullName}
+                      onChange={e => setFullName(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <label htmlFor="superlike-card-email">Email address</label>
+                    <input
+                      id="superlike-card-email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <label htmlFor="superlike-card-phone">Phone number</label>
+                    <input
+                      id="superlike-card-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      placeholder="Phone number"
+                      value={billingPhone}
+                      onChange={e => setBillingPhone(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Opening secure checkout…' : 'Continue to secure card payment'}
+                    </button>
+                    <p className="tier-secure-note">
+                      Your card details are entered securely on Paystack. VELO never stores your card number or CVV.
+                    </p>
+                  </form>
+                )}
+
+                {checkoutError && (
+                  <p className="banner-error" role="alert">
+                    {checkoutError}
+                  </p>
+                )}
+                {checkoutMessage && (
+                  <p className="banner-notice" role="status">
+                    {checkoutMessage}
+                  </p>
+                )}
+                <p className="tier-secure-note">
+                  Payments are encrypted and Super Likes are added after provider confirmation.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );
@@ -1200,7 +1685,7 @@ function computeSavePercent(durations: MembershipDurationPrice[] | undefined, da
   return days === 30 ? 'Save 50%' : 'Save 75%';
 }
 
-type CheckoutMethod = 'mpesa' | 'card' | 'airtel';
+type CheckoutMethod = 'mpesa' | 'card' | 'airtel' | 'pesalink';
 
 const DURATION_LIST = [7, 30, 180] as const;
 
@@ -1233,6 +1718,9 @@ export function TierPerksSheet({
   const [paystackReference, setPaystackReference] = useState('');
   const [paystackStatus, setPaystackStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
   const [paystackMessage, setPaystackMessage] = useState('');
+  const [pesalinkPayment, setPesalinkPayment] = useState<{
+    bankName: string; accountName: string; accountNumber: string; transactionReference: string; accountExpiresAt: string | null; instructions: string;
+  } | null>(null);
   const [showPaymentBurst, setShowPaymentBurst] = useState(false);
 
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -1487,7 +1975,19 @@ export function TierPerksSheet({
       if (!data.reference) throw new Error('Paystack did not return a payment reference.');
       setPaystackReference(String(data.reference));
       setPaystackStatus('pending');
-      setPaystackMessage(data.displayText || 'Approve the payment prompt on your Airtel Money phone.');
+      if (method === 'airtel') {
+        setPaystackMessage(data.displayText || 'Approve the payment prompt on your Airtel Money phone.');
+      } else {
+        setPesalinkPayment({
+          bankName: String(data.bankName || 'PesaLink'),
+          accountName: String(data.accountName || ''),
+          accountNumber: String(data.accountNumber || ''),
+          transactionReference: String(data.transactionReference || data.reference),
+          accountExpiresAt: data.accountExpiresAt ? String(data.accountExpiresAt) : null,
+          instructions: String(data.instructions || 'Transfer the exact amount and use the payment reference as narration.'),
+        });
+        setPaystackMessage('Use the temporary account details below to complete your PesaLink transfer.');
+      }
       setCheckoutBusy(false);
     } catch (error) {
       setCheckoutError(error instanceof Error ? error.message : 'Could not start Paystack checkout.');
@@ -1690,7 +2190,7 @@ export function TierPerksSheet({
 
           <p className="plan-terms-copy">
             By tapping Continue, you confirm your plan selection and agree to our{' '}
-            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via M-Pesa, card or Airtel Money on the next step.
+            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via M-Pesa, card, Airtel Money or PesaLink on the next step.
           </p>
         </div>
 
@@ -1766,11 +2266,14 @@ export function TierPerksSheet({
                     </span>
                     <span className="tier-method-radio">{method === 'mpesa' ? '●' : '○'}</span>
                   </button>
-                  <button type="button" className={'tier-payment-method' + (method === 'card' ? ' selected' : '')} onClick={() => { setMethod('card'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); }}>
+                  <button type="button" className={'tier-payment-method' + (method === 'card' ? ' selected' : '')} onClick={() => { setMethod('card'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); setPesalinkPayment(null); }}>
                     <span className="tier-method-icon card">▰</span><span><strong>Debit or credit card</strong><small>Paystack card-only checkout</small></span><span className="tier-method-radio">{method === 'card' ? '●' : '○'}</span>
                   </button>
-                  <button type="button" className={'tier-payment-method' + (method === 'airtel' ? ' selected' : '')} onClick={() => { setMethod('airtel'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); }}>
+                  <button type="button" className={'tier-payment-method' + (method === 'airtel' ? ' selected' : '')} onClick={() => { setMethod('airtel'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); setPesalinkPayment(null); }}>
                     <span className="tier-method-icon">A</span><span><strong>Airtel Money</strong><small>Get a payment prompt on your Airtel line</small></span><span className="tier-method-radio">{method === 'airtel' ? '●' : '○'}</span>
+                  </button>
+                  <button type="button" className={'tier-payment-method' + (method === 'pesalink' ? ' selected' : '')} onClick={() => { setMethod('pesalink'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); setPesalinkPayment(null); }}>
+                    <span className="tier-method-icon card">P</span><span><strong>PesaLink</strong><small>Pay from your bank using a temporary account</small></span><span className="tier-method-radio">{method === 'pesalink' ? '●' : '○'}</span>
                   </button>
                 </div>
 
@@ -1826,18 +2329,30 @@ export function TierPerksSheet({
                   </form>
                 )}
 
-                {method === 'airtel' && paystackStatus === 'pending' && (
+                {(method === 'airtel' || method === 'pesalink') && paystackStatus === 'pending' && (
                   <div className="mpesa-waiting-panel" role="status" aria-live="polite">
                     <span className="mpesa-waiting-spinner" aria-hidden="true" />
-                    <strong>Approve the Airtel Money prompt</strong>
+                    <strong>{method === 'airtel' ? 'Approve the Airtel Money prompt' : 'Complete your PesaLink transfer'}</strong>
                     <p>{paystackMessage}</p>
+                    {method === 'pesalink' && pesalinkPayment && (
+                      <div className="tier-checkout-form" style={{ textAlign: 'left', marginTop: 12 }}>
+                        <strong>{pesalinkPayment.bankName}</strong>
+                        {pesalinkPayment.accountName && <span>Account name: {pesalinkPayment.accountName}</span>}
+                        <label>Temporary account number</label>
+                        <strong className="tabular-nums" style={{ fontSize: 20, letterSpacing: 1 }}>{pesalinkPayment.accountNumber || 'Waiting for account details…'}</strong>
+                        <label>Payment reference / narration</label>
+                        <strong className="tabular-nums">{pesalinkPayment.transactionReference}</strong>
+                        {pesalinkPayment.accountExpiresAt && <small>Account expires: {new Date(pesalinkPayment.accountExpiresAt).toLocaleString()}</small>}
+                        <p>{pesalinkPayment.instructions}</p>
+                      </div>
+                    )}
                     <small>Waiting for Paystack to confirm your payment…</small>
                   </div>
                 )}
-                {method === 'airtel' && paystackStatus === 'failed' && (
+                {(method === 'airtel' || method === 'pesalink') && paystackStatus === 'failed' && (
                   <div className="mpesa-failed-panel" role="alert">
                     <strong>Payment not completed</strong><p>{paystackMessage}</p>
-                    <button type="button" className="btn-secondary" onClick={() => { setPaystackStatus('idle'); setPaystackReference(''); }}>Try again</button>
+                    <button type="button" className="btn-secondary" onClick={() => { setPaystackStatus('idle'); setPaystackReference(''); setPesalinkPayment(null); }}>Try again</button>
                   </div>
                 )}
                 {method === 'airtel' && paystackStatus === 'idle' && (
@@ -1847,6 +2362,14 @@ export function TierPerksSheet({
                     <label htmlFor="velo-airtel-phone">Airtel Money phone number</label>
                     <input id="velo-airtel-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="07XX XXX XXX" value={airtelPhone} onChange={e => setAirtelPhone(e.target.value)} required disabled={checkoutBusy} />
                     <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>{checkoutBusy ? 'Sending Airtel prompt…' : 'Pay ' + (selectedPrice?.formatted || '') + ' with Airtel Money'}</button>
+                  </form>
+                )}
+                {method === 'pesalink' && paystackStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
+                    <label htmlFor="velo-pesalink-email">Email address</label>
+                    <input id="velo-pesalink-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} required disabled={checkoutBusy} />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>{checkoutBusy ? 'Preparing PesaLink…' : 'Continue to PesaLink'}</button>
+                    <p className="tier-secure-note">Pay the exact amount to the temporary account details Paystack provides. Use the transaction reference as narration.</p>
                   </form>
                 )}
                 {method === 'card' && (

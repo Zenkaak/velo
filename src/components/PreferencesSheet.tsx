@@ -244,7 +244,13 @@ export default function PreferencesSheet({
           </svg>
           <span>My Preferences</span>
         </button>
-        <button type="button" className="btn-text-action" style={{ fontWeight: 600, fontSize: 14, color: 'var(--ink)' }} onClick={onClose}>
+        <button
+          type="button"
+          className="btn-text-action"
+          style={{ fontWeight: 600, fontSize: 14, color: 'var(--ink)' }}
+          onClick={onClose}
+          aria-label="Done and close preferences"
+        >
           {saving ? <VeloInlineSpinner size={13} label="Saving…" /> : 'Done'}
         </button>
       </div>

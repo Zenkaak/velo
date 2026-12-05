@@ -1252,6 +1252,7 @@ export default function ProfilePage() {
                 className="btn-dark-pill"
                 style={{ width: 28, height: 28, minHeight: 28, padding: 0, borderRadius: '50%', fontSize: 16 }}
                 aria-label="Add photo prompt"
+                title="Add photo prompt"
                 onClick={() => setPhotoPromptOpen(true)}
               >
                 +
@@ -1302,6 +1303,7 @@ export default function ProfilePage() {
                 className="btn-dark-pill"
                 style={{ width: 28, height: 28, minHeight: 28, padding: 0, borderRadius: '50%', fontSize: 16 }}
                 aria-label="Add an interest"
+                title="Add an interest"
                 onClick={() => setInterestSheetTab('interests')}
               >
                 +

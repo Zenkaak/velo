@@ -381,10 +381,7 @@ export default function SettingsView({
         <button
           type="button"
           className="settings-quick-tile"
-          onClick={() => {
-            setTierPromptReason('Super Likes and Unlimited Rewinds are included in VELO Gold — along with See Who Likes You.');
-            setActiveTierModal('gold');
-          }}
+          onClick={() => setShowSuperLikesSheet(true)}
         >
           <span className="settings-quick-tile-icon is-blue" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="#3b82f6">

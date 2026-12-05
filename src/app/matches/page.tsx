@@ -516,7 +516,9 @@ export default function MatchesPage() {
 
                     <div className="chat-thread-end">
                       {!sentByMe && match.latestMessage && (
-                        <span className="chat-your-turn-pill">Your Turn</span>
+                        <span className="chat-your-turn-pill" aria-label="Your turn to reply">
+                          Your Turn
+                        </span>
                       )}
                       <div className="inbox-menu-wrap">
                         <button
