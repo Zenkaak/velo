@@ -1081,12 +1081,16 @@ export function TierPerksSheet({
 export function LocationPassportSheet({
   currentCity,
   selectedCityFilter,
+  passportUnlocked,
   onSelectCity,
+  onRequireUpgrade,
   onClose,
 }: {
   currentCity: string;
   selectedCityFilter: string;
+  passportUnlocked: boolean;
   onSelectCity: (city: string) => void;
+  onRequireUpgrade: () => void;
   onClose: () => void;
 }) {
   const [customCity, setCustomCity] = useState(selectedCityFilter);
@@ -1103,7 +1107,7 @@ export function LocationPassportSheet({
         <button type="button" className="report-close" onClick={onClose} aria-label="Close">
           ×
         </button>
-        <span className="eyebrow-line">Passport Mode · Free</span>
+        <span className="eyebrow-line">Passport Mode · {passportUnlocked ? 'Unlocked' : 'VELO Plus'}</span>
         <h2>Change Location</h2>
         <p className="report-lead">Swipe and connect with members in any city without changing your real neighborhood.</p>
 
@@ -1133,6 +1137,10 @@ export function LocationPassportSheet({
                 type="button"
                 className={`location-row-card${active ? ' active' : ''}`}
                 onClick={() => {
+                  if (!passportUnlocked) {
+                    onRequireUpgrade();
+                    return;
+                  }
                   onSelectCity(cityName);
                   onClose();
                 }}
@@ -1151,6 +1159,10 @@ export function LocationPassportSheet({
           style={{ display: 'flex', gap: 8 }}
           onSubmit={e => {
             e.preventDefault();
+            if (!passportUnlocked) {
+              onRequireUpgrade();
+              return;
+            }
             onSelectCity(customCity.trim());
             onClose();
           }}
