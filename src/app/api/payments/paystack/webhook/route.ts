@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 export async function POST(request: NextRequest) {
   const routerSecret = process.env.VELO_PAYSTACK_ROUTER_SECRET || '';
   const suppliedSignature = request.headers.get('x-velo-router-signature') || '';
-  if (routerSecret.length < 32 || !/^[a-f0-9]{64}$/i.test(suppliedSignature)) {
+  if (!/^[a-f0-9]{64}$/i.test(routerSecret) || !/^[a-f0-9]{64}$/i.test(suppliedSignature)) {
     return NextResponse.json({ error: 'Unauthorized webhook relay.' }, { status: 401 });
   }
 
