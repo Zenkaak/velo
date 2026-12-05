@@ -590,9 +590,7 @@ export default function ProfilePage() {
 
   const hasValidPreview = isSafeImageUrl(preview) && !previewError;
   const safeTier = verifiedTier;
-  const boostIsActive = mounted && Boolean(
-    settings.boostExpiresAt && !Number.isNaN(new Date(settings.boostExpiresAt).getTime()) && new Date(settings.boostExpiresAt).getTime() > Date.now()
-  );
+  const boostIsActive = false;
 
   const profileProgress = [
     name.trim(),
