@@ -20,7 +20,6 @@ export type MyPhotosEditorProps = {
 };
 
 const TOTAL_SLOTS = 9;
-const RECOMMENDED_COUNT = 6;
 
 const QUICK_CAPTIONS = [
   'Taken on a recent hike',
@@ -96,7 +95,6 @@ export default function MyPhotosEditor({
   onReorderPhotos,
   onSaveCaption,
 }: MyPhotosEditorProps) {
-  const [bannerDismissed, setBannerDismissed] = useState(false);
   const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
   const [captionTarget, setCaptionTarget] = useState<{ url: string; index: number } | null>(null);
   const [captionDraft, setCaptionDraft] = useState('');
@@ -135,32 +133,6 @@ export default function MyPhotosEditor({
   }, [open, onClose, captionTarget, tipsOpen]);
 
   if (!open || typeof document === 'undefined') return null;
-
-  const filledCount = photos.length;
-  const neededForSix = Math.max(0, RECOMMENDED_COUNT - filledCount);
-  const remainingTotal = Math.max(0, TOTAL_SLOTS - filledCount);
-
-  let tipTitle = 'All 9 photos added. Looking sharp.';
-  let tipLead = 'Tap any quote icon to add a short caption, or drag photos to reorder.';
-  let tipHighlight = '';
-  let tipTail = '';
-
-  if (filledCount === 0) {
-    tipTitle = "Let's add 6 photos, including a photo of you on a hike.";
-    tipLead = 'Add a ';
-    tipHighlight = 'photo of you on a hike';
-    tipTail = ' from a recent trip, if you have one.';
-  } else if (neededForSix > 0) {
-    tipTitle = `Let's add ${neededForSix} more photo${neededForSix === 1 ? '' : 's'}, including a photo of you on a hike.`;
-    tipLead = 'Add a ';
-    tipHighlight = 'photo of you on a hike';
-    tipTail = ' from a recent trip, if you have one.';
-  } else if (remainingTotal > 0) {
-    tipTitle = `Add up to ${remainingTotal} more photo${remainingTotal === 1 ? '' : 's'} to round out your profile.`;
-    tipLead = 'Mix in a ';
-    tipHighlight = 'candid outdoor moment';
-    tipTail = ' from a recent trip, if you have one.';
-  }
 
   function openCaptionModal(url: string, index: number) {
     setCaptionTarget({ url, index });
@@ -217,7 +189,7 @@ export default function MyPhotosEditor({
         <input
           ref={addInputRef}
           type="file"
-          className="sr-only"
+          className="sr-only-input"
           accept="image/jpeg,image/png,image/webp"
           onChange={event => {
             const file = event.target.files?.[0];
@@ -229,7 +201,7 @@ export default function MyPhotosEditor({
         <input
           ref={replaceInputRef}
           type="file"
-          className="sr-only"
+          className="sr-only-input"
           accept="image/jpeg,image/png,image/webp"
           onChange={event => {
             const file = event.target.files?.[0];
@@ -241,41 +213,6 @@ export default function MyPhotosEditor({
             }
           }}
         />
-
-        {!bannerDismissed && (
-          <section className="my-photos-tip-card" aria-label="Photo recommendation">
-            <span className="my-photos-tip-info" aria-hidden="true">
-              i
-            </span>
-            <div className="my-photos-tip-copy">
-              <strong>{tipTitle}</strong>
-              <p>
-                {tipLead}
-                {tipHighlight && <b>{tipHighlight}</b>}
-                {tipTail}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="my-photos-tip-close"
-              onClick={() => setBannerDismissed(true)}
-              aria-label="Dismiss tip"
-            >
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 14 14"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="M2.5 2.5 11.5 11.5M11.5 2.5 2.5 11.5" />
-              </svg>
-            </button>
-          </section>
-        )}
 
         <div className="my-photos-grid" role="list" aria-label="Profile photos">
           {Array.from({ length: TOTAL_SLOTS }, (_, index) => {

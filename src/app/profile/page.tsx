@@ -755,12 +755,6 @@ export default function ProfilePage() {
   const totalPhotosCount = (hasValidPreview ? 1 : 0) + extras.extraPhotos.length;
   const isVideoVerified = Boolean(profile?.is_verified);
   const verifiedAtIso = isVideoVerified ? profile?.verified_at || '' : '';
-  const verifiedDateLabel = useMemo(() => {
-    if (!mounted || !verifiedAtIso) return '';
-    const d = new Date(verifiedAtIso);
-    if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-  }, [mounted, verifiedAtIso]);
 
   return (
     <div className="member-shell">
@@ -1057,42 +1051,31 @@ export default function ProfilePage() {
               </p>
             )}
 
-            <section
-              className={`profile-verify-card${isVideoVerified ? ' is-verified' : ''}`}
-              aria-label="Video Verification"
-            >
-              <div className="profile-verify-left">
-                <div className="profile-verify-icon" aria-hidden="true">
-                  {isVideoVerified ? (
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 2l2.4 2.1 3.1-.4.9 3 2.7 1.6-.6 3.1 1.6 2.7-2.1 2.4.4 3.1-3 .9-1.6 2.7-3.1-.6-2.7 1.6-2.4-2.1-3.1.4-.9-3-2.7-1.6.6-3.1L2 12l2.1-2.4-.4-3.1 3-.9 1.6-2.7 3.1.6L12 2zm-1.1 13.4l5.2-5.2-1.4-1.4-3.8 3.8-1.8-1.8-1.4 1.4 3.2 3.2z" />
-                    </svg>
-                  ) : (
+            {!isVideoVerified && (
+              <section className="profile-verify-card" aria-label="Video Verification">
+                <div className="profile-verify-left">
+                  <div className="profile-verify-icon" aria-hidden="true">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M15 10l4.553-2.276A1 1 0 0 1 21 8.618v6.764a1 1 0 0 1-1.447.894L15 14" />
                       <rect x="3" y="6" width="12" height="12" rx="2.5" />
                     </svg>
-                  )}
+                  </div>
+                  <div className="profile-verify-copy">
+                    <strong>Verify with live video</strong>
+                    <span>
+                      Complete a quick 10-second live camera check to earn your blue verified tick.
+                    </span>
+                  </div>
                 </div>
-                <div className="profile-verify-copy">
-                  <strong>
-                    {isVideoVerified ? 'Video Verified' : 'Verify with live video'}
-                  </strong>
-                  <span>
-                    {isVideoVerified
-                      ? `Your blue tick is active${verifiedDateLabel ? ` · Verified ${verifiedDateLabel}` : ''}.`
-                      : 'Complete a quick 10-second live camera check to earn your blue verified tick.'}
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                className={`profile-verify-btn${isVideoVerified ? ' is-ghost' : ''}`}
-                onClick={() => setVerifyModalOpen(true)}
-              >
-                {isVideoVerified ? 'Re-verify' : 'Verify now'}
-              </button>
-            </section>
+                <button
+                  type="button"
+                  className="profile-verify-btn"
+                  onClick={() => setVerifyModalOpen(true)}
+                >
+                  Verify now
+                </button>
+              </section>
+            )}
 
             <h2 className="profile-section-heading profile-photos-heading">My Photos</h2>
             <section className="profile-photos-card profile-photos-strip-card" aria-label="My Photos">
@@ -1674,43 +1657,45 @@ export default function ProfilePage() {
           />
         )}
 
-        <VideoVerificationModal
-          open={verifyModalOpen}
-          alreadyVerified={isVideoVerified}
-          verifiedAt={verifiedAtIso}
-          onClose={() => setVerifyModalOpen(false)}
-          onVerified={({ verifiedAt: stampedAt }) => {
-            const nextProfile: Profile | null = profile
-              ? { ...profile, is_verified: true, verified_at: stampedAt }
-              : profile;
-            const nextExtras: VeloProfileExtras = {
-              ...extras,
-              isVerified: true,
-              verifiedAt: stampedAt,
-              verificationEngine: 'mediapipe_face_landmarker',
-            };
-            if (nextProfile) setProfile(nextProfile);
-            setExtras(nextExtras);
-            writeLocalState(PROFILE_EXTRAS_KEY, nextExtras);
-            if (nextProfile?.id) {
-              try {
-                window.localStorage.setItem(
-                  PROFILE_CACHE_KEY,
-                  JSON.stringify({
-                    id: nextProfile.id,
-                    profile: nextProfile,
-                    preferences: prefs,
-                    settings,
-                    extras: nextExtras,
-                  })
-                );
-              } catch {
-                // Ignore local cache write errors
+        {!isVideoVerified && (
+          <VideoVerificationModal
+            open={verifyModalOpen}
+            alreadyVerified={false}
+            verifiedAt={verifiedAtIso}
+            onClose={() => setVerifyModalOpen(false)}
+            onVerified={({ verifiedAt: stampedAt }) => {
+              const nextProfile: Profile | null = profile
+                ? { ...profile, is_verified: true, verified_at: stampedAt }
+                : profile;
+              const nextExtras: VeloProfileExtras = {
+                ...extras,
+                isVerified: true,
+                verifiedAt: stampedAt,
+                verificationEngine: 'mediapipe_face_landmarker',
+              };
+              if (nextProfile) setProfile(nextProfile);
+              setExtras(nextExtras);
+              writeLocalState(PROFILE_EXTRAS_KEY, nextExtras);
+              if (nextProfile?.id) {
+                try {
+                  window.localStorage.setItem(
+                    PROFILE_CACHE_KEY,
+                    JSON.stringify({
+                      id: nextProfile.id,
+                      profile: nextProfile,
+                      preferences: prefs,
+                      settings,
+                      extras: nextExtras,
+                    })
+                  );
+                } catch {
+                  // Ignore local cache write errors
+                }
               }
-            }
-            setMessage('Video verification passed — your blue verified tick is now active.');
-          }}
-        />
+              setMessage('Video verification passed — your blue verified tick is now active.');
+            }}
+          />
+        )}
       </main>
     </div>
   );

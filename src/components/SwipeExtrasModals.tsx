@@ -971,14 +971,6 @@ export function SuperLikesSheet({
   const [paystackReference, setPaystackReference] = useState('');
   const [paystackStatus, setPaystackStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
   const [paystackMessage, setPaystackMessage] = useState('');
-  const [pesalinkPayment, setPesalinkPayment] = useState<{
-    bankName: string;
-    accountName: string;
-    accountNumber: string;
-    transactionReference: string;
-    accountExpiresAt: string | null;
-    instructions: string;
-  } | null>(null);
   const [showPaymentBurst, setShowPaymentBurst] = useState(false);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
 
@@ -1115,16 +1107,6 @@ export function SuperLikesSheet({
       setPaystackStatus('pending');
       if (method === 'airtel') {
         setPaystackMessage(data.displayText || 'Approve the payment prompt on your Airtel Money phone.');
-      } else {
-        setPesalinkPayment({
-          bankName: String(data.bankName || 'PesaLink'),
-          accountName: String(data.accountName || ''),
-          accountNumber: String(data.accountNumber || ''),
-          transactionReference: String(data.transactionReference || data.reference),
-          accountExpiresAt: data.accountExpiresAt ? String(data.accountExpiresAt) : null,
-          instructions: String(data.instructions || 'Transfer the exact amount and use the payment reference as narration.'),
-        });
-        setPaystackMessage('Use the temporary account details below to complete your PesaLink transfer.');
       }
       setCheckoutBusy(false);
     } catch (error) {
@@ -1286,7 +1268,7 @@ export function SuperLikesSheet({
 
           <p className="plan-terms-copy">
             By tapping Continue, you confirm your pack selection and agree to our{' '}
-            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via M-Pesa, card, Airtel Money or PesaLink on the next step.
+            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via M-Pesa, card, or Airtel Money on the next step.
           </p>
         </div>
 
@@ -1349,7 +1331,6 @@ export function SuperLikesSheet({
                       setCheckoutMessage('');
                       setPaystackStatus('idle');
                       setPaystackReference('');
-                      setPesalinkPayment(null);
                     }}
                   >
                     <span className="tier-method-icon">M</span>
@@ -1368,7 +1349,6 @@ export function SuperLikesSheet({
                       setCheckoutMessage('');
                       setPaystackStatus('idle');
                       setPaystackReference('');
-                      setPesalinkPayment(null);
                     }}
                   >
                     <span className="tier-method-icon card">▰</span>
@@ -1387,7 +1367,6 @@ export function SuperLikesSheet({
                       setCheckoutMessage('');
                       setPaystackStatus('idle');
                       setPaystackReference('');
-                      setPesalinkPayment(null);
                     }}
                   >
                     <span className="tier-method-icon">A</span>
@@ -1396,25 +1375,6 @@ export function SuperLikesSheet({
                       <small>Get a payment prompt on your Airtel line</small>
                     </span>
                     <span className="tier-method-radio">{method === 'airtel' ? '●' : '○'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={'tier-payment-method' + (method === 'pesalink' ? ' selected' : '')}
-                    onClick={() => {
-                      setMethod('pesalink');
-                      setCheckoutError('');
-                      setCheckoutMessage('');
-                      setPaystackStatus('idle');
-                      setPaystackReference('');
-                      setPesalinkPayment(null);
-                    }}
-                  >
-                    <span className="tier-method-icon card">P</span>
-                    <span>
-                      <strong>PesaLink</strong>
-                      <small>Pay from your bank using a temporary account</small>
-                    </span>
-                    <span className="tier-method-radio">{method === 'pesalink' ? '●' : '○'}</span>
                   </button>
                 </div>
 
@@ -1468,34 +1428,16 @@ export function SuperLikesSheet({
                   </form>
                 )}
 
-                {(method === 'airtel' || method === 'pesalink') && paystackStatus === 'pending' && (
+                {method === 'airtel' && paystackStatus === 'pending' && (
                   <div className="mpesa-waiting-panel" role="status" aria-live="polite">
                     <span className="mpesa-waiting-spinner" aria-hidden="true" />
-                    <strong>
-                      {method === 'airtel' ? 'Approve the Airtel Money prompt' : 'Complete your PesaLink transfer'}
-                    </strong>
+                    <strong>Approve the Airtel Money prompt</strong>
                     <p>{paystackMessage}</p>
-                    {method === 'pesalink' && pesalinkPayment && (
-                      <div className="tier-checkout-form" style={{ textAlign: 'left', marginTop: 12 }}>
-                        <strong>{pesalinkPayment.bankName}</strong>
-                        {pesalinkPayment.accountName && <span>Account name: {pesalinkPayment.accountName}</span>}
-                        <label>Temporary account number</label>
-                        <strong className="tabular-nums" style={{ fontSize: 20, letterSpacing: 1 }}>
-                          {pesalinkPayment.accountNumber || 'Waiting for account details…'}
-                        </strong>
-                        <label>Payment reference / narration</label>
-                        <strong className="tabular-nums">{pesalinkPayment.transactionReference}</strong>
-                        {pesalinkPayment.accountExpiresAt && (
-                          <small>Account expires: {new Date(pesalinkPayment.accountExpiresAt).toLocaleString()}</small>
-                        )}
-                        <p>{pesalinkPayment.instructions}</p>
-                      </div>
-                    )}
                     <small>Waiting for Paystack to confirm your payment…</small>
                   </div>
                 )}
 
-                {(method === 'airtel' || method === 'pesalink') && paystackStatus === 'failed' && (
+                {method === 'airtel' && paystackStatus === 'failed' && (
                   <div className="mpesa-failed-panel" role="alert">
                     <strong>Payment not completed</strong>
                     <p>{paystackMessage}</p>
@@ -1505,7 +1447,6 @@ export function SuperLikesSheet({
                       onClick={() => {
                         setPaystackStatus('idle');
                         setPaystackReference('');
-                        setPesalinkPayment(null);
                       }}
                     >
                       Try again
@@ -1542,29 +1483,6 @@ export function SuperLikesSheet({
                     <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
                       {checkoutBusy ? 'Sending Airtel prompt…' : `Pay ${activePack.total} with Airtel Money`}
                     </button>
-                  </form>
-                )}
-
-                {method === 'pesalink' && paystackStatus === 'idle' && (
-                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
-                    <label htmlFor="superlike-pesalink-email">Email address</label>
-                    <input
-                      id="superlike-pesalink-email"
-                      type="email"
-                      inputMode="email"
-                      autoComplete="email"
-                      placeholder="you@example.com"
-                      value={email}
-                      onChange={e => setEmail(e.target.value)}
-                      required
-                      disabled={checkoutBusy}
-                    />
-                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
-                      {checkoutBusy ? 'Preparing PesaLink…' : 'Continue to PesaLink'}
-                    </button>
-                    <p className="tier-secure-note">
-                      Pay the exact amount to the temporary account details Paystack provides. Use the transaction reference as narration.
-                    </p>
                   </form>
                 )}
 
@@ -1685,7 +1603,7 @@ function computeSavePercent(durations: MembershipDurationPrice[] | undefined, da
   return days === 30 ? 'Save 50%' : 'Save 75%';
 }
 
-type CheckoutMethod = 'mpesa' | 'card' | 'airtel' | 'pesalink';
+type CheckoutMethod = 'mpesa' | 'card' | 'airtel';
 
 const DURATION_LIST = [7, 30, 180] as const;
 
@@ -1718,9 +1636,6 @@ export function TierPerksSheet({
   const [paystackReference, setPaystackReference] = useState('');
   const [paystackStatus, setPaystackStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
   const [paystackMessage, setPaystackMessage] = useState('');
-  const [pesalinkPayment, setPesalinkPayment] = useState<{
-    bankName: string; accountName: string; accountNumber: string; transactionReference: string; accountExpiresAt: string | null; instructions: string;
-  } | null>(null);
   const [showPaymentBurst, setShowPaymentBurst] = useState(false);
 
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -1977,16 +1892,6 @@ export function TierPerksSheet({
       setPaystackStatus('pending');
       if (method === 'airtel') {
         setPaystackMessage(data.displayText || 'Approve the payment prompt on your Airtel Money phone.');
-      } else {
-        setPesalinkPayment({
-          bankName: String(data.bankName || 'PesaLink'),
-          accountName: String(data.accountName || ''),
-          accountNumber: String(data.accountNumber || ''),
-          transactionReference: String(data.transactionReference || data.reference),
-          accountExpiresAt: data.accountExpiresAt ? String(data.accountExpiresAt) : null,
-          instructions: String(data.instructions || 'Transfer the exact amount and use the payment reference as narration.'),
-        });
-        setPaystackMessage('Use the temporary account details below to complete your PesaLink transfer.');
       }
       setCheckoutBusy(false);
     } catch (error) {
@@ -2190,7 +2095,7 @@ export function TierPerksSheet({
 
           <p className="plan-terms-copy">
             By tapping Continue, you confirm your plan selection and agree to our{' '}
-            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via M-Pesa, card, Airtel Money or PesaLink on the next step.
+            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via M-Pesa, card, or Airtel Money on the next step.
           </p>
         </div>
 
@@ -2256,7 +2161,6 @@ export function TierPerksSheet({
                       setCheckoutMessage('');
                       setPaystackStatus('idle');
                       setPaystackReference('');
-                      setPesalinkPayment(null);
                     }}
                   >
                     <span className="tier-method-icon">M</span>
@@ -2266,14 +2170,11 @@ export function TierPerksSheet({
                     </span>
                     <span className="tier-method-radio">{method === 'mpesa' ? '●' : '○'}</span>
                   </button>
-                  <button type="button" className={'tier-payment-method' + (method === 'card' ? ' selected' : '')} onClick={() => { setMethod('card'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); setPesalinkPayment(null); }}>
+                  <button type="button" className={'tier-payment-method' + (method === 'card' ? ' selected' : '')} onClick={() => { setMethod('card'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); }}>
                     <span className="tier-method-icon card">▰</span><span><strong>Debit or credit card</strong><small>Paystack card-only checkout</small></span><span className="tier-method-radio">{method === 'card' ? '●' : '○'}</span>
                   </button>
-                  <button type="button" className={'tier-payment-method' + (method === 'airtel' ? ' selected' : '')} onClick={() => { setMethod('airtel'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); setPesalinkPayment(null); }}>
+                  <button type="button" className={'tier-payment-method' + (method === 'airtel' ? ' selected' : '')} onClick={() => { setMethod('airtel'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); }}>
                     <span className="tier-method-icon">A</span><span><strong>Airtel Money</strong><small>Get a payment prompt on your Airtel line</small></span><span className="tier-method-radio">{method === 'airtel' ? '●' : '○'}</span>
-                  </button>
-                  <button type="button" className={'tier-payment-method' + (method === 'pesalink' ? ' selected' : '')} onClick={() => { setMethod('pesalink'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); setPesalinkPayment(null); }}>
-                    <span className="tier-method-icon card">P</span><span><strong>PesaLink</strong><small>Pay from your bank using a temporary account</small></span><span className="tier-method-radio">{method === 'pesalink' ? '●' : '○'}</span>
                   </button>
                 </div>
 
@@ -2329,30 +2230,18 @@ export function TierPerksSheet({
                   </form>
                 )}
 
-                {(method === 'airtel' || method === 'pesalink') && paystackStatus === 'pending' && (
+                {method === 'airtel' && paystackStatus === 'pending' && (
                   <div className="mpesa-waiting-panel" role="status" aria-live="polite">
                     <span className="mpesa-waiting-spinner" aria-hidden="true" />
-                    <strong>{method === 'airtel' ? 'Approve the Airtel Money prompt' : 'Complete your PesaLink transfer'}</strong>
+                    <strong>Approve the Airtel Money prompt</strong>
                     <p>{paystackMessage}</p>
-                    {method === 'pesalink' && pesalinkPayment && (
-                      <div className="tier-checkout-form" style={{ textAlign: 'left', marginTop: 12 }}>
-                        <strong>{pesalinkPayment.bankName}</strong>
-                        {pesalinkPayment.accountName && <span>Account name: {pesalinkPayment.accountName}</span>}
-                        <label>Temporary account number</label>
-                        <strong className="tabular-nums" style={{ fontSize: 20, letterSpacing: 1 }}>{pesalinkPayment.accountNumber || 'Waiting for account details…'}</strong>
-                        <label>Payment reference / narration</label>
-                        <strong className="tabular-nums">{pesalinkPayment.transactionReference}</strong>
-                        {pesalinkPayment.accountExpiresAt && <small>Account expires: {new Date(pesalinkPayment.accountExpiresAt).toLocaleString()}</small>}
-                        <p>{pesalinkPayment.instructions}</p>
-                      </div>
-                    )}
                     <small>Waiting for Paystack to confirm your payment…</small>
                   </div>
                 )}
-                {(method === 'airtel' || method === 'pesalink') && paystackStatus === 'failed' && (
+                {method === 'airtel' && paystackStatus === 'failed' && (
                   <div className="mpesa-failed-panel" role="alert">
                     <strong>Payment not completed</strong><p>{paystackMessage}</p>
-                    <button type="button" className="btn-secondary" onClick={() => { setPaystackStatus('idle'); setPaystackReference(''); setPesalinkPayment(null); }}>Try again</button>
+                    <button type="button" className="btn-secondary" onClick={() => { setPaystackStatus('idle'); setPaystackReference(''); }}>Try again</button>
                   </div>
                 )}
                 {method === 'airtel' && paystackStatus === 'idle' && (
@@ -2362,14 +2251,6 @@ export function TierPerksSheet({
                     <label htmlFor="velo-airtel-phone">Airtel Money phone number</label>
                     <input id="velo-airtel-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="07XX XXX XXX" value={airtelPhone} onChange={e => setAirtelPhone(e.target.value)} required disabled={checkoutBusy} />
                     <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>{checkoutBusy ? 'Sending Airtel prompt…' : 'Pay ' + (selectedPrice?.formatted || '') + ' with Airtel Money'}</button>
-                  </form>
-                )}
-                {method === 'pesalink' && paystackStatus === 'idle' && (
-                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
-                    <label htmlFor="velo-pesalink-email">Email address</label>
-                    <input id="velo-pesalink-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} required disabled={checkoutBusy} />
-                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>{checkoutBusy ? 'Preparing PesaLink…' : 'Continue to PesaLink'}</button>
-                    <p className="tier-secure-note">Pay the exact amount to the temporary account details Paystack provides. Use the transaction reference as narration.</p>
                   </form>
                 )}
                 {method === 'card' && (
