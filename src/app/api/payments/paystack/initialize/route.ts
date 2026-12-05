@@ -119,6 +119,7 @@ export async function POST(request: NextRequest) {
     bankName: payload.bankName || null,
     accountName: payload.accountName || null,
     accountNumber: payload.accountNumber || null,
+    transactionReference: payload.transactionReference || reference,
     accountExpiresAt: payload.accountExpiresAt || null,
     instructions: payload.instructions || null,
     reference,
