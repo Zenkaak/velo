@@ -336,7 +336,7 @@ export default function MatchesPage() {
                     (likesUnlocked ? (
                       <Link href="/notifications" className="chat-match-card">
                         <div className="chat-match-frame is-gold">
-                          <img src="/portraits/lady-1.jpg" alt="" />
+                          <Image unoptimized width={800} height={1000} src="/portraits/lady-1.jpg" alt="" />
                         </div>
                         <strong className="tabular-nums">
                           {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
@@ -349,7 +349,7 @@ export default function MatchesPage() {
                         onClick={() => setUpgradeTierOpen(true)}
                       >
                         <div className="chat-match-frame is-gold is-blurred">
-                          <img src="/portraits/lady-1.jpg" alt="" />
+                          <Image unoptimized width={800} height={1000} src="/portraits/lady-1.jpg" alt="" />
                         </div>
                         <strong className="tabular-nums">
                           {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
@@ -432,7 +432,7 @@ export default function MatchesPage() {
                 >
                   <span className="chat-thread-avatar-wrap">
                     <span className="chat-thread-avatar is-blurred">
-                      <img src="/portraits/lady-2.jpg" alt="" />
+                      <Image unoptimized width={800} height={1000} src="/portraits/lady-2.jpg" alt="" />
                     </span>
                     <span className="chat-online-dot" aria-hidden="true" />
                   </span>
