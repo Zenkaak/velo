@@ -1482,20 +1482,6 @@ export default function ProfilePage() {
         {boostSheetOpen && (
           <BoostSheet
             boostActive={boostIsActive}
-            onActivate={(mode, durationMins) => {
-              const nextSettings: VeloSettingsState = {
-                ...settings,
-                boostExpiresAt: new Date(Date.now() + (durationMins ?? 30) * 60 * 1000).toISOString(),
-              };
-              setSettings(nextSettings);
-              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-              if (profile?.id) {
-                void saveMemberSettings(createClient(), profile.id, { settings: nextSettings }).catch(err =>
-                  setMessage(err instanceof Error ? err.message : 'Could not sync boost status.')
-                );
-              }
-              setMessage(`${mode === 'super' ? 'Super Boost' : mode === 'primetime' ? 'Primetime Boost' : 'Boost'} activated!`);
-            }}
             onOpenGold={() => setTierSheetOpen(true)}
             onClose={() => setBoostSheetOpen(false)}
           />
