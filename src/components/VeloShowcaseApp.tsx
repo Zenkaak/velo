@@ -2915,12 +2915,6 @@ export default function VeloShowcaseApp() {
             setFeedMode('foryou');
             setPrefsOpen(false);
           }}
-          onUpgradeTier={tier => {
-            const nextSettings = { ...settings, membershipTier: tier };
-            setSettings(nextSettings);
-            writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-            setToast(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked!`);
-          }}
           onClose={() => setPrefsOpen(false)}
         />
       )}
@@ -3000,11 +2994,6 @@ export default function VeloShowcaseApp() {
       {boostOpen && (
         <BoostSheet
           boostActive={boostActive}
-          onActivate={(mode = 'boost', durationMinutes = 30) => {
-            setBoostActive(true);
-            const label = mode === 'super' ? 'Super Boost' : mode === 'primetime' ? 'Primetime Boost' : 'Boost';
-            setToast(`${label} spotlight activated for ${durationMinutes >= 60 ? `${durationMinutes / 60} hours` : `${durationMinutes} minutes`}!`);
-          }}
           onOpenGold={() => {
             setBoostOpen(false);
             setTierOpen(true);
@@ -3017,12 +3006,6 @@ export default function VeloShowcaseApp() {
         <TierPerksSheet
           initialTier="gold"
           promptReason={tierPrompt}
-          onConfirm={tier => {
-            const nextSettings = { ...settings, membershipTier: tier };
-            setSettings(nextSettings);
-            writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-            setToast(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked!`);
-          }}
           onClose={() => {
             setTierOpen(false);
             setTierPrompt(undefined);
