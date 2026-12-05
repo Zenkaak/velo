@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const routerSecret = process.env.VELO_PAYSTACK_ROUTER_SECRET || '';
-  if (!url || !anonKey || !serviceKey || routerSecret.length < 32) {
+  if (!url || !anonKey || !serviceKey || !/^[a-f0-9]{64}$/i.test(routerSecret)) {
     return NextResponse.json({ error: 'Payment service is not configured.' }, { status: 503 });
   }
 
