@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
       checkoutRequestId: result.CheckoutRequestID,
       amount: amountKes,
       currency: 'KES',
-      message: result.CustomerMessage || 'Check your phone and enter your M-Pesa PIN.',
+      message: 'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete your request.',
     });
   } catch (error) {
     await admin.rpc('mark_velo_payment_initialization_failed', { p_reference: reference });
