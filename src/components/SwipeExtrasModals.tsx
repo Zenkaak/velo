@@ -461,12 +461,10 @@ export function PhotoPromptSheet({
 
 export function BoostSheet({
   boostActive,
-  onActivate,
   onOpenGold,
   onClose,
 }: {
   boostActive: boolean;
-  onActivate: (mode?: BoostKind, durationMinutes?: number) => void;
   onOpenGold?: () => void;
   onClose: () => void;
 }) {
@@ -668,28 +666,21 @@ export function BoostSheet({
           <p style={{ fontSize: 12, color: 'var(--ink-muted)', margin: '0 0 12px' }}>For subscribers only.</p>
         )}
 
-        <button
-          type="button"
-          className="btn-dark-pill"
-          style={{ width: '100%' }}
-          onClick={() => {
-            onActivate(mode, durationMins);
-            onClose();
-          }}
-        >
-          {boostActive ? 'Keep Boost Active ✓' : ctaLabel}
+        <button type="button" className="btn-dark-pill" style={{ width: '100%' }} disabled>
+          Payments coming soon
         </button>
+        <p style={{ fontSize: 12, color: 'var(--ink-muted)', margin: '9px 0 0' }}>
+          Boosts activate only after a verified payment. Checkout is not connected yet.
+        </p>
       </section>
     </div>
   );
 }
 
 export function SuperLikesSheet({
-  onSelectPack,
   onOpenPlatinum,
   onClose,
 }: {
-  onSelectPack?: (packCount: number) => void;
   onOpenPlatinum?: () => void;
   onClose: () => void;
 }) {
@@ -771,17 +762,12 @@ export function SuperLikesSheet({
           </div>
         )}
 
-        <button
-          type="button"
-          className="btn-dark-pill"
-          style={{ width: '100%' }}
-          onClick={() => {
-            onSelectPack?.(pack);
-            onClose();
-          }}
-        >
-          Continue for {selected.total} total
+        <button type="button" className="btn-dark-pill" style={{ width: '100%' }} disabled>
+          Payments coming soon
         </button>
+        <p style={{ fontSize: 12, color: 'var(--ink-muted)', margin: '9px 0 0' }}>
+          Super Likes are added only after a verified payment.
+        </p>
       </section>
     </div>
   );
