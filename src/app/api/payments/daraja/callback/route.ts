@@ -91,8 +91,10 @@ export async function POST(request: NextRequest) {
   if (!intent) return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 
   if (Number(callback?.ResultCode) !== 0) {
-    await admin.rpc('mark_velo_daraja_payment_failed', {
+    await admin.rpc('record_velo_daraja_payment_failure', {
       p_checkout_request_id: checkoutRequestId,
+      p_result_code: Number(callback?.ResultCode ?? -1),
+      p_result_description: String(callback?.ResultDesc || 'Safaricom reported that the payment was not completed.').slice(0, 500),
     });
     return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' });
   }

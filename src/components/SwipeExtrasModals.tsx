@@ -794,6 +794,10 @@ export function TierPerksSheet({
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
+  const [mpesaCheckoutRequestId, setMpesaCheckoutRequestId] = useState('');
+  const [mpesaStatus, setMpesaStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [mpesaResultMessage, setMpesaResultMessage] = useState('');
+  const [showPaymentBurst, setShowPaymentBurst] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -865,13 +869,59 @@ export function TierPerksSheet({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not start M-Pesa checkout.');
-      setCheckoutMessage(data.message || 'Payment prompt sent. Check your phone and enter your M-Pesa PIN.');
+      if (!data.checkoutRequestId) throw new Error('Safaricom did not return a transaction tracking ID.');
+      setMpesaCheckoutRequestId(String(data.checkoutRequestId));
+      setMpesaStatus('pending');
+      setMpesaResultMessage(data.message || 'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete your request.');
+      setCheckoutMessage('');
     } catch (error) {
       setCheckoutError(error instanceof Error ? error.message : 'Could not start M-Pesa checkout.');
     } finally {
       setCheckoutBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!mpesaCheckoutRequestId || mpesaStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const token = await getSessionToken();
+        const response = await fetch('/api/payments/daraja/status?checkoutRequestId=' + encodeURIComponent(mpesaCheckoutRequestId), {
+          headers: { Authorization: 'Bearer ' + token },
+          cache: 'no-store',
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not check payment status.');
+
+        if (stopped) return;
+        if (data.status === 'succeeded') {
+          setMpesaStatus('succeeded');
+          setMpesaResultMessage('Transaction successfully completed.');
+          setCheckoutMessage('');
+          setShowPaymentBurst(true);
+          window.setTimeout(() => window.location.reload(), 3200);
+          return;
+        }
+        if (data.status === 'failed' || data.status === 'cancelled') {
+          setMpesaStatus('failed');
+          setMpesaResultMessage(data.providerResultDescription || 'Transaction failed.');
+          return;
+        }
+      } catch {
+        // Keep polling: the Safaricom callback may still be arriving.
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [mpesaCheckoutRequestId, mpesaStatus]);
 
   async function startCardCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -901,6 +951,15 @@ export function TierPerksSheet({
       <section className={'report-dialog tier-dialog' + (step === 'checkout' ? ' tier-checkout-dialog' : '')}
         role="dialog" aria-modal="true" aria-label={step === 'plan' ? current.label : 'Secure checkout'}>
         <button type="button" className="report-close" onClick={onClose} aria-label="Close" disabled={checkoutBusy}>×</button>
+        {showPaymentBurst && (
+          <div className="mpesa-success-overlay" role="status" aria-live="assertive">
+            <div className="mpesa-confetti" aria-hidden="true">{Array.from({ length: 24 }, (_, i) => <i key={i} />)}</div>
+            <div className="mpesa-success-burst" aria-hidden="true"><span>✓</span></div>
+            <h2>Payment successful!</h2>
+            <p>Your {current.label} membership is now active.</p>
+          </div>
+        )}
+
 
         {step === 'plan' ? (
           <>
@@ -958,7 +1017,28 @@ export function TierPerksSheet({
               </button>
             </div>
 
-            {method === 'mpesa' && (
+            {method === 'mpesa' && mpesaStatus === 'pending' && (
+              <div className="mpesa-waiting-panel" role="status" aria-live="polite">
+                <span className="mpesa-waiting-spinner" aria-hidden="true" />
+                <strong>Check your phone</strong>
+                <p>{mpesaResultMessage || 'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete your request.'}</p>
+                <small>Waiting for Safaricom to confirm your payment…</small>
+              </div>
+            )}
+
+            {method === 'mpesa' && mpesaStatus === 'failed' && (
+              <div className="mpesa-failed-panel" role="alert">
+                <strong>Transaction failed</strong>
+                <p>{mpesaResultMessage}</p>
+                <button type="button" className="btn-secondary" onClick={() => {
+                  setMpesaStatus('idle');
+                  setMpesaCheckoutRequestId('');
+                  setMpesaResultMessage('');
+                }}>Try again</button>
+              </div>
+            )}
+
+            {method === 'mpesa' && mpesaStatus === 'idle' && (
               <form className="tier-checkout-form" onSubmit={startMpesaCheckout}>
                 <label htmlFor="velo-mpesa-phone">M-Pesa phone number</label>
                 <input id="velo-mpesa-phone" type="tel" inputMode="tel" autoComplete="tel"
