@@ -1,4 +1,4 @@
-name: VELO CI and production deployment
+name: VELO CI verification
 
 on:
   push:
@@ -16,8 +16,6 @@ permissions:
 env:
   NEXT_PUBLIC_SUPABASE_URL: https://gsjjxdcbjrkpsjjootte.supabase.co
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_EqPda4Z9JrkzWLc_fQ7W5A_JVF4szPq
-  VERCEL_ORG_ID: team_FUjJJLDSAITzmg32U4dQzNwD
-  VERCEL_PROJECT_ID: prj_I9BY6RBQUqTiVC62vnsIuQVBlTFs
 
 jobs:
   verify:
@@ -41,37 +39,3 @@ jobs:
 
       - name: Build production app
         run: npm run build
-
-  deploy:
-    needs: verify
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment: production
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install Vercel CLI
-        run: npm install --global vercel@41.7.2
-
-      - name: Pull production environment
-        run: vercel pull --yes --environment=production
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-
-      - name: Build for production
-        run: vercel build --prod
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-
-      - name: Deploy prebuilt production build
-        run: vercel deploy --prebuilt --prod --yes
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
