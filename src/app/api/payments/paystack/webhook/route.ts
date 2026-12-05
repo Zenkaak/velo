@@ -4,52 +4,10 @@ import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
 
-function safeHexEqual(expected: Buffer, value: string) {
-  if (!/^[a-f0-9]{128}$/i.test(value)) return false;
-  const actual = Buffer.from(value, 'hex');
-  return actual.length === expected.length && timingSafeEqual(expected, actual);
-}
-
-function validPaystackSignature(raw: Buffer, request: NextRequest, secret: string) {
-  const modern = request.headers.get('paystack-signature') || '';
-  const webhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET || '';
-  if (modern && webhookSecret) {
-    let timestamp = 0;
-    const signatures: string[] = [];
-    for (const part of modern.split(',')) {
-      const [key, ...rest] = part.trim().split('=');
-      const value = rest.join('=').trim();
-      if (key === 't') {
-        if (timestamp || !/^\d+$/.test(value)) return false;
-        timestamp = Number(value);
-      }
-      if (key === 'v1') {
-        const colon = value.indexOf(':');
-        if (colon >= 0) signatures.push(value.slice(colon + 1));
-      }
-    }
-    if (!timestamp || Math.abs(Date.now() / 1000 - timestamp) > 300) return false;
-    const expected = createHmac('sha512', webhookSecret)
-      .update(String(timestamp) + '.')
-      .update(raw)
-      .digest();
-    return signatures.some(signature => safeHexEqual(expected, signature));
-  }
-
-  const legacy = request.headers.get('x-paystack-signature') || '';
-  if (!legacy) return false;
-  return safeHexEqual(createHmac('sha512', secret).update(raw).digest(), legacy);
-}
-
 export async function POST(request: NextRequest) {
   const routerSecret = process.env.VELO_PAYSTACK_ROUTER_SECRET || '';
-  const suppliedRouterSecret = request.headers.get('x-velo-router-secret') || '';
-  if (routerSecret.length < 32 || suppliedRouterSecret.length !== routerSecret.length) {
-    return NextResponse.json({ error: 'Unauthorized webhook relay.' }, { status: 401 });
-  }
-  const routerExpected = Buffer.from(routerSecret);
-  const routerActual = Buffer.from(suppliedRouterSecret);
-  if (!timingSafeEqual(routerExpected, routerActual)) {
+  const suppliedSignature = request.headers.get('x-velo-router-signature') || '';
+  if (routerSecret.length < 32 || !/^[a-f0-9]{64}$/i.test(suppliedSignature)) {
     return NextResponse.json({ error: 'Unauthorized webhook relay.' }, { status: 401 });
   }
 
@@ -57,26 +15,38 @@ export async function POST(request: NextRequest) {
   if (raw.length === 0 || raw.length > 1024 * 1024) {
     return NextResponse.json({ error: 'Invalid webhook payload.' }, { status: 400 });
   }
+  const expected = createHmac('sha256', routerSecret).update(raw).digest();
+  const actual = Buffer.from(suppliedSignature, 'hex');
+  if (actual.length !== expected.length || !timingSafeEqual(expected, actual)) {
+    return NextResponse.json({ error: 'Invalid relay signature.' }, { status: 401 });
+  }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const paystackKey = process.env.PAYSTACK_SECRET_KEY;
-  if (!url || !serviceKey || !paystackKey) {
+  if (!url || !serviceKey) {
     return NextResponse.json({ error: 'Payment processor is not configured.' }, { status: 503 });
   }
 
-  if (!validPaystackSignature(raw, request, paystackKey)) {
-    return NextResponse.json({ error: 'Invalid Paystack signature.' }, { status: 401 });
-  }
-
-  let event: { event?: string; data?: { reference?: string } };
-  try { event = JSON.parse(raw.toString('utf8')); } catch {
+  let envelope: {
+    event?: string;
+    reference?: string;
+    transaction?: {
+      id?: string | number;
+      reference?: string;
+      status?: string;
+      currency?: string;
+      amount?: number | string;
+    };
+  };
+  try { envelope = JSON.parse(raw.toString('utf8')); } catch {
     return NextResponse.json({ error: 'Invalid JSON.' }, { status: 400 });
   }
-  const eventName = String(event.event || '');
-  const reference = String(event.data?.reference || '');
-  if (!reference.startsWith('VELO_') || !/^VELO_[a-f0-9]{32}$/i.test(reference)) {
-    return NextResponse.json({ received: true, ignored: true });
+
+  const eventName = String(envelope.event || '');
+  const reference = String(envelope.reference || '');
+  const tx = envelope.transaction;
+  if (!/^VELO_[a-f0-9]{32}$/i.test(reference) || tx?.reference !== reference) {
+    return NextResponse.json({ error: 'Invalid VELO transaction reference.' }, { status: 400 });
   }
   if (eventName !== 'charge.success' && eventName !== 'charge.failed') {
     return NextResponse.json({ received: true, ignored: true });
@@ -96,29 +66,20 @@ export async function POST(request: NextRequest) {
   }
   if (!intent) return NextResponse.json({ received: true, unmatched: true });
 
-  const verificationResponse = await fetch(
-    `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
-    {
-      headers: { Authorization: `Bearer ${paystackKey}`, Accept: 'application/json' },
-      signal: AbortSignal.timeout(12000),
-    }
-  ).catch(() => null);
-  if (!verificationResponse) return NextResponse.json({ error: 'Paystack verification unavailable.' }, { status: 503 });
-  const verification = await verificationResponse.json().catch(() => ({}));
-  const tx = verification?.data;
+  const verification = { status: true, data: tx };
+  const matchesReference = tx?.reference === reference;
 
   if (eventName === 'charge.failed') {
-    if (verification?.status && tx?.reference === reference && tx?.status === 'failed') {
+    if (verification.status && matchesReference && ['failed', 'abandoned', 'reversed'].includes(String(tx?.status || ''))) {
       await admin.rpc('mark_velo_payment_failed', { p_reference: reference });
     }
     return NextResponse.json({ received: true, verified: true, failed: true });
   }
 
   const matches =
-    verificationResponse.ok &&
-    verification?.status === true &&
+    verification.status === true &&
     tx?.status === 'success' &&
-    tx?.reference === reference &&
+    matchesReference &&
     String(tx?.currency || '').toUpperCase() === intent.currency &&
     Number(tx?.amount) === Number(intent.amount_minor);
 
