@@ -670,6 +670,42 @@ export function BoostSheet({
         ? `Continue for ${activePrimePack.total} total`
         : 'Unlock Super Boost';
 
+  useEffect(() => {
+    if (!paystackReference || paystackStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const token = await getSessionToken();
+        const response = await fetch('/api/payments/paystack/status?reference=' + encodeURIComponent(paystackReference), {
+          headers: { Authorization: 'Bearer ' + token },
+          cache: 'no-store',
+        });
+        const data = await response.json();
+        if (!stopped && response.ok && data.status === 'succeeded') {
+          setPaystackStatus('succeeded');
+          setPaystackMessage('Payment confirmed. Your membership is now active.');
+          setShowPaymentBurst(true);
+          window.setTimeout(() => window.location.reload(), 3200);
+          return;
+        }
+        if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
+          setPaystackStatus('failed');
+          setPaystackMessage('The payment was not completed. You can try again or choose another method.');
+          return;
+        }
+      } catch {
+        // Keep polling while the provider confirmation is pending.
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [paystackReference, paystackStatus]);
+
   return (
     <div
       className="upsell-fs-backdrop"
@@ -1134,7 +1170,7 @@ function computeSavePercent(durations: MembershipDurationPrice[] | undefined, da
   return days === 30 ? 'Save 50%' : 'Save 75%';
 }
 
-type CheckoutMethod = 'mpesa' | 'card';
+type CheckoutMethod = 'mpesa' | 'card' | 'airtel' | 'pesalink';
 
 const DURATION_LIST = [7, 30, 180] as const;
 
@@ -1163,6 +1199,13 @@ export function TierPerksSheet({
   const [mpesaCheckoutRequestId, setMpesaCheckoutRequestId] = useState('');
   const [mpesaStatus, setMpesaStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
   const [mpesaResultMessage, setMpesaResultMessage] = useState('');
+  const [airtelPhone, setAirtelPhone] = useState('');
+  const [paystackReference, setPaystackReference] = useState('');
+  const [paystackStatus, setPaystackStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [paystackMessage, setPaystackMessage] = useState('');
+  const [pesalinkPayment, setPesalinkPayment] = useState<{
+    bankName: string; accountName: string; accountNumber: string; accountExpiresAt: string | null; instructions: string;
+  } | null>(null);
   const [showPaymentBurst, setShowPaymentBurst] = useState(false);
 
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -1388,7 +1431,7 @@ export function TierPerksSheet({
     };
   }, [mpesaCheckoutRequestId, mpesaStatus]);
 
-  async function startCardCheckout(event: FormEvent<HTMLFormElement>) {
+  async function startPaystackCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCheckoutError('');
     setCheckoutMessage('');
@@ -1398,13 +1441,39 @@ export function TierPerksSheet({
       const response = await fetch('/api/payments/paystack/initialize', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tier, durationDays: duration, email: email.trim(), fullName: fullName.trim(), phoneNumber: billingPhone.trim() }),
+        body: JSON.stringify({
+          tier,
+          durationDays: duration,
+          email: email.trim(),
+          fullName: fullName.trim(),
+          phoneNumber: method === 'airtel' ? airtelPhone.trim() : billingPhone.trim(),
+          paymentMethod: method,
+        }),
       });
       const data = await response.json();
-      if (!response.ok || !data.authorizationUrl) throw new Error(data.error || 'Could not open secure card checkout.');
-      window.location.assign(data.authorizationUrl);
+      if (!response.ok) throw new Error(data.error || 'Could not start Paystack checkout.');
+      if (method === 'card') {
+        if (!data.authorizationUrl) throw new Error('Paystack did not return a card checkout link.');
+        window.location.assign(data.authorizationUrl);
+        return;
+      }
+      if (!data.reference) throw new Error('Paystack did not return a payment reference.');
+      setPaystackReference(String(data.reference));
+      setPaystackStatus('pending');
+      if (method === 'airtel') {
+        setPaystackMessage(data.displayText || 'Approve the payment prompt on your Airtel Money phone.');
+      } else {
+        setPesalinkPayment({
+          bankName: String(data.bankName || 'PesaLink'),
+          accountName: String(data.accountName || ''),
+          accountNumber: String(data.accountNumber || ''),
+          accountExpiresAt: data.accountExpiresAt ? String(data.accountExpiresAt) : null,
+          instructions: String(data.instructions || 'Transfer the exact amount and use the payment reference as narration.'),
+        });
+        setPaystackMessage('Use the temporary account details below to complete your PesaLink transfer.');
+      }
     } catch (error) {
-      setCheckoutError(error instanceof Error ? error.message : 'Could not open secure card checkout.');
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start Paystack checkout.');
       setCheckoutBusy(false);
     }
   }
