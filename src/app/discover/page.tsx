@@ -43,7 +43,6 @@ import {
   PROFILE_EXTRAS_KEY,
   SETTINGS_STORAGE_KEY,
   audienceToInterestedIn,
-  hasGoldAccess,
   interestedInToAudience,
   isSafeImageUrl,
   maxDistanceToKm,
@@ -194,6 +193,7 @@ function DiscoverContent() {
   const [zodiacFilter, setZodiacFilter] = useState('All Signs');
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
+  const [goldUnlocked, setGoldUnlocked] = useState(false);
   const [profileExtras, setProfileExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
   const [friends, setFriends] = useState<VeloFriend[]>([]);
   const [friendsOpen, setFriendsOpen] = useState(false);
@@ -240,7 +240,6 @@ function DiscoverContent() {
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Member | null>(null);
 
-  const goldUnlocked = hasGoldAccess(settings.membershipTier);
 
   const openGoldPrompt = useCallback((reason: string) => {
     setTierPrompt(reason);
@@ -332,13 +331,15 @@ function DiscoverContent() {
         let feedRes;
         let loadedMemberSettings: Awaited<ReturnType<typeof loadMemberSettings>> | null = null;
         if (initial) {
-          const [fRes, memberSettings, impressionsResult] = await Promise.all([
+          const [fRes, memberSettings, impressionsResult, goldEntitlementResult] = await Promise.all([
             rpcPromise,
             loadMemberSettings(supabase, session.user.id).catch(() => null),
             Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
+            Promise.resolve(supabase.rpc('has_gold_access')).catch(() => ({ data: false, error: true })),
           ]);
           feedRes = fRes;
           loadedMemberSettings = memberSettings;
+          setGoldUnlocked(!goldEntitlementResult.error && goldEntitlementResult.data === true);
           if (!impressionsResult?.error) {
             setImpressionsLeft(Number(impressionsResult?.data ?? 5));
           }
@@ -2306,22 +2307,6 @@ function DiscoverContent() {
               setViewMode('deck');
               setPrefsOpen(false);
             }}
-            onUpgradeTier={tier => {
-              const prevSettings = settings;
-              const nextSettings = { ...settings, membershipTier: tier };
-              setSettings(nextSettings);
-              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-              if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings })
-                  .then(() => {
-                  })
-                  .catch(err => {
-                    setSettings(prevSettings);
-                    writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
-                    setError(err instanceof Error ? err.message : 'Could not save your membership tier.');
-                  });
-              }
-            }}
             onClose={() => {
               flushPendingPrefs();
               setPrefsOpen(false);
@@ -2447,22 +2432,6 @@ function DiscoverContent() {
           <TierPerksSheet
             initialTier="gold"
             promptReason={tierPrompt}
-            onConfirm={tier => {
-              const prevSettings = settings;
-              const nextSettings = { ...settings, membershipTier: tier };
-              setSettings(nextSettings);
-              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-              if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings })
-                  .then(() => {
-                  })
-                  .catch(err => {
-                    setSettings(prevSettings);
-                    writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
-                    setError(err instanceof Error ? err.message : 'Could not save your membership tier.');
-                  });
-              }
-            }}
             onClose={() => {
               setTierOpen(false);
               setTierPrompt(undefined);
