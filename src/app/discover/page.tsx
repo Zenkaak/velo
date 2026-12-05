@@ -776,7 +776,7 @@ function DiscoverContent() {
         }
 
         const openerVal = openerMessage?.trim() ? openerMessage.trim().slice(0, 2000) : null;
-        let rpcResult = await supabase.rpc('swipe_decision', {
+        const rpcResult = await supabase.rpc('swipe_decision', {
           p_target_id: person.id,
           p_action: 'like',
           p_opener: openerVal,
