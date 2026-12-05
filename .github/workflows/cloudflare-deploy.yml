@@ -2,17 +2,6 @@ name: Deploy VELO to Cloudflare Workers
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "src/**"
-      - "public/**"
-      - "package.json"
-      - "package-lock.json"
-      - "next.config.ts"
-      - "supabase/migrations/**"
-      - ".github/workflows/cloudflare-deploy.yml"
 
 permissions:
   contents: read
