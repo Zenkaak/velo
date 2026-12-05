@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   }
 
   const reference = String(request.nextUrl.searchParams.get('reference') || '');
-  if (!/^VELO_[a-f0-9]{32}$/i.test(reference)) {
+  if (!/^VELO_(?:[a-f0-9]{32}|SUPER_[a-f0-9]{32})$/i.test(reference)) {
     return NextResponse.json({ error: 'Invalid payment reference.' }, { status: 400 });
   }
 
