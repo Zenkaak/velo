@@ -31,13 +31,17 @@ export async function POST(request: NextRequest) {
   const { data: { user }, error: authError } = await authClient.auth.getUser(token);
   if (authError || !user) return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
 
-  let body: { tier?: string; durationDays?: number };
+  let body: { tier?: string; durationDays?: number; email?: string; fullName?: string; phoneNumber?: string };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid checkout request.' }, { status: 400 });
   }
 
   const tier = body.tier;
   const durationDays = body.durationDays;
+  const customerEmail = String(body.email || user.email || '').trim().toLowerCase();
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail)) {
+    return NextResponse.json({ error: 'Enter a valid email address for your receipt.' }, { status: 400 });
+  }
   if (
     (tier !== 'plus' && tier !== 'gold' && tier !== 'platinum') ||
     (durationDays !== 7 && durationDays !== 30 && durationDays !== 180)
@@ -75,7 +79,9 @@ export async function POST(request: NextRequest) {
       Accept: 'application/json',
     },
     body: JSON.stringify({
-      email: user.email,
+      email: customerEmail,
+      customerName: String(body.fullName || '').trim().slice(0, 120),
+      customerPhone: String(body.phoneNumber || '').trim().slice(0, 32),
       amountMinor: amount,
       reference,
       tier,
