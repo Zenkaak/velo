@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import type { ExploreArtId } from '@/components/ExploreArtwork';
 import { isSafeImageUrl } from '@/lib/velo-local';
 
@@ -39,7 +40,7 @@ export function ExploreRadarLoader({
         <div className="exp-radar-avatar">
           {safeAvatar ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={safeAvatar} alt="" referrerPolicy="no-referrer" />
+            <Image unoptimized width={800} height={1000} src={safeAvatar} alt="" referrerPolicy="no-referrer" />
           ) : (
             <svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
@@ -342,7 +343,7 @@ export default function ExplorePeopleGrid({
               >
                 <div className="exp-person-media">
                   {hasPhoto ? (
-                    <img
+                    <Image unoptimized width={800} height={1000}
                       src={person.photoUrl!}
                       alt={`${person.name}, ${person.age}`}
                       loading="lazy"
