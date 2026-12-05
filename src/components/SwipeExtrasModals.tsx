@@ -954,29 +954,101 @@ export function SuperLikesSheet({
   onOpenPlatinum?: () => void;
   onClose: () => void;
 }) {
-  const [pack, setPack] = useState<3 | 15 | 30>(15);
+  const [pack, setPack] = useState<3 | 15 | 30>(3);
+  const [method, setMethod] = useState<'mpesa' | 'card'>('mpesa');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutNotice, setCheckoutNotice] = useState('');
+  const [noticeKind, setNoticeKind] = useState<'success' | 'error' | 'info'>('info');
 
   const packs = [
     { count: 3 as const, tag: '', save: '', unit: 'KES433.30/ea', total: 'KES1,300.00' },
     { count: 15 as const, tag: 'Popular', save: 'Save 22%', unit: 'KES340.00/ea', total: 'KES5,100.00' },
     { count: 30 as const, tag: 'Best Value', save: 'Save 40%', unit: 'KES260.00/ea', total: 'KES7,800.00' },
   ];
-
-  const activePack = packs.find(item => item.count === pack) ?? packs[1];
+  const activePack = packs.find(item => item.count === pack) ?? packs[0];
   const openGoldHandler = onOpenGold ?? onOpenPlatinum;
+
+  async function startCheckout() {
+    if (checkoutBusy) return;
+    setCheckoutBusy(true);
+    setCheckoutNotice('');
+    setNoticeKind('info');
+    try {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Please sign in again before purchasing Super Likes.');
+      const response = await fetch(
+        method === 'mpesa' ? '/api/payments/daraja/initialize' : '/api/payments/paystack/initialize',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + session.access_token,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            tier: 'super_likes',
+            durationDays: 7,
+            superLikesCount: pack,
+            paymentMethod: 'card',
+            email: session.user.email || '',
+            phoneNumber,
+          }),
+        }
+      );
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Could not start Super Likes checkout.');
+
+      if (method === 'card') {
+        if (!payload.authorizationUrl) throw new Error('Paystack did not return a card checkout link.');
+        window.location.assign(payload.authorizationUrl);
+        return;
+      }
+
+      const checkoutRequestId = String(payload.checkoutRequestId || '');
+      if (!checkoutRequestId) throw new Error('M-Pesa did not return a payment tracking reference.');
+      setCheckoutNotice('M-Pesa prompt sent. Enter your PIN on your phone; we are confirming the payment.');
+      setNoticeKind('info');
+
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 3000));
+        const statusResponse = await fetch(
+          '/api/payments/daraja/status?checkoutRequestId=' + encodeURIComponent(checkoutRequestId),
+          { headers: { Authorization: 'Bearer ' + session.access_token }, cache: 'no-store' }
+        );
+        const statusPayload = await statusResponse.json().catch(() => ({}));
+        if (!statusResponse.ok) throw new Error(statusPayload.error || 'Could not verify the M-Pesa payment.');
+        if (statusPayload.status === 'succeeded') {
+          const { data: balance } = await supabase.rpc('get_velo_super_like_wallet');
+          setCheckoutNotice(`Payment confirmed. ${pack} Super Likes have been added to your account. Available Super Likes: ${Number(balance ?? pack)}.`);
+          setNoticeKind('success');
+          return;
+        }
+        if (statusPayload.status === 'failed' || statusPayload.status === 'cancelled') {
+          throw new Error(statusPayload.providerResultDescription || 'M-Pesa payment was not completed.');
+        }
+      }
+      setCheckoutNotice('Payment is still processing. Your Super Likes will appear automatically once Safaricom confirms the transaction.');
+      setNoticeKind('info');
+    } catch (error) {
+      setCheckoutNotice(error instanceof Error ? error.message : 'Could not complete checkout. Please try again.');
+      setNoticeKind('error');
+    } finally {
+      setCheckoutBusy(false);
+    }
+  }
 
   return (
     <div
       className="upsell-fs-backdrop"
       role="presentation"
       onMouseDown={e => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !checkoutBusy) onClose();
       }}
     >
       <section className="upsell-fs-sheet is-theme-super" role="dialog" aria-modal="true" aria-label="Get Super Likes">
         <header className="upsell-fs-topbar">
-          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close">
+          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close" disabled={checkoutBusy}>
             ×
           </button>
         </header>
@@ -1006,6 +1078,7 @@ export function SuperLikesSheet({
                     setPack(item.count);
                     setCheckoutNotice('');
                   }}
+                  disabled={checkoutBusy}
                 >
                   <div className="upsell-pack-left">
                     {(item.tag || item.save) && (
@@ -1022,6 +1095,27 @@ export function SuperLikesSheet({
             })}
           </div>
 
+          <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
+            <strong style={{ fontSize: 13 }}>Choose payment method</strong>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <button type="button" className={`upsell-pack-card is-blue${method === 'mpesa' ? ' active' : ''}`}
+                onClick={() => setMethod('mpesa')} disabled={checkoutBusy}>M-Pesa</button>
+              <button type="button" className={`upsell-pack-card is-blue${method === 'card' ? ' active' : ''}`}
+                onClick={() => setMethod('card')} disabled={checkoutBusy}>Card</button>
+            </div>
+            {method === 'mpesa' && (
+              <input
+                type="tel"
+                value={phoneNumber}
+                onChange={event => setPhoneNumber(event.target.value)}
+                placeholder="M-Pesa phone number (e.g. 0712345678)"
+                autoComplete="tel"
+                inputMode="tel"
+                disabled={checkoutBusy}
+              />
+            )}
+          </div>
+
           <div className="upsell-or-divider" aria-hidden="true">
             <span>or</span>
           </div>
@@ -1034,48 +1128,29 @@ export function SuperLikesSheet({
               </span>
               <span>Includes 2 Free Super Likes Every Week</span>
             </div>
-            <button
-              type="button"
-              className="upsell-select-pill"
-              onClick={() => {
-                onClose();
-                openGoldHandler?.();
-              }}
-            >
-              Select
-            </button>
+            <button type="button" className="upsell-select-pill" onClick={() => {
+              onClose();
+              openGoldHandler?.();
+            }} disabled={checkoutBusy}>Select</button>
           </div>
 
           {checkoutNotice && (
-            <div className="upsell-inline-notice" role="status" aria-live="polite">
+            <div className="upsell-inline-notice" role="status" aria-live="polite"
+              style={{ borderColor: noticeKind === 'error' ? '#ef4444' : noticeKind === 'success' ? '#16a34a' : undefined }}>
               <p>{checkoutNotice}</p>
-              {openGoldHandler && (
-                <button
-                  type="button"
-                  className="upsell-inline-notice-btn"
-                  onClick={() => {
-                    onClose();
-                    openGoldHandler();
-                  }}
-                >
-                  Open VELO Gold (M-Pesa &amp; Card) →
-                </button>
+              {noticeKind === 'error' && openGoldHandler && (
+                <button type="button" className="upsell-inline-notice-btn" onClick={() => {
+                  onClose();
+                  openGoldHandler();
+                }}>Open VELO Gold plans →</button>
               )}
             </div>
           )}
         </div>
 
         <footer className="upsell-fs-footer">
-          <button
-            type="button"
-            className="upsell-cta-dark tabular-nums"
-            onClick={() =>
-              setCheckoutNotice(
-                `One-off Super Likes pack checkout (${activePack.count} for ${activePack.total}) is not connected yet. Unlock weekly Super Likes right now with VELO Gold via M-Pesa or card.`
-              )
-            }
-          >
-            Continue for {activePack.total} total
+          <button type="button" className="upsell-cta-dark tabular-nums" onClick={() => void startCheckout()} disabled={checkoutBusy}>
+            {checkoutBusy ? 'Connecting securely…' : `Continue for ${activePack.total} total`}
           </button>
         </footer>
       </section>
