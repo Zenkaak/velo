@@ -1,4 +1,4 @@
-const CACHE_NAME = 'velo-pwa-runtime-v1';
+const CACHE_NAME = 'velo-pwa-runtime-v2';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -91,7 +91,7 @@ self.addEventListener('fetch', event => {
 
   if (isStaticAsset) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then(response => {
           if (response && response.ok && response.type === 'basic') {
             const copy = response.clone();

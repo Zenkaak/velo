@@ -114,9 +114,14 @@ export default function DashboardPage() {
             </h1>
             {email && <p className="page-lead">{email}</p>}
           </div>
-          <Link className="btn-primary" href={ready ? '/discover' : '/profile'}>
-            {ready ? 'Swipe now ↗' : 'Complete profile ↗'}
-          </Link>
+          <div className="dash-header-actions">
+            <Link className="btn-secondary" href="/profile">
+              Profile
+            </Link>
+            <Link className="btn-primary" href={ready ? '/discover' : '/profile'}>
+              {ready ? 'Swipe now ↗' : 'Complete profile ↗'}
+            </Link>
+          </div>
         </div>
 
         {loading ? (
