@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
+import { COUNTRY_CURRENCY } from '@/lib/country-currency';
 
 export const runtime = 'nodejs';
 
@@ -49,6 +50,9 @@ export async function POST(request: NextRequest) {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const { data: profile } = await admin.from('profiles').select('country_code').eq('id', user.id).maybeSingle();
+  const countryCode = String(profile?.country_code || user.user_metadata?.country_code || 'KE').toUpperCase();
+  const displayCurrency = COUNTRY_CURRENCY[countryCode] || 'KES';
 
   const { error: insertError } = await admin.rpc('create_velo_payment_intent', {
     p_user_id: user.id,
@@ -97,5 +101,8 @@ export async function POST(request: NextRequest) {
     reference,
     amountMinor: amount,
     currency: 'KES',
+    chargeCurrency: 'KES',
+    countryCode,
+    displayCurrency,
   });
 }
