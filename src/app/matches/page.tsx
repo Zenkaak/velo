@@ -51,7 +51,7 @@ export default function MatchesPage() {
   const [teamVeloOpen, setTeamVeloOpen] = useState(false);
   const [teamVeloDismissed, setTeamVeloDismissed] = useState(false);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
-  const [verifiedTier, setVerifiedTier] = useState<'free' | 'gold' | 'platinum'>('free');
+  const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
   const [upgradeTierOpen, setUpgradeTierOpen] = useState(false);
 
   const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
