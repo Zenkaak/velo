@@ -70,37 +70,43 @@ export async function POST(request: NextRequest) {
   const { data: { user }, error: authError } = await authClient.auth.getUser(token);
   if (authError || !user) return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
 
-  let body: { tier?: string; durationDays?: number; phoneNumber?: string };
+  let body: { tier?: string; durationDays?: number; phoneNumber?: string; superLikesCount?: number };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid checkout request.' }, { status: 400 });
   }
 
   const tier = body.tier;
   const durationDays = body.durationDays;
+  const isSuperLikes = tier === 'super_likes' && durationDays === 7;
+  const superLikesCount = body.superLikesCount ?? 3;
+  const superLikeAmounts: Record<number, number> = { 3: 130000, 15: 510000, 30: 780000 };
+  const isMembership = (tier === 'plus' || tier === 'gold' || tier === 'platinum')
+    && (durationDays === 7 || durationDays === 30 || durationDays === 180);
+  if (!isSuperLikes && !isMembership) {
+    return NextResponse.json({ error: 'Choose a valid VELO purchase.' }, { status: 400 });
+  }
+  if (!isMembership && !superLikeAmounts[superLikesCount]) {
+    return NextResponse.json({ error: 'Choose a valid Super Likes pack.' }, { status: 400 });
+  }
   const phone = normalizeKenyanPhone(body.phoneNumber);
   if (!phone) return NextResponse.json({ error: 'Enter a valid Kenyan M-Pesa number.' }, { status: 400 });
-  if (
-    (tier !== 'plus' && tier !== 'gold' && tier !== 'platinum') ||
-    (durationDays !== 7 && durationDays !== 30 && durationDays !== 180)
-  ) {
-    return NextResponse.json({ error: 'Choose a valid membership plan.' }, { status: 400 });
-  }
 
-  const amountMinor = PLANS[tier][durationDays as 7 | 30 | 180];
+  const amountMinor = isSuperLikes ? superLikeAmounts[superLikesCount] : PLANS[tier as keyof typeof PLANS][durationDays as 7 | 30 | 180];
   const amountKes = Math.round(amountMinor / 100);
   const reference = `VELO_MPESA_${isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { error: intentError } = await admin.rpc('create_velo_daraja_payment_intent', {
-    p_user_id: user.id,
-    p_reference: reference,
-    p_tier: tier,
-    p_amount_minor: amountMinor,
-    p_duration_days: durationDays,
-    p_customer_phone: phone,
-  });
+  const { error: intentError } = isSuperLikes
+    ? await admin.rpc('create_velo_super_like_payment_intent', {
+        p_user_id: user.id, p_reference: reference, p_provider: 'mpesa_daraja',
+        p_customer_phone: phone, p_super_likes_count: superLikesCount,
+      })
+    : await admin.rpc('create_velo_daraja_payment_intent', {
+        p_user_id: user.id, p_reference: reference, p_tier: tier,
+        p_amount_minor: amountMinor, p_duration_days: durationDays, p_customer_phone: phone,
+      });
   if (intentError) {
     console.error('VELO Daraja intent creation failed', intentError.message);
     return NextResponse.json({ error: 'Could not start M-Pesa checkout.' }, { status: 500 });
