@@ -51,9 +51,10 @@ export default function MatchesPage() {
   const [teamVeloOpen, setTeamVeloOpen] = useState(false);
   const [teamVeloDismissed, setTeamVeloDismissed] = useState(false);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
+  const [verifiedTier, setVerifiedTier] = useState<'free' | 'gold' | 'platinum'>('free');
   const [upgradeTierOpen, setUpgradeTierOpen] = useState(false);
 
-  const likesUnlocked = settings.membershipTier === 'gold' || settings.membershipTier === 'platinum';
+  const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
 
   const load = useCallback(
     async (showLoading = true) => {
@@ -69,9 +70,10 @@ export default function MatchesPage() {
         }
         memberIdRef.current = user.id;
 
-        const [inboxRes, memberSettings] = await Promise.all([
+        const [inboxRes, memberSettings, tierRes] = await Promise.all([
           supabase.rpc('get_matches_inbox'),
           loadMemberSettings(supabase, user.id).catch(() => null),
+          supabase.rpc('get_my_membership_tier'),
         ]);
         if (inboxRes.error) throw inboxRes.error;
 
@@ -79,6 +81,7 @@ export default function MatchesPage() {
           ? normalizeSettings(memberSettings.settings)
           : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
         setSettings(loadedSettings);
+        if (!tierRes.error) setVerifiedTier(tierRes.data === 'gold' || tierRes.data === 'platinum' ? tierRes.data : 'free');
 
         const payload = (inboxRes.data ?? {}) as {
           friends?: VeloFriend[];
