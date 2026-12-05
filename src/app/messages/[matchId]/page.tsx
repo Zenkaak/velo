@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
+import { VeloMark } from '@/components/VeloLogo';
 import ReportDialog from '@/components/ReportDialog';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
 import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
@@ -280,6 +281,52 @@ export default function ConversationPage() {
     });
     if (reportError) throw reportError;
     setNotice('Your report has been submitted for review.');
+  }
+
+  if (matchId === 'team-velo') {
+    return (
+      <div className="member-shell">
+        <MemberNav />
+        <main className="page-main page-main-narrow">
+          <div style={{ marginBottom: 12 }}>
+            <Link className="text-anchor" href="/matches">← Back to matches</Link>
+          </div>
+          <div className="chat-shell">
+            <div className="chat-header">
+              <span className="chat-avatar" style={{ display: 'grid', placeItems: 'center', background: '#17171a' }}>
+                <VeloMark size={34} boxed={false} />
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <h1>Team VELO</h1>
+                <p>Official VELO updates</p>
+              </div>
+              <span className="velo-free-badge">Official</span>
+            </div>
+            <div className="chat-messages" aria-live="polite">
+              <div className="chat-matched-banner">Welcome to VELO · Your official message thread</div>
+              <div className="chat-row">
+                <div className="chat-bubble">
+                  <p>Welcome to VELO! Come back here for tips to make your matches count.</p>
+                  <time>Team VELO</time>
+                </div>
+              </div>
+              <div className="chat-row">
+                <div className="chat-bubble">
+                  <p><strong>Make your next match count</strong></p>
+                  <p>Great conversations start with genuine curiosity and clear intentions.</p>
+                  <p>1. Lead with something specific — mention a photo prompt, favorite artist, or coffee spot from their profile.</p>
+                  <p>2. Use First Impressions wisely — a thoughtful note helps your introduction stand out.</p>
+                  <p>3. Add 4–6 clear photos — give people a better sense of who you are.</p>
+                  <time>Team VELO · Welcome tips</time>
+                </div>
+              </div>
+              <div ref={bottomRef} />
+            </div>
+            <p className="chat-note">Official messages from the VELO team.</p>
+          </div>
+        </main>
+      </div>
+    );
   }
 
   const starters = person
