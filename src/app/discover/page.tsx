@@ -235,7 +235,6 @@ function DiscoverContent() {
   const [categoryLoading, setCategoryLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState('');
-  const [notice, setNotice] = useState('');
   const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string } | null>(null);
   const [error, setError] = useState('');
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
@@ -248,11 +247,6 @@ function DiscoverContent() {
     setTierOpen(true);
   }, []);
 
-  useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(''), 3800);
-    return () => clearTimeout(t);
-  }, [notice]);
 
   const [dragOffset, setDragOffset] = useState(0);
   const [dragY, setDragY] = useState(0);
@@ -751,9 +745,7 @@ function DiscoverContent() {
       if (pinnedId === person.id) setPinnedId(null);
       setDetailMember(curr => (curr?.id === person.id ? null : curr));
       if (priorityLabel) {
-        setNotice(`${isSuperLike ? 'Super Like' : priorityLabel} sent to ${person.display_name}!`);
       } else {
-        setNotice('');
       }
 
       try {
@@ -792,7 +784,6 @@ function DiscoverContent() {
           if (res.match_id) {
             setMatchedChat({ matchId: String(res.match_id), name: person.display_name });
           } else {
-            setNotice(`It’s a match with ${person.display_name}! You both liked each other.`);
           }
         }
       } catch (e) {
@@ -869,7 +860,6 @@ function DiscoverContent() {
     setPassedIds(current => current.filter(id => id !== lastId));
     setSessionPassHistory(current => current.slice(0, -1));
     setPinnedId(lastId);
-    setNotice('Rewound your last pass.');
 
     try {
       const supabase = createClient();
@@ -965,7 +955,6 @@ function DiscoverContent() {
       setBlockedIds(current => [...current, person.id]);
       if (pinnedId === person.id) setPinnedId(null);
       setDetailMember(curr => (curr?.id === person.id ? null : curr));
-      setNotice(`${person.display_name} has been blocked.`);
       setBlockingPerson(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not block this member.');
@@ -989,7 +978,6 @@ function DiscoverContent() {
       details: details.slice(0, 2000) || null,
     });
     if (reportError) throw reportError;
-    setNotice('Thank you. Your report has been submitted for review.');
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLElement>) {
@@ -1199,7 +1187,6 @@ function DiscoverContent() {
       });
       await syncMemberLocation(createClient(), pos.coords.latitude, pos.coords.longitude);
       setMyProfile(curr => (curr ? { ...curr, has_location: true } : curr));
-      setNotice('Location updated — refreshing nearby matches.');
       await fetchFeedPage({
         offset: 0,
         append: false,
@@ -1495,12 +1482,6 @@ function DiscoverContent() {
         {error && (
           <p className="banner-error" role="alert">
             {error}
-          </p>
-        )}
-
-        {notice && !error && (
-          <p className="banner-notice" role="status" style={{ margin: '0 auto 10px', maxWidth: 420 }}>
-            {notice}
           </p>
         )}
 
@@ -2286,7 +2267,6 @@ function DiscoverContent() {
                       setImpressionPerson(null);
                       setImpressionDraft('');
                       await like(target, undefined, 'First Impression');
-                      setNotice('Your First Impression was sent.');
                     } catch (error) {
                       setError(error instanceof Error ? error.message : 'Could not send your First Impression.');
                     }
@@ -2334,7 +2314,6 @@ function DiscoverContent() {
               if (memberIdRef.current) {
                 void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings })
                   .then(() => {
-                    setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked and saved!`);
                   })
                   .catch(err => {
                     setSettings(prevSettings);
@@ -2395,7 +2374,6 @@ function DiscoverContent() {
               if (joinError && joinError.code !== '23505') throw joinError;
               setHangoutEvents(current => [...current, data as HangoutEvent].sort((a, b) => a.starts_at.localeCompare(b.starts_at)));
               setJoinedHangoutIds(current => current.includes(data.id) ? current : [...current, data.id]);
-              setNotice('Your hangout is live and you are on the guest list.');
             }}
             onJoinEvent={async eventId => {
               const userId = memberIdRef.current;
@@ -2404,7 +2382,6 @@ function DiscoverContent() {
                 .insert({ event_id: eventId, user_id: userId });
               if (joinError && joinError.code !== '23505') throw joinError;
               setJoinedHangoutIds(current => current.includes(eventId) ? current : [...current, eventId]);
-              setNotice('You joined the hangout.');
             }}
             onSelectTopic={setHangoutTopic}
             onTryMode={() => {
@@ -2432,7 +2409,6 @@ function DiscoverContent() {
                   setProfileExtras(next);
                   writeLocalState(PROFILE_EXTRAS_KEY, next);
                   setPhotoPromptOpen(false);
-                  setNotice(`Saved photo prompt: "${title}"`);
                 })
                 .catch(error => setError(error instanceof Error ? error.message : 'Could not save profile prompt.'));
             }}
@@ -2455,7 +2431,6 @@ function DiscoverContent() {
               setBoostActive(true);
               writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
               const label = mode === 'super' ? 'Super Boost' : mode === 'primetime' ? 'Primetime Boost' : 'Boost';
-              setNotice(`Your ${label} is active for ${durationMinutes >= 60 ? `${durationMinutes / 60} hours` : `${durationMinutes} minutes`} and saved to your account.`);
               void saveMemberSettings(createClient(), userId, { settings: nextSettings })
                 .then(() => fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: exploreTag?.dbId ?? '' }))
                 .catch(err => setError(err instanceof Error ? err.message : 'Could not activate your Boost.'));
@@ -2480,7 +2455,6 @@ function DiscoverContent() {
               if (memberIdRef.current) {
                 void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings })
                   .then(() => {
-                    setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked and saved!`);
                   })
                   .catch(err => {
                     setSettings(prevSettings);
