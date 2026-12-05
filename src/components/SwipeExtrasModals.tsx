@@ -670,42 +670,6 @@ export function BoostSheet({
         ? `Continue for ${activePrimePack.total} total`
         : 'Unlock Super Boost';
 
-  useEffect(() => {
-    if (!paystackReference || paystackStatus !== 'pending') return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        const token = await getSessionToken();
-        const response = await fetch('/api/payments/paystack/status?reference=' + encodeURIComponent(paystackReference), {
-          headers: { Authorization: 'Bearer ' + token },
-          cache: 'no-store',
-        });
-        const data = await response.json();
-        if (!stopped && response.ok && data.status === 'succeeded') {
-          setPaystackStatus('succeeded');
-          setPaystackMessage('Payment confirmed. Your membership is now active.');
-          setShowPaymentBurst(true);
-          window.setTimeout(() => window.location.reload(), 3200);
-          return;
-        }
-        if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
-          setPaystackStatus('failed');
-          setPaystackMessage('The payment was not completed. You can try again or choose another method.');
-          return;
-        }
-      } catch {
-        // Keep polling while the provider confirmation is pending.
-      }
-      if (!stopped) timer = setTimeout(poll, 3000);
-    };
-    void poll();
-    return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [paystackReference, paystackStatus]);
-
   return (
     <div
       className="upsell-fs-backdrop"
@@ -1478,6 +1442,42 @@ export function TierPerksSheet({
       setCheckoutBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!paystackReference || paystackStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const token = await getSessionToken();
+        const response = await fetch('/api/payments/paystack/status?reference=' + encodeURIComponent(paystackReference), {
+          headers: { Authorization: 'Bearer ' + token },
+          cache: 'no-store',
+        });
+        const data = await response.json();
+        if (!stopped && response.ok && data.status === 'succeeded') {
+          setPaystackStatus('succeeded');
+          setPaystackMessage('Payment confirmed. Your membership is now active.');
+          setShowPaymentBurst(true);
+          window.setTimeout(() => window.location.reload(), 3200);
+          return;
+        }
+        if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
+          setPaystackStatus('failed');
+          setPaystackMessage('The payment was not completed. You can try again or choose another method.');
+          return;
+        }
+      } catch {
+        // Keep polling while the provider confirmation is pending.
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [paystackReference, paystackStatus]);
 
   return (
     <div
