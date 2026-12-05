@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';\nimport { createClient } from '@/lib/supabase/client';
+import { useEffect, useState, type FormEvent } from 'react';\nimport { createClient } from '@/lib/supabase/client';
 import Image from 'next/image';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
@@ -847,7 +847,7 @@ export function TierPerksSheet({
   const durationNames: Record<number, string> = { 7: '1 Week', 30: '1 Month', 180: '6 Months' };
   const durationBadges: Record<number, string> = { 7: 'Popular', 30: 'Save 50%', 180: 'Best Value' };
 
-  async function startMpesaCheckout(event: React.FormEvent<HTMLFormElement>) {
+  async function startMpesaCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCheckoutError('');
     setCheckoutMessage('');
