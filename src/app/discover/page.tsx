@@ -194,6 +194,7 @@ function DiscoverContent() {
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [goldUnlocked, setGoldUnlocked] = useState(false);
+  const [passportUnlocked, setPassportUnlocked] = useState(false);
   const [profileExtras, setProfileExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
   const [friends, setFriends] = useState<VeloFriend[]>([]);
   const [friendsOpen, setFriendsOpen] = useState(false);
@@ -331,15 +332,26 @@ function DiscoverContent() {
         let feedRes;
         let loadedMemberSettings: Awaited<ReturnType<typeof loadMemberSettings>> | null = null;
         if (initial) {
-          const [fRes, memberSettings, impressionsResult, goldEntitlementResult] = await Promise.all([
+          const [fRes, memberSettings, impressionsResult, goldEntitlementResult, tierResult] = await Promise.all([
             rpcPromise,
             loadMemberSettings(supabase, session.user.id).catch(() => null),
             Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
             Promise.resolve(supabase.rpc('has_gold_access')).catch(() => ({ data: false, error: true })),
+            Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
           ]);
           feedRes = fRes;
           loadedMemberSettings = memberSettings;
-          setGoldUnlocked(!goldEntitlementResult.error && goldEntitlementResult.data === true);
+          const resolvedTier =
+            !tierResult.error &&
+            (tierResult.data === 'plus' || tierResult.data === 'gold' || tierResult.data === 'platinum')
+              ? tierResult.data
+              : 'free';
+          const hasGold =
+            (!goldEntitlementResult.error && goldEntitlementResult.data === true) ||
+            resolvedTier === 'gold' ||
+            resolvedTier === 'platinum';
+          setGoldUnlocked(hasGold);
+          setPassportUnlocked(hasGold || resolvedTier === 'plus');
           if (!impressionsResult?.error) {
             setImpressionsLeft(Number(impressionsResult?.data ?? 5));
           }
@@ -565,6 +577,7 @@ function DiscoverContent() {
         return false;
       }
       if (
+        passportUnlocked &&
         prefs.cityFilter.trim() &&
         !person.city.toLowerCase().includes(prefs.cityFilter.trim().toLowerCase())
       ) {
@@ -684,6 +697,7 @@ function DiscoverContent() {
     activePool,
     exploreTag,
     feedTag,
+    passportUnlocked,
     pinnedId,
     prefs,
     settings.distanceUnit,
@@ -1071,7 +1085,7 @@ function DiscoverContent() {
   const passStampOpacity = activeExitDir === 'left' ? 1 : dragOffset < -16 ? Math.min(1, (-dragOffset - 16) / 68) : 0;
   const isDarkStage = viewMode === 'deck' && !exploreTag;
   const hasFilters = Boolean(
-    prefs.cityFilter.trim() ||
+    (passportUnlocked && prefs.cityFilter.trim()) ||
       prefs.sortOrder !== 'recommended' ||
       prefs.hasBioOnly ||
       prefs.minPhotos > 1 ||
@@ -1822,7 +1836,11 @@ function DiscoverContent() {
                               </h2>
                             </button>
                           )}
-                          {(topCard.is_verified || topCard.profile_extras?.isVerified) && <VerifiedBadge />}
+                          {(topCard.is_verified ||
+                            (topCard.profile_extras?.isVerified &&
+                              topCard.profile_extras?.verificationEngine === 'mediapipe_face_landmarker')) && (
+                            <VerifiedBadge />
+                          )}
                         </div>
                         <button
                           type="button"
@@ -2123,7 +2141,11 @@ function DiscoverContent() {
                   distanceLabel: distLabel,
                   distanceKm: person.distance_km,
                   teaser,
-                  verified: Boolean(person.is_verified || person.profile_extras?.isVerified),
+                  verified: Boolean(
+                    person.is_verified ||
+                      (person.profile_extras?.isVerified &&
+                        person.profile_extras?.verificationEngine === 'mediapipe_face_landmarker')
+                  ),
                   boosted: Boolean(person.boosted),
                 };
               })}
@@ -2296,8 +2318,17 @@ function DiscoverContent() {
             distanceUnit={settings.distanceUnit}
             saving={prefsSaving}
             hasLocation={Boolean(myProfile?.has_location)}
+            passportUnlocked={passportUnlocked}
             onUpdateLocation={refreshMyLocation}
-            onChange={next => updatePrefs(next, false)}
+            onChange={next =>
+              updatePrefs(
+                {
+                  ...next,
+                  cityFilter: passportUnlocked ? next.cityFilter : '',
+                },
+                false
+              )
+            }
             onReset={() => {
               updatePrefs(DEFAULT_PREFS, true);
               setExploreTag(null);

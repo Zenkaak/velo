@@ -3,15 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
+import type { FaceLandmarker, NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { createClient } from '@/lib/supabase/client';
 import { VeloInlineSpinner } from '@/components/VeloLoader';
 
 type ChallengeStep = 'center' | 'turnLeft' | 'turnRight' | 'smile';
-type ModalStage = 'intro' | 'requesting' | 'scanning' | 'analyzing' | 'verified' | 'failed';
-
-type BrowserFaceDetector = {
-  detect: (source: CanvasImageSource) => Promise<Array<{ boundingBox: DOMRectReadOnly }>>;
-};
+type ModalStage = 'intro' | 'requesting' | 'loadingModel' | 'scanning' | 'analyzing' | 'verified' | 'failed';
+type FaceLockStatus = 'locked' | 'missing' | 'warning';
 
 type Props = {
   open: boolean;
@@ -23,26 +21,120 @@ type Props = {
 
 const CANVAS_W = 160;
 const CANVAS_H = 120;
-const STEP_PROMPTS: Record<ChallengeStep, { title: string; subtitle: string }> = {
+const DETECTOR_ENGINE = 'mediapipe_face_landmarker';
+const VERIFIER_VERSION = 2;
+const REQUIRED_LANDMARKS = 478;
+const TASKS_VISION_VERSION = '1.3.0';
+const WASM_CDN_BASES = [
+  `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VISION_VERSION}/wasm`,
+  `https://unpkg.com/@mediapipe/tasks-vision@${TASKS_VISION_VERSION}/wasm`,
+];
+const MODEL_URL =
+  'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+
+const STEP_PROMPTS: Record<ChallengeStep, { title: string; subtitle: string; arrow?: 'left' | 'right' }> = {
   center: {
     title: 'Center your face',
-    subtitle: 'Look straight at the camera inside the oval in good light.',
+    subtitle: 'Look straight ahead with a relaxed, neutral expression.',
   },
   turnLeft: {
-    title: 'Turn head slightly left',
-    subtitle: 'Slowly turn your face to your left and hold briefly.',
+    title: 'Turn head left',
+    subtitle: 'Slowly turn your face toward the left arrow and hold.',
+    arrow: 'left',
   },
   turnRight: {
-    title: 'Turn head slightly right',
-    subtitle: 'Now gently turn your face to your right.',
+    title: 'Turn head right',
+    subtitle: 'Slowly turn your face toward the right arrow and hold.',
+    arrow: 'right',
   },
   smile: {
     title: 'Look forward & smile',
-    subtitle: 'Return to center with a natural smile to finish.',
+    subtitle: 'Face the camera directly and give a clear, natural smile.',
   },
 };
 
-function computeOvalMetrics(
+// Cache the initialized FaceLandmarker across retries so subsequent attempts open immediately.
+let cachedLandmarkerPromise: Promise<FaceLandmarker> | null = null;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      value => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      err => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function loadFaceLandmarker(): Promise<FaceLandmarker> {
+  if (cachedLandmarkerPromise) {
+    return cachedLandmarkerPromise;
+  }
+
+  cachedLandmarkerPromise = (async () => {
+    const { FilesetResolver, FaceLandmarker: FaceLandmarkerCtor } = await import('@mediapipe/tasks-vision');
+
+    let lastError: unknown = null;
+    for (const wasmBase of WASM_CDN_BASES) {
+      try {
+        const vision = await withTimeout(
+          FilesetResolver.forVisionTasks(wasmBase),
+          16_000,
+          'Timed out loading the face verification runtime.'
+        );
+
+        // Prefer GPU delegate, automatically falling back to CPU for restricted WebGL browsers (e.g., Brave/mobile).
+        for (const delegate of ['GPU', 'CPU'] as const) {
+          try {
+            const landmarker = await withTimeout(
+              FaceLandmarkerCtor.createFromOptions(vision, {
+                baseOptions: {
+                  modelAssetPath: MODEL_URL,
+                  delegate,
+                },
+                runningMode: 'VIDEO',
+                numFaces: 2,
+                minFaceDetectionConfidence: 0.78,
+                minFacePresenceConfidence: 0.78,
+                minTrackingConfidence: 0.72,
+                outputFaceBlendshapes: true,
+                outputFacialTransformationMatrixes: true,
+              }),
+              20_000,
+              'Timed out loading the 3D human face model.'
+            );
+            return landmarker;
+          } catch (delegateErr) {
+            lastError = delegateErr;
+          }
+        }
+      } catch (wasmErr) {
+        lastError = wasmErr;
+      }
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Could not initialize the human face verification model.');
+  })().catch(err => {
+    cachedLandmarkerPromise = null;
+    throw err;
+  });
+
+  return cachedLandmarkerPromise;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function computeFrameQuality(
   curr: Uint8ClampedArray,
   prev: Uint8ClampedArray | null,
   width: number,
@@ -50,69 +142,36 @@ function computeOvalMetrics(
 ) {
   const cx = width * 0.5;
   const cy = height * 0.48;
-  const rx = width * 0.27;
-  const ry = height * 0.37;
+  const rx = width * 0.28;
+  const ry = height * 0.38;
 
   let lumaSum = 0;
   let lumaSqSum = 0;
   let gradSum = 0;
   let ovalCount = 0;
-  let outerLumaSum = 0;
-  let outerCount = 0;
-
   let diffTotal = 0;
-  let diffLeft = 0;
-  let diffRight = 0;
-  let diffLower = 0;
-  let leftCount = 0;
-  let rightCount = 0;
-  let lowerCount = 0;
-
-  let weightedX = 0;
-  let weightSum = 0;
 
   for (let y = 1; y < height - 1; y += 2) {
     for (let x = 1; x < width - 1; x += 2) {
-      const idx = (y * width + x) * 4;
-      const luma = curr[idx] * 0.299 + curr[idx + 1] * 0.587 + curr[idx + 2] * 0.114;
       const nx = (x - cx) / rx;
       const ny = (y - cy) / ry;
-      const inOval = nx * nx + ny * ny <= 1;
+      if (nx * nx + ny * ny > 1) continue;
 
-      if (inOval) {
-        ovalCount += 1;
-        lumaSum += luma;
-        lumaSqSum += luma * luma;
+      const idx = (y * width + x) * 4;
+      const luma = curr[idx] * 0.299 + curr[idx + 1] * 0.587 + curr[idx + 2] * 0.114;
+      ovalCount += 1;
+      lumaSum += luma;
+      lumaSqSum += luma * luma;
 
-        const rIdx = idx + 4;
-        const dIdx = idx + width * 4;
-        const gx = Math.abs(luma - (curr[rIdx] * 0.299 + curr[rIdx + 1] * 0.587 + curr[rIdx + 2] * 0.114));
-        const gy = Math.abs(luma - (curr[dIdx] * 0.299 + curr[dIdx + 1] * 0.587 + curr[dIdx + 2] * 0.114));
-        const g = gx + gy;
-        gradSum += g;
+      const rIdx = idx + 4;
+      const dIdx = idx + width * 4;
+      const gx = Math.abs(luma - (curr[rIdx] * 0.299 + curr[rIdx + 1] * 0.587 + curr[rIdx + 2] * 0.114));
+      const gy = Math.abs(luma - (curr[dIdx] * 0.299 + curr[dIdx + 1] * 0.587 + curr[dIdx + 2] * 0.114));
+      gradSum += gx + gy;
 
-        weightedX += nx * (g + 4);
-        weightSum += g + 4;
-
-        if (prev) {
-          const pLuma = prev[idx] * 0.299 + prev[idx + 1] * 0.587 + prev[idx + 2] * 0.114;
-          const d = Math.abs(luma - pLuma);
-          diffTotal += d;
-          if (nx < 0) {
-            diffLeft += d;
-            leftCount += 1;
-          } else {
-            diffRight += d;
-            rightCount += 1;
-          }
-          if (ny > 0.12) {
-            diffLower += d;
-            lowerCount += 1;
-          }
-        }
-      } else {
-        outerCount += 1;
-        outerLumaSum += luma;
+      if (prev) {
+        const pLuma = prev[idx] * 0.299 + prev[idx + 1] * 0.587 + prev[idx + 2] * 0.114;
+        diffTotal += Math.abs(luma - pLuma);
       }
     }
   }
@@ -121,21 +180,287 @@ function computeOvalMetrics(
   const variance = ovalCount ? Math.max(0, lumaSqSum / ovalCount - meanLuma * meanLuma) : 0;
   const stdLuma = Math.sqrt(variance);
   const meanGrad = ovalCount ? gradSum / ovalCount : 0;
-  const outerMean = outerCount ? outerLumaSum / outerCount : meanLuma;
-  const fgContrast = Math.abs(meanLuma - outerMean);
-  const centroidX = weightSum ? weightedX / weightSum : 0;
+  const motionAvg = prev && ovalCount ? diffTotal / ovalCount : 0;
+
+  return { meanLuma, stdLuma, meanGrad, motionAvg };
+}
+
+type FaceGeometryAnalysis = {
+  valid: boolean;
+  reason?: string;
+  screenYawDeg: number; // negative = turned toward screen LEFT, positive = turned toward screen RIGHT
+  pitchDeg: number;
+  rollDeg: number;
+  noseDepth: number; // positive when nose protrudes toward camera relative to cheeks
+  cheekZDelta: number; // leftCheek.z - rightCheek.z; flips sign across left/right 3D head turns
+  irisValid: boolean; // true when both human iris centers sit inside their eye sockets
+  proportionRatio: number; // eye-to-mouth / inter-ocular ratio for same-face continuity
+  faceWidthNorm: number;
+  faceHeightNorm: number;
+};
+
+function invalidGeometry(
+  reason: string,
+  faceWidthNorm = 0,
+  faceHeightNorm = 0
+): FaceGeometryAnalysis {
+  return {
+    valid: false,
+    reason,
+    screenYawDeg: 0,
+    pitchDeg: 0,
+    rollDeg: 0,
+    noseDepth: 0,
+    cheekZDelta: 0,
+    irisValid: false,
+    proportionRatio: 0,
+    faceWidthNorm,
+    faceHeightNorm,
+  };
+}
+
+function analyzeHumanFaceLandmarks(
+  lm: NormalizedLandmark[],
+  videoWidth: number,
+  videoHeight: number,
+  matrixData?: number[]
+): FaceGeometryAnalysis {
+  if (!lm || lm.length < REQUIRED_LANDMARKS) {
+    return invalidGeometry('No human face detected — place your face inside the oval.');
+  }
+
+  const aspect = videoHeight > 0 ? videoWidth / videoHeight : 4 / 3;
+
+  const forehead = lm[10];
+  const chin = lm[152];
+  const noseTip = lm[1];
+  const noseBridge = lm[168];
+  const rightOuterEye = lm[33];
+  const rightInnerEye = lm[133];
+  const rightUpperEye = lm[159];
+  const rightLowerEye = lm[145];
+  const leftInnerEye = lm[362];
+  const leftOuterEye = lm[263];
+  const leftUpperEye = lm[386];
+  const leftLowerEye = lm[374];
+  const rightIris = lm[468];
+  const leftIris = lm[473];
+  const rightMouth = lm[61];
+  const leftMouth = lm[291];
+  const upperLip = lm[13];
+  const lowerLip = lm[14];
+  const rightCheek = lm[234];
+  const leftCheek = lm[454];
+
+  if (
+    !forehead || !chin || !noseTip || !noseBridge ||
+    !rightOuterEye || !rightInnerEye || !rightUpperEye || !rightLowerEye ||
+    !leftInnerEye || !leftOuterEye || !leftUpperEye || !leftLowerEye ||
+    !rightIris || !leftIris ||
+    !rightMouth || !leftMouth ||
+    !upperLip || !lowerLip || !rightCheek || !leftCheek
+  ) {
+    return invalidGeometry('Keep your entire face clearly visible inside the oval.');
+  }
+
+  // Compute full face bounding box from key perimeter landmarks
+  const minX = Math.min(rightCheek.x, leftCheek.x, forehead.x, chin.x);
+  const maxX = Math.max(rightCheek.x, leftCheek.x, forehead.x, chin.x);
+  const minY = Math.min(forehead.y, rightOuterEye.y, leftOuterEye.y);
+  const maxY = Math.max(chin.y, lowerLip.y);
+
+  const faceWidthNorm = maxX - minX;
+  const faceHeightNorm = maxY - minY;
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+
+  // Enforce human vertical anatomy ordering (forehead -> eyes -> nose -> mouth -> chin)
+  const midEyeX = (rightOuterEye.x + leftOuterEye.x) / 2;
+  const midEyeY = (rightOuterEye.y + leftOuterEye.y) / 2;
+  const mouthY = (upperLip.y + lowerLip.y) / 2;
+  const mouthX = (rightMouth.x + leftMouth.x) / 2;
+
+  const uprightAnatomy =
+    forehead.y < midEyeY &&
+    midEyeY < noseTip.y &&
+    noseTip.y < mouthY &&
+    mouthY < chin.y;
+
+  // Enforce monotonic horizontal eye-bridge ordering so twisted/hallucinated meshes on objects are rejected
+  const eyeOrderForward =
+    rightOuterEye.x < rightInnerEye.x &&
+    rightInnerEye.x < noseBridge.x &&
+    noseBridge.x < leftInnerEye.x &&
+    leftInnerEye.x < leftOuterEye.x;
+  const eyeOrderMirrored =
+    rightOuterEye.x > rightInnerEye.x &&
+    rightInnerEye.x > noseBridge.x &&
+    noseBridge.x > leftInnerEye.x &&
+    leftInnerEye.x > leftOuterEye.x;
+
+  if (!uprightAnatomy || (!eyeOrderForward && !eyeOrderMirrored)) {
+    return invalidGeometry(
+      'Hold your device upright with a clear, unobstructed human face.',
+      faceWidthNorm,
+      faceHeightNorm
+    );
+  }
+
+  // Confirm both eye iris centers sit anatomically inside their respective eye sockets
+  const rightEyeMinX = Math.min(rightOuterEye.x, rightInnerEye.x);
+  const rightEyeMaxX = Math.max(rightOuterEye.x, rightInnerEye.x);
+  const rightEyeW = Math.max(0.001, rightEyeMaxX - rightEyeMinX);
+  const rightEyeMinY = Math.min(rightUpperEye.y, rightLowerEye.y);
+  const rightEyeMaxY = Math.max(rightUpperEye.y, rightLowerEye.y);
+  const rightEyeH = Math.max(0.001, rightEyeMaxY - rightEyeMinY);
+  const rightIrisInside =
+    rightIris.x >= rightEyeMinX - rightEyeW * 0.18 &&
+    rightIris.x <= rightEyeMaxX + rightEyeW * 0.18 &&
+    rightIris.y >= rightEyeMinY - Math.max(rightEyeW * 0.35, rightEyeH * 0.65) &&
+    rightIris.y <= rightEyeMaxY + Math.max(rightEyeW * 0.35, rightEyeH * 0.65);
+
+  const leftEyeMinX = Math.min(leftOuterEye.x, leftInnerEye.x);
+  const leftEyeMaxX = Math.max(leftOuterEye.x, leftInnerEye.x);
+  const leftEyeW = Math.max(0.001, leftEyeMaxX - leftEyeMinX);
+  const leftEyeMinY = Math.min(leftUpperEye.y, leftLowerEye.y);
+  const leftEyeMaxY = Math.max(leftUpperEye.y, leftLowerEye.y);
+  const leftEyeH = Math.max(0.001, leftEyeMaxY - leftEyeMinY);
+  const leftIrisInside =
+    leftIris.x >= leftEyeMinX - leftEyeW * 0.18 &&
+    leftIris.x <= leftEyeMaxX + leftEyeW * 0.18 &&
+    leftIris.y >= leftEyeMinY - Math.max(leftEyeW * 0.35, leftEyeH * 0.65) &&
+    leftIris.y <= leftEyeMaxY + Math.max(leftEyeW * 0.35, leftEyeH * 0.65);
+
+  const irisValid = rightIrisInside && leftIrisInside;
+
+  // Aspect-corrected anatomical ratios to reject malformed/non-human geometry
+  const eyeDist = Math.hypot((leftOuterEye.x - rightOuterEye.x) * aspect, leftOuterEye.y - rightOuterEye.y);
+  const cheekDist = Math.hypot((leftCheek.x - rightCheek.x) * aspect, leftCheek.y - rightCheek.y);
+  const mouthWidth = Math.hypot((leftMouth.x - rightMouth.x) * aspect, leftMouth.y - rightMouth.y);
+  const faceH = Math.hypot((chin.x - forehead.x) * aspect, chin.y - forehead.y);
+  const eyeToMouth = Math.hypot((mouthX - midEyeX) * aspect, mouthY - midEyeY);
+  const faceAspect = cheekDist > 0.001 ? faceH / cheekDist : 0;
+  const eyeToFaceRatio = cheekDist > 0.001 ? eyeDist / cheekDist : 0;
+  const mouthToFaceRatio = cheekDist > 0.001 ? mouthWidth / cheekDist : 0;
+  const eyeToMouthRatio = eyeDist > 0.001 ? eyeToMouth / eyeDist : 0;
+
+  if (
+    faceAspect < 0.85 ||
+    faceAspect > 2.2 ||
+    eyeToFaceRatio < 0.32 ||
+    eyeToFaceRatio > 0.84 ||
+    mouthToFaceRatio < 0.22 ||
+    mouthToFaceRatio > 0.72 ||
+    eyeToMouthRatio < 0.42 ||
+    eyeToMouthRatio > 1.25
+  ) {
+    return invalidGeometry(
+      'No valid human face detected — remove masks, sunglasses, or obstructions.',
+      faceWidthNorm,
+      faceHeightNorm
+    );
+  }
+
+  // Verify face is properly framed inside the oval guide
+  if (faceWidthNorm < 0.18 || faceHeightNorm < 0.23) {
+    return invalidGeometry(
+      'Move your face closer to the camera inside the oval.',
+      faceWidthNorm,
+      faceHeightNorm
+    );
+  }
+
+  if (faceWidthNorm > 0.86 || faceHeightNorm > 0.92) {
+    return invalidGeometry(
+      'Move slightly back so your whole face fits inside the oval.',
+      faceWidthNorm,
+      faceHeightNorm
+    );
+  }
+
+  if (centerX < 0.22 || centerX > 0.78 || centerY < 0.16 || centerY > 0.84) {
+    return invalidGeometry(
+      'Center your face inside the oval guide.',
+      faceWidthNorm,
+      faceHeightNorm
+    );
+  }
+
+  // 3D depth protrusion & cheekbone parallax: closer to camera is more negative z
+  const cheekMidZ = (rightCheek.z + leftCheek.z) / 2;
+  const noseDepth = cheekMidZ - noseTip.z;
+  const cheekZDelta = leftCheek.z - rightCheek.z;
+
+  // Mirrored screen yaw angle:
+  // CSS applies scaleX(-1) to the preview <video>.
+  // When the user turns toward screen LEFT, raw noseTip.x increases toward cheekMaxX -> negative screenYawDeg.
+  // When the user turns toward screen RIGHT, raw noseTip.x decreases toward cheekMinX -> positive screenYawDeg.
+  const cheekMinX = Math.min(rightCheek.x, leftCheek.x);
+  const cheekMaxX = Math.max(rightCheek.x, leftCheek.x);
+  const cheekMidX = (cheekMinX + cheekMaxX) / 2;
+  const halfCheekW = Math.max(0.001, (cheekMaxX - cheekMinX) / 2);
+  const geoShift = clamp((noseTip.x - cheekMidX) / (halfCheekW * 0.85), -0.96, 0.96);
+  const geoYawDeg = -Math.asin(geoShift) * (180 / Math.PI);
+
+  // Blend with MediaPipe 4x4 facial transformation matrix yaw when available (row-major)
+  let screenYawDeg = geoYawDeg;
+  let pitchDeg = 0;
+  let rollDeg =
+    Math.atan2(leftOuterEye.y - rightOuterEye.y, (leftOuterEye.x - rightOuterEye.x) * aspect) *
+    (180 / Math.PI);
+
+  if (matrixData && matrixData.length >= 16) {
+    const r00 = matrixData[0];
+    const r10 = matrixData[4];
+    const r20 = matrixData[8];
+    const r21 = matrixData[9];
+    const r22 = matrixData[10];
+    const sy = Math.sqrt(r00 * r00 + r10 * r10);
+    if (sy > 1e-4) {
+      const matPitch = Math.atan2(r21, r22) * (180 / Math.PI);
+      const matYawRaw = Math.atan2(-r20, sy) * (180 / Math.PI);
+      // Align matrix yaw sign with geometric yaw when both show rotation to handle column/row parity cleanly
+      const alignedMatYaw =
+        Math.abs(geoYawDeg) > 6 && Math.sign(matYawRaw) !== Math.sign(geoYawDeg)
+          ? -matYawRaw
+          : matYawRaw;
+      screenYawDeg = geoYawDeg * 0.65 + alignedMatYaw * 0.35;
+      pitchDeg = matPitch;
+    }
+  } else {
+    const noseVertRatio = (noseTip.y - midEyeY) / Math.max(0.001, chin.y - midEyeY);
+    pitchDeg = (noseVertRatio - 0.36) * 90;
+  }
+
+  // Normalize roll to [-90, 90]
+  if (rollDeg > 90) rollDeg -= 180;
+  if (rollDeg < -90) rollDeg += 180;
+
+  const proportionRatio = eyeDist > 0.001 ? eyeToMouth / eyeDist : 0;
 
   return {
-    meanLuma,
-    stdLuma,
-    meanGrad,
-    fgContrast,
-    centroidX,
-    motionAvg: prev && ovalCount ? diffTotal / ovalCount : 0,
-    motionLeft: prev && leftCount ? diffLeft / leftCount : 0,
-    motionRight: prev && rightCount ? diffRight / rightCount : 0,
-    motionLower: prev && lowerCount ? diffLower / lowerCount : 0,
+    valid: true,
+    screenYawDeg,
+    pitchDeg,
+    rollDeg,
+    noseDepth,
+    cheekZDelta,
+    irisValid,
+    proportionRatio,
+    faceWidthNorm,
+    faceHeightNorm,
   };
+}
+
+function readBlendshape(
+  categories: Array<{ categoryName: string; score: number }> | undefined,
+  name: string
+): number {
+  if (!categories) return 0;
+  for (const cat of categories) {
+    if (cat.categoryName === name) return cat.score;
+  }
+  return 0;
 }
 
 async function sha256Hex(chunks: Uint8Array[]): Promise<string> {
@@ -165,6 +490,8 @@ export default function VideoVerificationModal({
   const [stepIndex, setStepIndex] = useState(0);
   const [stepProgress, setStepProgress] = useState(0);
   const [liveHint, setLiveHint] = useState('Position your face inside the oval guide.');
+  const [faceLock, setFaceLock] = useState<FaceLockStatus>('missing');
+  const [lockBadge, setLockBadge] = useState('Looking for human face…');
   const [errorReason, setErrorReason] = useState('');
   const [verifiedTimestamp, setVerifiedTimestamp] = useState(verifiedAt);
   const [scoreDisplay, setScoreDisplay] = useState<number | null>(null);
@@ -173,10 +500,12 @@ export default function VideoVerificationModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const intervalRef = useRef<number | null>(null);
-  const detectorRef = useRef<BrowserFaceDetector | null>(null);
+  const landmarkerRef = useRef<FaceLandmarker | null>(null);
+  const lastVideoTsRef = useRef(0);
   const stepOrderRef = useRef<ChallengeStep[]>(['center', 'turnLeft', 'turnRight', 'smile']);
   const stepIndexRef = useRef(0);
   const submittingRef = useRef(false);
+  const cancelledRef = useRef(false);
   const stageRef = useRef<ModalStage>('intro');
   const onCloseRef = useRef(onClose);
   const verifiedAtRef = useRef(verifiedAt);
@@ -195,20 +524,32 @@ export default function VideoVerificationModal({
 
   const telemetryRef = useRef({
     startedAt: 0,
+    firstFaceAt: 0,
     framesSampled: 0,
+    framesSinceFirstFace: 0,
+    validFaceFrames: 0,
+    irisValidFrames: 0,
+    acceptedStepFrames: 0,
+    missingStreak: 0,
+    landmarkCount: 0,
     lightingSamples: [] as number[],
     sharpnessSamples: [] as number[],
-    presenceSamples: [] as number[],
     motionSamples: [] as number[],
-    baselineCentroidX: 0,
-    baselineSamples: 0,
-    holdTicks: 0,
-    peakLeft: 0,
-    peakRight: 0,
+    noseDepthSamples: [] as number[],
+    minCheekZDelta: Number.POSITIVE_INFINITY,
+    maxCheekZDelta: Number.NEGATIVE_INFINITY,
+    centerYawSamples: [] as number[],
+    centerSmileSamples: [] as number[],
+    centerPropSamples: [] as number[],
+    stepPropSamples: [] as number[],
+    baselineYawDeg: 0,
+    baselineSmile: 0,
+    baselineProp: 0,
+    minDeltaYawDeg: 0, // negative = left turn peak
+    maxDeltaYawDeg: 0, // positive = right turn peak
     peakSmile: 0,
-    usedFaceDetector: false,
-    lastFaceCheckMs: 0,
-    lastFaceInOval: false,
+    peakBlink: 0,
+    holdTicks: 0,
     prevFrame: null as Uint8ClampedArray | null,
     proofSnapshots: [] as Uint8Array[],
     stepCompleted: {
@@ -224,6 +565,7 @@ export default function VideoVerificationModal({
   }, []);
 
   const stopCamera = useCallback(() => {
+    cancelledRef.current = true;
     if (intervalRef.current !== null) {
       window.clearInterval(intervalRef.current);
       intervalRef.current = null;
@@ -249,11 +591,14 @@ export default function VideoVerificationModal({
       submittingRef.current = false;
       return;
     }
+    cancelledRef.current = false;
     setStage('intro');
     setStepIndex(0);
     setStepProgress(0);
     setErrorReason('');
     setLiveHint('Position your face inside the oval guide.');
+    setFaceLock('missing');
+    setLockBadge('Looking for human face…');
     setVerifiedTimestamp(verifiedAtRef.current);
     setScoreDisplay(null);
 
@@ -283,26 +628,57 @@ export default function VideoVerificationModal({
 
     try {
       const avg = (arr: number[]) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
-      const lightingScore = Math.min(1, Math.max(0, avg(t.lightingSamples)));
-      const sharpnessScore = Math.min(1, Math.max(0, avg(t.sharpnessSamples)));
-      const facePresenceScore = Math.min(1, Math.max(0, avg(t.presenceSamples)));
-      const motionLeftScore = Math.min(1, Math.max(0, t.peakLeft));
-      const motionRightScore = Math.min(1, Math.max(0, t.peakRight));
-      const smileScore = Math.min(1, Math.max(0, t.peakSmile));
+      const lightingScore = clamp(avg(t.lightingSamples), 0, 1);
+      const sharpnessScore = clamp(avg(t.sharpnessSamples), 0, 1);
+      const faceFramesRatio =
+        t.framesSinceFirstFace > 0 ? clamp(t.validFaceFrames / t.framesSinceFirstFace, 0, 1) : 0;
+      const facePresenceScore = clamp(
+        faceFramesRatio * 0.7 + clamp(t.acceptedStepFrames / 22, 0, 1) * 0.3,
+        0,
+        1
+      );
+
+      const leftYawDeg = Number(t.minDeltaYawDeg.toFixed(2));
+      const rightYawDeg = Number(t.maxDeltaYawDeg.toFixed(2));
+      const centeredYawDeg = Number(avg(t.centerYawSamples).toFixed(2));
+      const yawSweepDeg = Number((rightYawDeg - leftYawDeg).toFixed(2));
+
+      const motionLeftScore = clamp(Math.abs(Math.min(0, leftYawDeg)) / 24, 0, 1);
+      const motionRightScore = clamp(Math.max(0, rightYawDeg) / 24, 0, 1);
+      const baselineSmile = clamp(t.baselineSmile, 0, 1);
+      const smileScore = clamp(t.peakSmile, 0, 1);
+      const smileDelta = clamp(smileScore - baselineSmile, 0, 1);
+      const noseDepthScore = Number(clamp(avg(t.noseDepthSamples), 0, 0.5).toFixed(4));
+      const irisFramesRatio =
+        t.validFaceFrames > 0 ? Number(clamp(t.irisValidFrames / t.validFaceFrames, 0, 1).toFixed(4)) : 0;
+      const cheekDepthSwing =
+        Number.isFinite(t.minCheekZDelta) && Number.isFinite(t.maxCheekZDelta)
+          ? Number(clamp(t.maxCheekZDelta - t.minCheekZDelta, 0, 1).toFixed(4))
+          : 0;
+
+      // Compute facial proportion continuity across steps vs center baseline
+      const baseProp = t.baselineProp || avg(t.centerPropSamples);
+      let geometryContinuity = 0;
+      if (baseProp > 0.05 && t.stepPropSamples.length > 0) {
+        const avgRelDiff = avg(t.stepPropSamples.map(p => Math.abs(p - baseProp) / baseProp));
+        geometryContinuity = clamp(1 - avgRelDiff * 1.6, 0, 1);
+      }
 
       const meanMotion = avg(t.motionSamples);
       const motionVar = t.motionSamples.length
         ? t.motionSamples.reduce((acc, m) => acc + Math.pow(m - meanMotion, 2), 0) / t.motionSamples.length
         : 0;
-      const frameVariance = Math.min(1, Math.sqrt(motionVar) * 4 + meanMotion * 0.5);
+      const frameVariance = clamp(Math.sqrt(motionVar) * 4 + meanMotion * 0.55, 0, 1);
 
-      const saltBytes = new TextEncoder().encode(`velo-v1:${t.startedAt}:${Date.now()}:${Math.random()}`);
+      const saltBytes = new TextEncoder().encode(
+        `velo-v2:${DETECTOR_ENGINE}:${t.startedAt}:${Date.now()}:${Math.random()}`
+      );
       const frameHash = await sha256Hex([...t.proofSnapshots, saltBytes]);
-      // Immediately clear captured frame bytes from memory
+      // Immediately wipe all temporary frame bytes from memory
       t.proofSnapshots = [];
       t.prevFrame = null;
 
-      const durationMs = Math.max(1000, Date.now() - t.startedAt);
+      const durationMs = Math.max(1000, Date.now() - (t.firstFaceAt || t.startedAt));
       const supabase = createClient();
       const {
         data: { session },
@@ -330,8 +706,25 @@ export default function VideoVerificationModal({
           motionLeftScore,
           motionRightScore,
           smileScore,
+          baselineSmile,
+          smileDelta,
+          blinkScore: clamp(t.peakBlink, 0, 1),
           frameVariance,
-          usedFaceDetector: t.usedFaceDetector,
+          usedFaceDetector: true,
+          detectorEngine: DETECTOR_ENGINE,
+          verifierVersion: VERIFIER_VERSION,
+          landmarkCount: t.landmarkCount,
+          validFaceFrames: t.validFaceFrames,
+          acceptedStepFrames: t.acceptedStepFrames,
+          faceFramesRatio,
+          irisFramesRatio,
+          centeredYawDeg,
+          leftYawDeg,
+          rightYawDeg,
+          yawSweepDeg,
+          noseDepthScore,
+          cheekDepthSwing,
+          geometryContinuity,
           frameHash,
           challenges: t.stepCompleted,
         }),
@@ -347,14 +740,16 @@ export default function VideoVerificationModal({
 
       if (!response.ok || !payload.verified) {
         setErrorReason(
-          payload.reason || payload.error || 'Automatic verification could not confirm liveness. Please try again.'
+          payload.reason ||
+            payload.error ||
+            'Could not confirm a live human face. Make sure your face is clearly lit and follow each prompt.'
         );
         setStage('failed');
         return;
       }
 
       const finalTime = payload.verifiedAt || new Date().toISOString();
-      const finalScore = typeof payload.livenessScore === 'number' ? payload.livenessScore : 0.92;
+      const finalScore = typeof payload.livenessScore === 'number' ? payload.livenessScore : 0.94;
       setVerifiedTimestamp(finalTime);
       setScoreDisplay(Math.round(finalScore * 100));
       setStage('verified');
@@ -370,6 +765,7 @@ export default function VideoVerificationModal({
   const startVerification = useCallback(async () => {
     setErrorReason('');
     submittingRef.current = false;
+    cancelledRef.current = false;
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setErrorReason('This browser does not support live camera access. Please open VELO in a modern browser.');
@@ -387,20 +783,17 @@ export default function VideoVerificationModal({
     setStepOrder(order);
     setStepIndex(0);
     setStepProgress(0);
+    setFaceLock('missing');
+    setLockBadge('Looking for human face…');
+    setLiveHint('Place your face inside the oval guide.');
     setStage('requesting');
 
-    // Initialize optional native FaceDetector API when browser supports it
-    const win = window as unknown as { FaceDetector?: new (opts: { fastMode?: boolean; maxDetectedFaces?: number }) => BrowserFaceDetector };
-    if (typeof win.FaceDetector === 'function') {
-      try {
-        detectorRef.current = new win.FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
-      } catch {
-        detectorRef.current = null;
-      }
-    }
+    // Start warming up the on-device 3D face landmarker in parallel with camera permission prompt
+    const landmarkerPromise = loadFaceLandmarker();
 
+    let stream: MediaStream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
           facingMode: 'user',
@@ -408,225 +801,6 @@ export default function VideoVerificationModal({
           height: { ideal: 480 },
         },
       });
-      streamRef.current = stream;
-      setStage('scanning');
-
-      telemetryRef.current = {
-        startedAt: Date.now(),
-        framesSampled: 0,
-        lightingSamples: [],
-        sharpnessSamples: [],
-        presenceSamples: [],
-        motionSamples: [],
-        baselineCentroidX: 0,
-        baselineSamples: 0,
-        holdTicks: 0,
-        peakLeft: 0,
-        peakRight: 0,
-        peakSmile: 0,
-        usedFaceDetector: false,
-        lastFaceCheckMs: 0,
-        lastFaceInOval: false,
-        prevFrame: null,
-        proofSnapshots: [],
-        stepCompleted: {
-          centered: false,
-          turnLeft: false,
-          turnRight: false,
-          smileHold: false,
-        },
-      };
-
-      // Attach stream once <video> mounts
-      window.setTimeout(() => {
-        const video = videoRef.current;
-        if (!video || !streamRef.current) return;
-        video.srcObject = streamRef.current;
-        void video.play().catch(() => undefined);
-
-        const canvas = canvasRef.current ?? document.createElement('canvas');
-        canvas.width = CANVAS_W;
-        canvas.height = CANVAS_H;
-        canvasRef.current = canvas;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return;
-
-        intervalRef.current = window.setInterval(() => {
-          const v = videoRef.current;
-          if (!v || v.readyState < 2 || v.videoWidth === 0) return;
-
-          const t = telemetryRef.current;
-          // Auto-timeout after 55 seconds so camera is never left running indefinitely
-          if (Date.now() - t.startedAt > 55_000) {
-            stopCamera();
-            setErrorReason('Verification timed out. Make sure you are in good lighting and follow each prompt slowly.');
-            setStage('failed');
-            return;
-          }
-
-          ctx.drawImage(v, 0, 0, CANVAS_W, CANVAS_H);
-          const imageData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
-          const curr = imageData.data;
-          const m = computeOvalMetrics(curr, t.prevFrame, CANVAS_W, CANVAS_H);
-
-          // Copy current frame for next diff
-          t.prevFrame = new Uint8ClampedArray(curr);
-          t.framesSampled += 1;
-
-          // Optional native FaceDetector check every ~450ms
-          const nowMs = performance.now();
-          if (detectorRef.current && nowMs - t.lastFaceCheckMs > 420) {
-            t.lastFaceCheckMs = nowMs;
-            void detectorRef.current
-              .detect(canvas)
-              .then(faces => {
-                t.usedFaceDetector = true;
-                if (faces.length > 0) {
-                  const box = faces[0].boundingBox;
-                  const fcx = box.x + box.width / 2;
-                  const fcy = box.y + box.height / 2;
-                  const inBounds =
-                    fcx > CANVAS_W * 0.22 &&
-                    fcx < CANVAS_W * 0.78 &&
-                    fcy > CANVAS_H * 0.16 &&
-                    fcy < CANVAS_H * 0.84 &&
-                    box.width > CANVAS_W * 0.18;
-                  t.lastFaceInOval = inBounds;
-                } else {
-                  t.lastFaceInOval = false;
-                }
-              })
-              .catch(() => {
-                detectorRef.current = null;
-              });
-          }
-
-          // Normalized lighting quality (ideal mean luma 68..205)
-          const lightScore =
-            m.meanLuma < 32
-              ? m.meanLuma / 64
-              : m.meanLuma > 236
-                ? Math.max(0, (255 - m.meanLuma) / 38)
-                : m.meanLuma < 68
-                  ? 0.5 + ((m.meanLuma - 32) / 36) * 0.5
-                  : m.meanLuma > 205
-                    ? 0.5 + ((236 - m.meanLuma) / 31) * 0.5
-                    : 1;
-
-          // Sharpness / detail score (flat covered lens yields near 0)
-          const sharpScore = Math.min(1, m.meanGrad / 16 + m.stdLuma / 68);
-          const fallbackPresence =
-            m.stdLuma > 16 && m.meanGrad > 4.2 && (m.fgContrast > 4 || m.stdLuma > 26)
-              ? Math.min(1, 0.58 + m.stdLuma / 95 + m.meanGrad / 45)
-              : 0.2;
-          const presenceScore = t.usedFaceDetector ? (t.lastFaceInOval ? 0.96 : 0.25) : fallbackPresence;
-
-          const normMotion = Math.min(1, m.motionAvg / 14);
-          t.lightingSamples.push(lightScore);
-          t.sharpnessSamples.push(sharpScore);
-          t.presenceSamples.push(presenceScore);
-          if (t.framesSampled > 1) t.motionSamples.push(normMotion);
-
-          // Early quality hints
-          if (m.meanLuma < 38) {
-            setLiveHint('Too dark — face a window or brighter light.');
-            return;
-          }
-          if (m.meanLuma > 236) {
-            setLiveHint('Too bright — avoid direct glare behind or on you.');
-            return;
-          }
-          if (m.stdLuma < 14 || m.meanGrad < 3.6) {
-            setLiveHint('Camera looks covered or blurry — hold clearly in frame.');
-            return;
-          }
-          if (presenceScore < 0.45) {
-            setLiveHint('Move your face closer into the center of the oval.');
-            return;
-          }
-
-          const currentStep = stepOrderRef.current[stepIndexRef.current];
-
-          if (currentStep === 'center') {
-            setLiveHint('Hold steady inside the oval…');
-            t.baselineCentroidX =
-              (t.baselineCentroidX * t.baselineSamples + m.centroidX) / (t.baselineSamples + 1);
-            t.baselineSamples += 1;
-            t.holdTicks += 1;
-            const pct = Math.min(100, Math.round((t.holdTicks / 8) * 100));
-            setStepProgress(pct);
-            if (t.holdTicks >= 8) {
-              t.stepCompleted.centered = true;
-              t.proofSnapshots.push(new Uint8Array(curr.subarray(0, 1024)));
-              t.holdTicks = 0;
-              stepIndexRef.current += 1;
-              setStepIndex(stepIndexRef.current);
-              setStepProgress(0);
-            }
-          } else if (currentStep === 'turnLeft') {
-            // Mirrored selfie preview: user turning to their left shifts texture/motion laterally
-            const shift = Math.abs(m.centroidX - t.baselineCentroidX);
-            const directionalMotion = Math.max(m.motionLeft, m.motionRight, m.motionAvg);
-            const stepStrength = Math.min(1, directionalMotion / 9.5 + shift * 2.4);
-            if (stepStrength > t.peakLeft) t.peakLeft = stepStrength;
-
-            if (directionalMotion > 3.2 || shift > 0.045) {
-              t.holdTicks += 1;
-              setLiveHint('Great — keep turning smoothly…');
-            } else {
-              setLiveHint('Slowly turn your head to the left.');
-            }
-            const pct = Math.min(100, Math.round((t.holdTicks / 6) * 100));
-            setStepProgress(pct);
-            if (t.holdTicks >= 6 && t.peakLeft >= 0.45) {
-              t.stepCompleted.turnLeft = true;
-              t.proofSnapshots.push(new Uint8Array(curr.subarray(0, 1024)));
-              t.holdTicks = 0;
-              stepIndexRef.current += 1;
-              setStepIndex(stepIndexRef.current);
-              setStepProgress(0);
-            }
-          } else if (currentStep === 'turnRight') {
-            const shift = Math.abs(m.centroidX - t.baselineCentroidX);
-            const directionalMotion = Math.max(m.motionRight, m.motionLeft, m.motionAvg);
-            const stepStrength = Math.min(1, directionalMotion / 9.5 + shift * 2.4);
-            if (stepStrength > t.peakRight) t.peakRight = stepStrength;
-
-            if (directionalMotion > 3.2 || shift > 0.045) {
-              t.holdTicks += 1;
-              setLiveHint('Great — hold that angle a moment…');
-            } else {
-              setLiveHint('Now gently turn your head to the right.');
-            }
-            const pct = Math.min(100, Math.round((t.holdTicks / 6) * 100));
-            setStepProgress(pct);
-            if (t.holdTicks >= 6 && t.peakRight >= 0.45) {
-              t.stepCompleted.turnRight = true;
-              t.proofSnapshots.push(new Uint8Array(curr.subarray(0, 1024)));
-              t.holdTicks = 0;
-              stepIndexRef.current += 1;
-              setStepIndex(stepIndexRef.current);
-              setStepProgress(0);
-            }
-          } else if (currentStep === 'smile') {
-            const smileStrength = Math.min(1, m.motionLower / 6.5 + m.motionAvg / 10 + 0.2);
-            if (smileStrength > t.peakSmile) t.peakSmile = smileStrength;
-            if (m.motionLower > 1.8 || m.motionAvg > 2.0 || t.holdTicks > 2) {
-              t.holdTicks += 1;
-              setLiveHint('Nice smile — finishing automatic check…');
-            } else {
-              setLiveHint('Look back at the camera and give a natural smile.');
-            }
-            const pct = Math.min(100, Math.round((t.holdTicks / 7) * 100));
-            setStepProgress(pct);
-            if (t.holdTicks >= 7 && Date.now() - t.startedAt >= 2800) {
-              t.stepCompleted.smileHold = true;
-              t.proofSnapshots.push(new Uint8Array(curr.subarray(0, 1024)));
-              void finishAndSubmit();
-            }
-          }
-        }, 140);
-      }, 60);
     } catch (err) {
       const domName = err instanceof DOMException ? err.name : '';
       if (domName === 'NotAllowedError' || domName === 'PermissionDeniedError') {
@@ -639,7 +813,399 @@ export default function VideoVerificationModal({
         setErrorReason('Could not start your camera. Close other apps using the camera and try again.');
       }
       setStage('failed');
+      return;
     }
+
+    if (cancelledRef.current) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+
+    streamRef.current = stream;
+    setStage('loadingModel');
+
+    // FAIL CLOSED: never run verification without the real 478-landmark neural human face model!
+    let landmarker: FaceLandmarker;
+    try {
+      landmarker = await landmarkerPromise;
+    } catch {
+      stopCamera();
+      setErrorReason(
+        'Could not load the on-device human face scanner. Check your internet connection (or disable strict script blocking for this page) and try again.'
+      );
+      setStage('failed');
+      return;
+    }
+
+    if (cancelledRef.current) {
+      stopCamera();
+      return;
+    }
+
+    landmarkerRef.current = landmarker;
+    setStage('scanning');
+
+    telemetryRef.current = {
+      startedAt: Date.now(),
+      firstFaceAt: 0,
+      framesSampled: 0,
+      framesSinceFirstFace: 0,
+      validFaceFrames: 0,
+      irisValidFrames: 0,
+      acceptedStepFrames: 0,
+      missingStreak: 0,
+      landmarkCount: 0,
+      lightingSamples: [],
+      sharpnessSamples: [],
+      motionSamples: [],
+      noseDepthSamples: [],
+      minCheekZDelta: Number.POSITIVE_INFINITY,
+      maxCheekZDelta: Number.NEGATIVE_INFINITY,
+      centerYawSamples: [],
+      centerSmileSamples: [],
+      centerPropSamples: [],
+      stepPropSamples: [],
+      baselineYawDeg: 0,
+      baselineSmile: 0,
+      baselineProp: 0,
+      minDeltaYawDeg: 0,
+      maxDeltaYawDeg: 0,
+      peakSmile: 0,
+      peakBlink: 0,
+      holdTicks: 0,
+      prevFrame: null,
+      proofSnapshots: [],
+      stepCompleted: {
+        centered: false,
+        turnLeft: false,
+        turnRight: false,
+        smileHold: false,
+      },
+    };
+
+    // Attach stream once <video> mounts
+    window.setTimeout(() => {
+      const video = videoRef.current;
+      if (!video || !streamRef.current || cancelledRef.current) return;
+      video.srcObject = streamRef.current;
+      void video.play().catch(() => undefined);
+
+      const canvas = canvasRef.current ?? document.createElement('canvas');
+      canvas.width = CANVAS_W;
+      canvas.height = CANVAS_H;
+      canvasRef.current = canvas;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+
+      intervalRef.current = window.setInterval(() => {
+        const v = videoRef.current;
+        const lmEngine = landmarkerRef.current;
+        if (!v || !lmEngine || v.readyState < 2 || v.videoWidth === 0 || submittingRef.current) return;
+
+        const t = telemetryRef.current;
+        // Auto-timeout after 60 seconds so the camera never stays active indefinitely
+        if (Date.now() - t.startedAt > 60_000) {
+          stopCamera();
+          setErrorReason(
+            'Verification timed out. Make sure a real human face is clearly lit inside the oval and follow each prompt.'
+          );
+          setStage('failed');
+          return;
+        }
+
+        // Sample lightweight pixel quality & motion metrics (lighting, focus, frame diff)
+        ctx.drawImage(v, 0, 0, CANVAS_W, CANVAS_H);
+        const imageData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+        const curr = imageData.data;
+        const q = computeFrameQuality(curr, t.prevFrame, CANVAS_W, CANVAS_H);
+        t.prevFrame = new Uint8ClampedArray(curr);
+        t.framesSampled += 1;
+        if (t.firstFaceAt > 0) {
+          t.framesSinceFirstFace += 1;
+        }
+
+        // Run MediaPipe 478-point 3D human face landmarker with strictly monotonic timestamp
+        const rawTs = Math.floor(performance.now());
+        const ts = Math.max(rawTs, lastVideoTsRef.current + 1);
+        lastVideoTsRef.current = ts;
+
+        let detection;
+        try {
+          detection = lmEngine.detectForVideo(v, ts);
+        } catch {
+          return;
+        }
+
+        const faceCount = detection.faceLandmarks?.length ?? 0;
+
+        // Helper to smoothly decay hold progress when face drops out or pose is wrong
+        const decayProgress = (stepTarget: number, rate = 1) => {
+          t.holdTicks = Math.max(0, t.holdTicks - rate);
+          setStepProgress(Math.min(100, Math.round((t.holdTicks / stepTarget) * 100)));
+        };
+
+        const currentStep = stepOrderRef.current[stepIndexRef.current];
+        const stepTarget = currentStep === 'center' ? 7 : currentStep === 'smile' ? 5 : 5;
+
+        // 1. Lighting & focus gate
+        if (q.meanLuma < 36) {
+          setFaceLock('warning');
+          setLockBadge('Too dark');
+          setLiveHint('Too dark — face a window or brighter light.');
+          decayProgress(stepTarget, 1);
+          return;
+        }
+        if (q.meanLuma > 240) {
+          setFaceLock('warning');
+          setLockBadge('Too bright');
+          setLiveHint('Too bright — avoid strong glare directly behind or on you.');
+          decayProgress(stepTarget, 1);
+          return;
+        }
+        if (q.stdLuma < 12 || q.meanGrad < 3.0) {
+          setFaceLock('warning');
+          setLockBadge('Lens unclear');
+          setLiveHint('Camera looks covered or blurry — hold clearly in frame.');
+          decayProgress(stepTarget, 1);
+          return;
+        }
+
+        // 2. Strict single human face requirement
+        if (faceCount === 0) {
+          t.missingStreak += 1;
+          setFaceLock('missing');
+          setLockBadge('No face detected');
+          setLiveHint('No human face detected — place your face inside the oval.');
+          decayProgress(stepTarget, t.missingStreak >= 3 ? 2 : 1);
+          return;
+        }
+
+        if (faceCount > 1) {
+          t.missingStreak += 1;
+          setFaceLock('warning');
+          setLockBadge('Multiple faces');
+          setLiveHint('Only one person should be in front of the camera.');
+          decayProgress(stepTarget, 2);
+          return;
+        }
+
+        const landmarks = detection.faceLandmarks[0];
+        const matrixData = detection.facialTransformationMatrixes?.[0]?.data;
+        const geom = analyzeHumanFaceLandmarks(landmarks, v.videoWidth, v.videoHeight, matrixData);
+
+        if (!geom.valid) {
+          t.missingStreak += 1;
+          setFaceLock('warning');
+          setLockBadge('Adjust position');
+          setLiveHint(geom.reason || 'Center your face clearly inside the oval.');
+          decayProgress(stepTarget, 1);
+          return;
+        }
+
+        // Enforce 3D depth protrusion (helps reject flat cutouts / distorted textures)
+        if (geom.noseDepth < 0.018) {
+          t.missingStreak += 1;
+          setFaceLock('warning');
+          setLockBadge('Move naturally');
+          setLiveHint('Could not confirm a 3D human face — look naturally into your live camera.');
+          decayProgress(stepTarget, 1);
+          return;
+        }
+
+        // Enforce visible human eyes / irises before counting a frame
+        if (!geom.irisValid) {
+          t.missingStreak += 1;
+          setFaceLock('warning');
+          setLockBadge('Eyes not clear');
+          setLiveHint('Keep both eyes clearly visible — remove sunglasses or obstructions.');
+          decayProgress(stepTarget, 1);
+          return;
+        }
+
+        // Real single human face with 478 3D landmarks & valid iris geometry confirmed on this frame
+        t.missingStreak = 0;
+        if (t.firstFaceAt === 0) {
+          t.firstFaceAt = Date.now();
+          t.framesSinceFirstFace = 1;
+        }
+        t.validFaceFrames += 1;
+        t.irisValidFrames += 1;
+        t.landmarkCount = Math.max(t.landmarkCount, landmarks.length);
+        t.noseDepthSamples.push(geom.noseDepth);
+        if (geom.cheekZDelta < t.minCheekZDelta) t.minCheekZDelta = geom.cheekZDelta;
+        if (geom.cheekZDelta > t.maxCheekZDelta) t.maxCheekZDelta = geom.cheekZDelta;
+
+        const lightScore =
+          q.meanLuma < 65
+            ? 0.5 + ((q.meanLuma - 36) / 29) * 0.5
+            : q.meanLuma > 210
+              ? 0.5 + ((240 - q.meanLuma) / 30) * 0.5
+              : 1;
+        const sharpScore = clamp(q.meanGrad / 15 + q.stdLuma / 68, 0, 1);
+        t.lightingSamples.push(clamp(lightScore, 0, 1));
+        t.sharpnessSamples.push(sharpScore);
+        if (t.framesSampled > 1) {
+          t.motionSamples.push(clamp(q.motionAvg / 12, 0, 1));
+        }
+
+        // Read neural facial expression blendshapes
+        const blendCategories = detection.faceBlendshapes?.[0]?.categories;
+        const smileL = readBlendshape(blendCategories, 'mouthSmileLeft');
+        const smileR = readBlendshape(blendCategories, 'mouthSmileRight');
+        const smileNow = (smileL + smileR) / 2;
+        const blinkL = readBlendshape(blendCategories, 'eyeBlinkLeft');
+        const blinkR = readBlendshape(blendCategories, 'eyeBlinkRight');
+        t.peakBlink = Math.max(t.peakBlink, (blinkL + blinkR) / 2);
+
+        setFaceLock('locked');
+
+        if (currentStep === 'center') {
+          if (Math.abs(geom.screenYawDeg) > 12) {
+            setLockBadge('Look straight');
+            setLiveHint('Turn slightly so you are looking straight at the camera.');
+            decayProgress(stepTarget, 1);
+            return;
+          }
+          if (Math.abs(geom.rollDeg) > 16 || Math.abs(geom.pitchDeg) > 22) {
+            setLockBadge('Keep head level');
+            setLiveHint('Hold your head straight and level inside the oval.');
+            decayProgress(stepTarget, 1);
+            return;
+          }
+          if (smileNow > 0.36) {
+            setLockBadge('Relax face');
+            setLiveHint('Relax into a neutral expression first — we’ll smile at the end.');
+            decayProgress(stepTarget, 1);
+            return;
+          }
+
+          setLockBadge('Face locked');
+          setLiveHint('Great — hold steady looking straight ahead…');
+          t.centerYawSamples.push(geom.screenYawDeg);
+          t.centerSmileSamples.push(smileNow);
+          t.centerPropSamples.push(geom.proportionRatio);
+          t.acceptedStepFrames += 1;
+          t.holdTicks += 1;
+
+          const pct = Math.min(100, Math.round((t.holdTicks / stepTarget) * 100));
+          setStepProgress(pct);
+
+          if (t.holdTicks >= stepTarget) {
+            const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+            t.baselineYawDeg = avg(t.centerYawSamples);
+            t.baselineSmile = avg(t.centerSmileSamples);
+            t.baselineProp = avg(t.centerPropSamples);
+            t.stepCompleted.centered = true;
+            t.proofSnapshots.push(new Uint8Array(curr.subarray(0, 1024)));
+            t.holdTicks = 0;
+            stepIndexRef.current += 1;
+            setStepIndex(stepIndexRef.current);
+            setStepProgress(0);
+          }
+        } else if (currentStep === 'turnLeft') {
+          const deltaYaw = geom.screenYawDeg - t.baselineYawDeg;
+          if (deltaYaw < t.minDeltaYawDeg) t.minDeltaYawDeg = deltaYaw;
+
+          if (deltaYaw <= -14) {
+            setLockBadge('← Left turn detected');
+            setLiveHint('Perfect — hold that angle briefly…');
+            t.stepPropSamples.push(geom.proportionRatio);
+            t.acceptedStepFrames += 1;
+            t.holdTicks += 1;
+          } else if (deltaYaw > 11) {
+            setLockBadge('Wrong direction');
+            setLiveHint('That’s right — turn toward the left arrow instead.');
+            t.holdTicks = Math.max(0, t.holdTicks - 1);
+          } else {
+            setLockBadge('← Turn left');
+            setLiveHint('Slowly turn your head further to the left.');
+            t.holdTicks = Math.max(0, t.holdTicks - 0.5);
+          }
+
+          const pct = Math.min(100, Math.round((t.holdTicks / stepTarget) * 100));
+          setStepProgress(pct);
+
+          if (t.holdTicks >= stepTarget && t.minDeltaYawDeg <= -14) {
+            t.stepCompleted.turnLeft = true;
+            t.proofSnapshots.push(new Uint8Array(curr.subarray(0, 1024)));
+            t.holdTicks = 0;
+            stepIndexRef.current += 1;
+            setStepIndex(stepIndexRef.current);
+            setStepProgress(0);
+          }
+        } else if (currentStep === 'turnRight') {
+          const deltaYaw = geom.screenYawDeg - t.baselineYawDeg;
+          if (deltaYaw > t.maxDeltaYawDeg) t.maxDeltaYawDeg = deltaYaw;
+
+          if (deltaYaw >= 14) {
+            setLockBadge('Right turn detected →');
+            setLiveHint('Perfect — hold that angle briefly…');
+            t.stepPropSamples.push(geom.proportionRatio);
+            t.acceptedStepFrames += 1;
+            t.holdTicks += 1;
+          } else if (deltaYaw < -11) {
+            setLockBadge('Wrong direction');
+            setLiveHint('That’s left — turn toward the right arrow instead.');
+            t.holdTicks = Math.max(0, t.holdTicks - 1);
+          } else {
+            setLockBadge('Turn right →');
+            setLiveHint('Slowly turn your head further to the right.');
+            t.holdTicks = Math.max(0, t.holdTicks - 0.5);
+          }
+
+          const pct = Math.min(100, Math.round((t.holdTicks / stepTarget) * 100));
+          setStepProgress(pct);
+
+          if (t.holdTicks >= stepTarget && t.maxDeltaYawDeg >= 14) {
+            t.stepCompleted.turnRight = true;
+            t.proofSnapshots.push(new Uint8Array(curr.subarray(0, 1024)));
+            t.holdTicks = 0;
+            stepIndexRef.current += 1;
+            setStepIndex(stepIndexRef.current);
+            setStepProgress(0);
+          }
+        } else if (currentStep === 'smile') {
+          const deltaYaw = geom.screenYawDeg - t.baselineYawDeg;
+          if (Math.abs(deltaYaw) > 16) {
+            setLockBadge('Face forward');
+            setLiveHint('Turn back to face the camera straight before smiling.');
+            decayProgress(stepTarget, 1);
+            return;
+          }
+
+          if (smileNow > t.peakSmile && smileL >= 0.26 && smileR >= 0.26) {
+            t.peakSmile = smileNow;
+          }
+          const smileGain = smileNow - t.baselineSmile;
+
+          if (smileNow >= 0.4 && smileGain >= 0.19 && smileL >= 0.26 && smileR >= 0.26) {
+            setLockBadge('Smile detected');
+            setLiveHint('Great smile — finishing automatic check…');
+            t.stepPropSamples.push(geom.proportionRatio);
+            t.acceptedStepFrames += 1;
+            t.holdTicks += 1;
+          } else {
+            setLockBadge('Face locked · Smile');
+            setLiveHint('Give a slightly bigger, natural smile facing the camera.');
+            t.holdTicks = Math.max(0, t.holdTicks - 0.5);
+          }
+
+          const pct = Math.min(100, Math.round((t.holdTicks / stepTarget) * 100));
+          setStepProgress(pct);
+
+          if (
+            t.holdTicks >= stepTarget &&
+            t.peakSmile >= 0.4 &&
+            t.peakSmile - t.baselineSmile >= 0.19 &&
+            Date.now() - (t.firstFaceAt || t.startedAt) >= 2800
+          ) {
+            t.stepCompleted.smileHold = true;
+            t.proofSnapshots.push(new Uint8Array(curr.subarray(0, 1024)));
+            void finishAndSubmit();
+          }
+        }
+      }, 130);
+    }, 60);
   }, [finishAndSubmit, stopCamera]);
 
   if (!open || !mounted) return null;
@@ -653,13 +1219,21 @@ export default function VideoVerificationModal({
         ? 96
         : Math.round(((stepIndex + stepProgress / 100) / stepOrder.length) * 100);
 
-  const formattedDate = verifiedTimestamp
-    ? new Date(verifiedTimestamp).toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      })
-    : '';
+  const formattedDate = (() => {
+    if (!verifiedTimestamp) return '';
+    const d = new Date(verifiedTimestamp);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  })();
+
+  const ringStroke =
+    faceLock === 'locked' ? '#38bdf8' : faceLock === 'warning' ? '#f59e0b' : '#f43f5e';
+  const trackStroke =
+    faceLock === 'locked'
+      ? 'rgba(255,255,255,0.28)'
+      : faceLock === 'warning'
+        ? 'rgba(245,158,11,0.55)'
+        : 'rgba(244,63,94,0.6)';
 
   return createPortal(
     <div
@@ -713,21 +1287,22 @@ export default function VideoVerificationModal({
               {alreadyVerified ? 'Re-verify your VELO profile' : 'Earn your blue verified tick'}
             </h3>
             <p className="vv-lead">
-              Complete a quick 10-second live camera check. Our system automatically checks real
-              movement and updates your verified status right away.
+              Complete a quick 10-second live 3D face check. Our on-device scanner confirms a real
+              human face, head movement, and expression before activating your blue tick.
             </p>
 
             <ol className="vv-steps-list">
               <li>
-                <strong>01. Center your face</strong> in bright, even light inside the guide oval.
+                <strong>01. Center your face</strong> straight ahead with a relaxed expression in
+                even light.
               </li>
               <li>
-                <strong>02. Follow two gentle head turns</strong> (left and right) to confirm live
-                presence.
+                <strong>02. Turn left and right</strong> following the on-screen arrows to confirm
+                3D head movement.
               </li>
               <li>
-                <strong>03. Smile naturally</strong> — your raw video is never uploaded or stored
-                and stops immediately.
+                <strong>03. Smile naturally</strong> — camera frames stay on your device and are
+                never uploaded or stored.
               </li>
             </ol>
 
@@ -765,6 +1340,29 @@ export default function VideoVerificationModal({
           </div>
         )}
 
+        {stage === 'loadingModel' && (
+          <div className="vv-body is-centered">
+            <div className="vv-spinner-stage">
+              <VeloInlineSpinner size={28} />
+            </div>
+            <h3>Preparing 3D face scanner</h3>
+            <p className="vv-lead">
+              Loading the private on-device human face model. This only takes a moment on your first
+              check.
+            </p>
+            <button
+              type="button"
+              className="vv-ghost-btn"
+              onClick={() => {
+                stopCamera();
+                setStage('intro');
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+
         {stage === 'scanning' && (
           <div className="vv-body is-scanning">
             <div className="vv-step-dots" aria-label={`Step ${stepIndex + 1} of ${stepOrder.length}`}>
@@ -796,7 +1394,7 @@ export default function VideoVerificationModal({
                 <rect
                   width="260"
                   height="320"
-                  fill="rgba(10,10,14,0.58)"
+                  fill="rgba(10,10,14,0.6)"
                   mask="url(#vv-oval-cutout)"
                 />
                 <ellipse
@@ -805,8 +1403,9 @@ export default function VideoVerificationModal({
                   rx="92"
                   ry="120"
                   fill="none"
-                  stroke="rgba(255,255,255,0.28)"
+                  stroke={trackStroke}
                   strokeWidth="4"
+                  style={{ transition: 'stroke 180ms ease' }}
                 />
                 <ellipse
                   cx="130"
@@ -814,14 +1413,21 @@ export default function VideoVerificationModal({
                   rx="92"
                   ry="120"
                   fill="none"
-                  stroke="#38bdf8"
+                  stroke={ringStroke}
                   strokeWidth="5"
                   strokeLinecap="round"
                   strokeDasharray="670"
                   strokeDashoffset={670 - (670 * overallProgress) / 100}
-                  style={{ transition: 'stroke-dashoffset 180ms ease' }}
+                  style={{ transition: 'stroke-dashoffset 160ms ease, stroke 180ms ease' }}
                 />
               </svg>
+              <span className={`vv-lock-pill is-${faceLock}`}>{lockBadge}</span>
+              {promptCopy.arrow === 'left' && faceLock === 'locked' && (
+                <span className="vv-dir-arrow is-left" aria-hidden="true">‹</span>
+              )}
+              {promptCopy.arrow === 'right' && faceLock === 'locked' && (
+                <span className="vv-dir-arrow is-right" aria-hidden="true">›</span>
+              )}
               <span className="vv-percent tabular-nums">{overallProgress}%</span>
             </div>
 
@@ -853,7 +1459,7 @@ export default function VideoVerificationModal({
             </div>
             <h3>Checking liveness &amp; updating status</h3>
             <p className="vv-lead">
-              Your camera is now off. Confirming your automated check and activating your verified
+              Your camera is now off. Confirming your 3D face proof and activating your verified
               tick…
             </p>
           </div>

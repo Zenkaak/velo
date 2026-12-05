@@ -61,6 +61,7 @@ export type VeloProfileExtras = {
   spotifyConnected: boolean;
   isVerified: boolean;
   verifiedAt: string;
+  verificationEngine: string;
 };
 
 export type VeloSettingsState = {
@@ -153,6 +154,7 @@ export const DEFAULT_PROFILE_EXTRAS: VeloProfileExtras = {
   spotifyConnected: false,
   isVerified: false,
   verifiedAt: '',
+  verificationEngine: '',
 };
 
 export const DEFAULT_SETTINGS: VeloSettingsState = {
@@ -321,6 +323,7 @@ export function normalizeProfileExtras(input: unknown): VeloProfileExtras {
     spotifyConnected: toBooleanValue(src.spotifyConnected, DEFAULT_PROFILE_EXTRAS.spotifyConnected),
     isVerified: toBooleanValue(src.isVerified, DEFAULT_PROFILE_EXTRAS.isVerified),
     verifiedAt: toStringValue(src.verifiedAt, DEFAULT_PROFILE_EXTRAS.verifiedAt),
+    verificationEngine: toStringValue(src.verificationEngine, DEFAULT_PROFILE_EXTRAS.verificationEngine),
   };
 }
 

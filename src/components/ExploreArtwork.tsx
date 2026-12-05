@@ -71,6 +71,7 @@ export function matchesExploreCategoryClient(
       playing?: string | null;
       listening?: string | null;
       isVerified?: boolean | null;
+      verificationEngine?: string | null;
     } | null;
   },
   dbId: string
@@ -120,7 +121,11 @@ export function matchesExploreCategoryClient(
     case 'newfriends':
       return /(new friends|friends|community|hangout)/.test(blob);
     case 'verified':
-      return Boolean(person.is_verified || person.profile_extras?.isVerified);
+      return Boolean(
+        person.is_verified ||
+          (person.profile_extras?.isVerified &&
+            person.profile_extras?.verificationEngine === 'mediapipe_face_landmarker')
+      );
     case 'wantskids':
       return /(want|open)/.test((person.profile_extras?.familyPlans ?? '').toLowerCase());
     case 'travel':

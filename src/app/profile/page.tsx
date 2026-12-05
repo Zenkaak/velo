@@ -603,8 +603,8 @@ export default function ProfilePage() {
   ].filter(Boolean).length;
   const progressPercent = Math.round((profileProgress / 7) * 100);
   const totalPhotosCount = (hasValidPreview ? 1 : 0) + extras.extraPhotos.length;
-  const isVideoVerified = Boolean(profile?.is_verified || extras.isVerified);
-  const verifiedAtIso = profile?.verified_at || extras.verifiedAt || '';
+  const isVideoVerified = Boolean(profile?.is_verified);
+  const verifiedAtIso = isVideoVerified ? profile?.verified_at || '' : '';
   const verifiedDateLabel = useMemo(() => {
     if (!mounted || !verifiedAtIso) return '';
     const d = new Date(verifiedAtIso);
@@ -636,23 +636,25 @@ export default function ProfilePage() {
             onOpenMode={() => router.push('/discover')}
             onPrefsChange={next => {
               const prevPrefs = prefs;
-              setPrefs(next);
+              const sanitizedPrefs =
+                verifiedTier === 'free' ? { ...next, cityFilter: '' } : next;
+              setPrefs(sanitizedPrefs);
               if (!profile?.id) {
                 setMessage('Sign in again before changing preferences.');
                 return;
               }
               const client = createClient();
-              const audienceChanged = next.lookingForAudience !== prevPrefs.lookingForAudience;
+              const audienceChanged = sanitizedPrefs.lookingForAudience !== prevPrefs.lookingForAudience;
               if (audienceChanged) {
-                setInterestedIn(audienceToInterestedIn(next.lookingForAudience));
+                setInterestedIn(audienceToInterestedIn(sanitizedPrefs.lookingForAudience));
               }
               void Promise.all([
-                saveMemberSettings(client, profile.id, { preferences: next }),
+                saveMemberSettings(client, profile.id, { preferences: sanitizedPrefs }),
                 audienceChanged
-                  ? syncAudienceToProfile(client, profile.id, next.lookingForAudience)
+                  ? syncAudienceToProfile(client, profile.id, sanitizedPrefs.lookingForAudience)
                   : Promise.resolve(),
               ])
-                .then(() => writeLocalState(PREFS_STORAGE_KEY, next))
+                .then(() => writeLocalState(PREFS_STORAGE_KEY, sanitizedPrefs))
                 .catch(error => {
                   setPrefs(prevPrefs);
                   setMessage(error instanceof Error ? error.message : 'Could not save preferences. Please retry.');
@@ -660,13 +662,18 @@ export default function ProfilePage() {
             }}
             onSettingsChange={next => {
               const prevSettings = settings;
-              setSettings(next);
+              const hasIncognito = verifiedTier === 'gold' || verifiedTier === 'platinum';
+              const sanitizedSettings =
+                !hasIncognito && next.visibility === 'incognito'
+                  ? { ...next, visibility: 'standard' as const }
+                  : next;
+              setSettings(sanitizedSettings);
               if (!profile?.id) {
                 setMessage('Sign in again before changing settings.');
                 return;
               }
-              void saveMemberSettings(createClient(), profile.id, { settings: next })
-                .then(() => writeLocalState(SETTINGS_STORAGE_KEY, next))
+              void saveMemberSettings(createClient(), profile.id, { settings: sanitizedSettings })
+                .then(() => writeLocalState(SETTINGS_STORAGE_KEY, sanitizedSettings))
                 .catch(error => {
                   setSettings(prevSettings);
                   setMessage(error instanceof Error ? error.message : 'Could not save settings. Please retry.');
@@ -1523,6 +1530,7 @@ export default function ProfilePage() {
               ...extras,
               isVerified: true,
               verifiedAt: stampedAt,
+              verificationEngine: 'mediapipe_face_landmarker',
             };
             if (nextProfile) setProfile(nextProfile);
             setExtras(nextExtras);

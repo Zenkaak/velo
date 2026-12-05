@@ -464,6 +464,7 @@ export default function VeloShowcaseApp() {
   const [exploreRadar, setExploreRadar] = useState(false);
   const radarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const goldUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
+  const passportUnlocked = verifiedTier !== 'free';
 
   function openGoldPrompt(reason: string) {
     setTierPrompt(reason);
@@ -597,7 +598,7 @@ export default function VeloShowcaseApp() {
   const swipePool = useMemo(() => {
     const limitKm = maxDistanceToKm(prefs.maxDistance, settings.distanceUnit);
     let remaining = SHOWCASE_PROFILES.filter(p => !decidedIds.includes(p.id));
-    if (prefs.cityFilter.trim()) {
+    if (passportUnlocked && prefs.cityFilter.trim()) {
       const q = prefs.cityFilter.trim().toLowerCase();
       remaining = remaining.filter(p => p.city.toLowerCase().includes(q));
     }
@@ -697,6 +698,7 @@ export default function VeloShowcaseApp() {
     decidedIds,
     exploreFilter,
     feedMode,
+    passportUnlocked,
     prefs,
     settings.distanceUnit,
     zodiacFilter,
@@ -2403,12 +2405,17 @@ export default function VeloShowcaseApp() {
                 setFeedMode(mode);
               }}
               onPrefsChange={next => {
-                setPrefs(next);
-                writeLocalState(PREFS_STORAGE_KEY, next);
+                const sanitized = passportUnlocked ? next : { ...next, cityFilter: '' };
+                setPrefs(sanitized);
+                writeLocalState(PREFS_STORAGE_KEY, sanitized);
               }}
               onSettingsChange={next => {
-                setSettings(next);
-                writeLocalState(SETTINGS_STORAGE_KEY, next);
+                const sanitized =
+                  !goldUnlocked && next.visibility === 'incognito'
+                    ? { ...next, visibility: 'standard' as const }
+                    : next;
+                setSettings(sanitized);
+                writeLocalState(SETTINGS_STORAGE_KEY, sanitized);
               }}
               onLogout={() => router.push('/auth')}
             />
@@ -2907,9 +2914,11 @@ export default function VeloShowcaseApp() {
           prefs={prefs}
           currentCity={guestCity}
           distanceUnit={settings.distanceUnit}
+          passportUnlocked={passportUnlocked}
           onChange={next => {
-            setPrefs(next);
-            writeLocalState(PREFS_STORAGE_KEY, next);
+            const sanitized = passportUnlocked ? next : { ...next, cityFilter: '' };
+            setPrefs(sanitized);
+            writeLocalState(PREFS_STORAGE_KEY, sanitized);
           }}
           onReset={() => {
             setPrefs(DEFAULT_PREFS);

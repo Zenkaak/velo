@@ -33,6 +33,7 @@ export type MemberProfileExtrasData = {
   playing?: string | null;
   isVerified?: boolean | null;
   verifiedAt?: string | null;
+  verificationEngine?: string | null;
 };
 
 export type MemberProfileModalData = {
@@ -196,7 +197,9 @@ export default function MemberProfileModal({
               {member.display_name}
               {member.age ? `, ${member.age}` : ''}
             </h2>
-            {(member.is_verified || member.profile_extras?.isVerified) && (
+            {(member.is_verified ||
+              (member.profile_extras?.isVerified &&
+                member.profile_extras?.verificationEngine === 'mediapipe_face_landmarker')) && (
               <span className="swipe-verified" title="Video verified member">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M12 2l2.4 2.1 3.1-.4.9 3 2.7 1.6-.6 3.1 1.6 2.7-2.1 2.4.4 3.1-3 .9-1.6 2.7-3.1-.6-2.7 1.6-2.4-2.1-3.1.4-.9-3-2.7-1.6.6-3.1L2 12l2.1-2.4-.4-3.1 3-.9 1.6-2.7 3.1.6L12 2zm-1.1 13.4l5.2-5.2-1.4-1.4-3.8 3.8-1.8-1.8-1.4 1.4 3.2 3.2z" />

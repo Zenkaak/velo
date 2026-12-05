@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
+const REQUIRED_ENGINE = 'mediapipe_face_landmarker';
+const REQUIRED_VERIFIER_VERSION = 2;
+const REQUIRED_LANDMARKS = 478;
+
 type VerificationPayload = {
   startedAt?: number;
   durationMs?: number;
@@ -11,8 +15,25 @@ type VerificationPayload = {
   motionLeftScore?: number;
   motionRightScore?: number;
   smileScore?: number;
+  baselineSmile?: number;
+  smileDelta?: number;
+  blinkScore?: number;
   frameVariance?: number;
   usedFaceDetector?: boolean;
+  detectorEngine?: string;
+  verifierVersion?: number;
+  landmarkCount?: number;
+  validFaceFrames?: number;
+  acceptedStepFrames?: number;
+  faceFramesRatio?: number;
+  irisFramesRatio?: number;
+  centeredYawDeg?: number;
+  leftYawDeg?: number;
+  rightYawDeg?: number;
+  yawSweepDeg?: number;
+  noseDepthScore?: number;
+  cheekDepthSwing?: number;
+  geometryContinuity?: number;
   frameHash?: string;
   challenges?: {
     centered?: boolean;
@@ -26,6 +47,19 @@ function clampUnit(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   if (value < 0 || value > 1) return null;
   return Number(value.toFixed(4));
+}
+
+function clampRange(value: unknown, min: number, max: number, decimals = 3): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (value < min || value > max) return null;
+  return Number(value.toFixed(decimals));
+}
+
+function clampInt(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  if (rounded < min || rounded > max) return null;
+  return rounded;
 }
 
 export async function POST(request: NextRequest) {
@@ -62,31 +96,63 @@ export async function POST(request: NextRequest) {
   }
 
   const startedAt = typeof body.startedAt === 'number' && Number.isFinite(body.startedAt) ? body.startedAt : 0;
-  const durationMs = typeof body.durationMs === 'number' && Number.isFinite(body.durationMs) ? Math.round(body.durationMs) : 0;
-  const framesSampled = typeof body.framesSampled === 'number' && Number.isFinite(body.framesSampled) ? Math.round(body.framesSampled) : 0;
+  const durationMs = clampInt(body.durationMs, 0, 600_000);
+  const framesSampled = clampInt(body.framesSampled, 0, 5000);
   const lightingScore = clampUnit(body.lightingScore);
   const sharpnessScore = clampUnit(body.sharpnessScore);
   const facePresenceScore = clampUnit(body.facePresenceScore);
   const motionLeftScore = clampUnit(body.motionLeftScore);
   const motionRightScore = clampUnit(body.motionRightScore);
   const smileScore = clampUnit(body.smileScore);
+  const baselineSmile = clampUnit(body.baselineSmile);
+  const blinkScore = body.blinkScore === undefined ? 0 : clampUnit(body.blinkScore);
   const frameVariance = clampUnit(body.frameVariance);
+  const usedFaceDetector = body.usedFaceDetector === true;
+  const detectorEngine = typeof body.detectorEngine === 'string' ? body.detectorEngine.trim() : '';
+  const verifierVersion = clampInt(body.verifierVersion, 1, 20);
+  const landmarkCount = clampInt(body.landmarkCount, 0, 2000);
+  const validFaceFrames = clampInt(body.validFaceFrames, 0, 5000);
+  const acceptedStepFrames = clampInt(body.acceptedStepFrames, 0, 5000);
+  const faceFramesRatio = clampUnit(body.faceFramesRatio);
+  const irisFramesRatio = clampUnit(body.irisFramesRatio);
+  const centeredYawDeg = clampRange(body.centeredYawDeg, -90, 90, 2);
+  const leftYawDeg = clampRange(body.leftYawDeg, -90, 90, 2);
+  const rightYawDeg = clampRange(body.rightYawDeg, -90, 90, 2);
+  const noseDepthScore = clampRange(body.noseDepthScore, 0, 1, 4);
+  const cheekDepthSwing = clampRange(body.cheekDepthSwing, 0, 1, 4);
+  const geometryContinuity = clampUnit(body.geometryContinuity);
   const frameHash = typeof body.frameHash === 'string' ? body.frameHash.trim().toLowerCase() : '';
   const challenges = body.challenges && typeof body.challenges === 'object' ? body.challenges : null;
 
   if (
+    durationMs === null ||
+    framesSampled === null ||
     lightingScore === null ||
     sharpnessScore === null ||
     facePresenceScore === null ||
     motionLeftScore === null ||
     motionRightScore === null ||
     smileScore === null ||
+    baselineSmile === null ||
+    blinkScore === null ||
     frameVariance === null ||
+    verifierVersion === null ||
+    landmarkCount === null ||
+    validFaceFrames === null ||
+    acceptedStepFrames === null ||
+    faceFramesRatio === null ||
+    irisFramesRatio === null ||
+    centeredYawDeg === null ||
+    leftYawDeg === null ||
+    rightYawDeg === null ||
+    noseDepthScore === null ||
+    cheekDepthSwing === null ||
+    geometryContinuity === null ||
     !challenges ||
     !/^[a-f0-9]{64}$/.test(frameHash)
   ) {
     return NextResponse.json(
-      { verified: false, reason: 'Incomplete verification data. Please run the live camera check again.' },
+      { verified: false, reason: 'Incomplete 3D face verification data. Please run the live check again.' },
       { status: 400 }
     );
   }
@@ -104,37 +170,73 @@ export async function POST(request: NextRequest) {
   const turnRight = challenges.turnRight === true;
   const smileHold = challenges.smileHold === true;
 
+  // Recompute key deltas strictly on the server rather than trusting client deltas
+  const yawSweepDeg = Number((rightYawDeg - leftYawDeg).toFixed(2));
+  const smileDelta = Number(Math.max(0, smileScore - baselineSmile).toFixed(4));
+
+  const yawScore = Math.min(1, Math.max(0, yawSweepDeg / 44));
+  const exprScore = Math.min(1, smileScore * 0.55 + Math.min(1, smileDelta / 0.35) * 0.45);
+  const depthScore = Math.min(
+    1,
+    Math.min(1, noseDepthScore / 0.08) * 0.65 + Math.min(1, cheekDepthSwing / 0.12) * 0.35
+  );
   const motionScore = Number(
-    Math.min(1, motionLeftScore * 0.36 + motionRightScore * 0.36 + smileScore * 0.16 + frameVariance * 0.12).toFixed(4)
+    Math.min(1, yawScore * 0.48 + exprScore * 0.34 + frameVariance * 0.18).toFixed(4)
   );
 
   const livenessScore = Number(
     Math.min(
       1,
-      lightingScore * 0.16 +
-        sharpnessScore * 0.14 +
-        facePresenceScore * 0.24 +
-        motionScore * 0.46
+      lightingScore * 0.12 +
+        sharpnessScore * 0.1 +
+        facePresenceScore * 0.2 +
+        geometryContinuity * 0.16 +
+        depthScore * 0.12 +
+        motionScore * 0.3
     ).toFixed(3)
   );
 
-  // Server-side automated checks before calling database RPC
+  // Strict server-side fail-closed gates: never approve non-human, flat, or heuristic checks
   let failureReason: string | null = null;
-  if (durationMs < 2500 || durationMs > 120_000) {
+  if (!usedFaceDetector || detectorEngine !== REQUIRED_ENGINE || verifierVersion < REQUIRED_VERIFIER_VERSION) {
+    failureReason = 'A verified 3D human face scan is required. Please refresh and retry.';
+  } else if (landmarkCount < REQUIRED_LANDMARKS) {
+    failureReason = 'Complete 478-point human face and eye landmarks were not detected. Place your face inside the oval.';
+  } else if (durationMs < 2500 || durationMs > 120_000) {
     failureReason = 'Recording was too brief or timed out. Follow each prompt at a natural pace.';
-  } else if (framesSampled < 12) {
-    failureReason = 'Too few live camera frames were captured. Keep your camera active and try again.';
+  } else if (
+    framesSampled < 20 ||
+    validFaceFrames < 20 ||
+    acceptedStepFrames < 20 ||
+    validFaceFrames > framesSampled ||
+    acceptedStepFrames > validFaceFrames
+  ) {
+    failureReason = 'Keep your face clearly visible inside the oval through all four steps.';
+  } else if (faceFramesRatio < 0.48) {
+    failureReason = 'Your face left the frame too often during the check. Stay centered and retry.';
+  } else if (irisFramesRatio < 0.65) {
+    failureReason = 'Both eyes must remain clearly visible. Remove sunglasses or obstructions and retry.';
   } else if (!centered || !turnLeft || !turnRight || !smileHold) {
     failureReason = 'Please finish all guided poses: center face, turn left, turn right, and smile.';
+  } else if (Math.abs(centeredYawDeg) > 13) {
+    failureReason = 'Start by looking straight ahead at the camera.';
+  } else if (leftYawDeg > -13 || rightYawDeg < 13 || yawSweepDeg < 28) {
+    failureReason = 'Head turns were too small. Clearly turn left and right when prompted.';
+  } else if (baselineSmile > 0.38) {
+    failureReason = 'Keep a relaxed neutral expression during the first centering step.';
+  } else if (smileScore < 0.38 || smileDelta < 0.18) {
+    failureReason = 'Smile change was too small to confirm live expression. Give a clear natural smile.';
+  } else if (noseDepthScore < 0.018 || cheekDepthSwing < 0.035) {
+    failureReason = 'Could not confirm a real 3D human head turning. Flat images, screens, or objects cannot be verified.';
+  } else if (geometryContinuity < 0.7) {
+    failureReason = 'Face consistency changed during the check. Only one person should stay in frame.';
   } else if (lightingScore < 0.42) {
     failureReason = 'Lighting was too dim or harsh. Move to brighter, even light and retry.';
   } else if (sharpnessScore < 0.25) {
     failureReason = 'Video appeared too blurry or covered. Clean your front lens and retry.';
-  } else if (facePresenceScore < 0.45) {
-    failureReason = 'Could not clearly detect your face inside the oval guide. Center yourself and retry.';
-  } else if (frameVariance < 0.12 || motionScore < 0.42) {
+  } else if (frameVariance < 0.04 || motionScore < 0.42) {
     failureReason = 'Not enough natural live movement detected. Static photos cannot be verified.';
-  } else if (livenessScore < 0.68) {
+  } else if (livenessScore < 0.7) {
     failureReason = 'Automatic verification score was too low. Please repeat the check slowly.';
   }
 
@@ -149,10 +251,27 @@ export async function POST(request: NextRequest) {
     motionLeftScore,
     motionRightScore,
     smileScore,
+    baselineSmile,
+    smileDelta,
+    blinkScore,
     frameVariance,
     motionScore,
     framesSampled,
-    usedFaceDetector: Boolean(body.usedFaceDetector),
+    validFaceFrames,
+    acceptedStepFrames,
+    faceFramesRatio,
+    irisFramesRatio,
+    centeredYawDeg,
+    leftYawDeg,
+    rightYawDeg,
+    yawSweepDeg,
+    noseDepthScore,
+    cheekDepthSwing,
+    geometryContinuity,
+    landmarkCount,
+    usedFaceDetector,
+    detectorEngine,
+    verifierVersion,
   };
 
   if (failureReason) {
@@ -194,61 +313,24 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Graceful fallback if the new SQL migration hasn't been applied on Supabase yet
+  // Fail closed when the database verification RPC has not been applied yet
   const isMissingRpc =
     rpcError?.code === 'PGRST202' ||
     rpcError?.code === '42883' ||
     /could not find the function.*complete_video_verification/i.test(rpcError?.message ?? '');
 
   if (isMissingRpc) {
-    const verifiedAt = new Date().toISOString();
-    const { data: existingSettings } = await supabase
-      .from('member_settings')
-      .select('profile_extras')
-      .eq('user_id', user.id)
-      .maybeSingle();
-
-    const currentExtras =
-      existingSettings?.profile_extras && typeof existingSettings.profile_extras === 'object'
-        ? (existingSettings.profile_extras as Record<string, unknown>)
-        : {};
-
-    const nextExtras = {
-      ...currentExtras,
-      isVerified: true,
-      verifiedAt,
-    };
-
-    const { data: updatedRow, error: updateErr } = await supabase
-      .from('member_settings')
-      .update({ profile_extras: nextExtras })
-      .eq('user_id', user.id)
-      .select('user_id')
-      .maybeSingle();
-
-    if (updateErr) {
-      return NextResponse.json({ error: 'Could not save verification status.' }, { status: 500 });
-    }
-    if (!updatedRow) {
-      const { error: insertErr } = await supabase
-        .from('member_settings')
-        .insert({ user_id: user.id, profile_extras: nextExtras });
-      if (insertErr) {
-        return NextResponse.json({ error: 'Could not save verification status.' }, { status: 500 });
-      }
-    }
-
-    return NextResponse.json({
-      verified: true,
-      status: 'verified',
-      verifiedAt,
-      livenessScore,
-      migrationPending: true,
-    });
+    return NextResponse.json(
+      {
+        verified: false,
+        reason: 'Video verification database setup is pending. Please apply the latest verification migration and try again.',
+      },
+      { status: 503 }
+    );
   }
 
   const safeMessage =
-    rpcError?.message && /too many|duplicate|authentication|duration|pose/i.test(rpcError.message)
+    rpcError?.message && /too many|duplicate|authentication|duration|pose|human face|landmark/i.test(rpcError.message)
       ? rpcError.message
       : 'Could not complete verification right now. Please try again.';
   return NextResponse.json({ verified: false, reason: safeMessage }, { status: 422 });

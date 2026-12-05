@@ -5,7 +5,7 @@ import Image from 'next/image';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
-import { LocationPassportSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
+import { LocationPassportSheet, TierPerksSheet, type VeloTierId } from '@/components/SwipeExtrasModals';
 import { VeloInlineSpinner } from '@/components/VeloLoader';
 import { VeloMark } from '@/components/VeloLogo';
 import { type VeloPrefsState } from '@/lib/velo-local';
@@ -16,6 +16,7 @@ type Props = {
   distanceUnit?: 'km' | 'mi';
   saving?: boolean;
   hasLocation?: boolean;
+  passportUnlocked?: boolean;
   onUpdateLocation?: () => Promise<void> | void;
   onChange: (next: VeloPrefsState) => void;
   onReset: () => void;
@@ -82,6 +83,7 @@ export default function PreferencesSheet({
   distanceUnit = 'mi',
   saving = false,
   hasLocation = true,
+  passportUnlocked = false,
   onUpdateLocation,
   onChange,
   onReset,
@@ -91,6 +93,8 @@ export default function PreferencesSheet({
   const [feedback, setFeedback] = useState<'good' | 'bad' | null>(null);
   const [feedbackDismissed, setFeedbackDismissed] = useState(false);
   const [showTierSheet, setShowTierSheet] = useState(false);
+  const [tierInitial, setTierInitial] = useState<VeloTierId>('gold');
+  const [tierReason, setTierReason] = useState<string | undefined>(undefined);
   const [showLocationSheet, setShowLocationSheet] = useState(false);
   const [locating, setLocating] = useState(false);
 
@@ -148,7 +152,7 @@ export default function PreferencesSheet({
             className="prefs-inline-pill"
             onClick={() => setShowLocationSheet(true)}
           >
-            <span>{prefs.cityFilter || currentCity || 'All Cities'}</span>
+            <span>{(passportUnlocked ? prefs.cityFilter : '') || currentCity || 'Nearby'}</span>
             <span aria-hidden="true">›</span>
           </button>{' '}
           ages{' '}
@@ -545,16 +549,33 @@ export default function PreferencesSheet({
 
       {showTierSheet && (
         <TierPerksSheet
-          initialTier="gold"
-          onClose={() => setShowTierSheet(false)}
+          initialTier={tierInitial}
+          promptReason={tierReason}
+          onClose={() => {
+            setShowTierSheet(false);
+            setTierReason(undefined);
+            setTierInitial('gold');
+          }}
         />
       )}
 
       {showLocationSheet && (
         <LocationPassportSheet
           currentCity={currentCity}
-          selectedCityFilter={prefs.cityFilter}
-          onSelectCity={cityName => onChange({ ...prefs, cityFilter: cityName })}
+          selectedCityFilter={passportUnlocked ? prefs.cityFilter : ''}
+          passportUnlocked={passportUnlocked}
+          onSelectCity={cityName => {
+            if (cityName && !passportUnlocked) return;
+            onChange({ ...prefs, cityFilter: cityName });
+          }}
+          onRequireUpgrade={() => {
+            setShowLocationSheet(false);
+            setTierInitial('plus');
+            setTierReason(
+              'Passport Mode lets you swipe and match in any city. Upgrade to VELO Plus, Gold, or Platinum to unlock it.'
+            );
+            setShowTierSheet(true);
+          }}
           onClose={() => setShowLocationSheet(false)}
         />
       )}
