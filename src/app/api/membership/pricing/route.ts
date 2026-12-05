@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
   const currency = COUNTRY_CURRENCY[countryCode] || 'KES';
 
   let rate = 1;
+  let rateAvailable = currency === 'KES';
   let rateDate: string | null = null;
   if (currency !== 'KES') {
     try {
@@ -47,6 +48,7 @@ export async function GET(request: NextRequest) {
         const data = await response.json() as { rate?: number; date?: string };
         if (typeof data.rate === 'number' && Number.isFinite(data.rate) && data.rate > 0) {
           rate = data.rate;
+          rateAvailable = true;
           rateDate = data.date ?? null;
         }
       }
@@ -55,11 +57,13 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const displayCurrency = rate === 1 && currency !== 'KES' ? 'KES' : currency;
+  const displayCurrency = rateAvailable ? currency : 'KES';
+  const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency: displayCurrency }).resolvedOptions().maximumFractionDigits;
   const plans = Object.entries(PLANS).map(([tier, durations]) => ({
     tier,
     durations: Object.entries(durations).map(([durationDays, amountMinor]) => {
-      const localAmount = Math.round((amountMinor / 100) * rate * 100) / 100;
+      const factor = 10 ** fractionDigits;
+      const localAmount = Math.round((amountMinor / 100) * rate * factor) / factor;
       return {
         durationDays: Number(durationDays),
         amountMinor,
@@ -69,7 +73,7 @@ export async function GET(request: NextRequest) {
         formatted: new Intl.NumberFormat('en', {
           style: 'currency',
           currency: displayCurrency,
-          maximumFractionDigits: new Intl.NumberFormat('en', { style: 'currency', currency: displayCurrency }).resolvedOptions().maximumFractionDigits,
+          maximumFractionDigits: fractionDigits,
         }).format(localAmount),
       };
     }),
@@ -80,7 +84,7 @@ export async function GET(request: NextRequest) {
     currency: displayCurrency,
     requestedCurrency: currency,
     rateDate,
-    rateAvailable: currency === 'KES' || displayCurrency === currency,
+    rateAvailable,
     chargeCurrency: 'KES',
     plans,
   }, { headers: { 'Cache-Control': 'private, no-store' } });
