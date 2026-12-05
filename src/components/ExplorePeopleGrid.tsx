@@ -39,7 +39,6 @@ export function ExploreRadarLoader({
         <span className="exp-radar-ring r2" aria-hidden="true" />
         <div className="exp-radar-avatar">
           {safeAvatar ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <Image unoptimized width={800} height={1000} src={safeAvatar} alt="" referrerPolicy="no-referrer" />
           ) : (
             <svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
