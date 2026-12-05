@@ -784,7 +784,6 @@ export function TierPerksSheet({
   const [tier, setTier] = useState<VeloTierId>(initialTier);
   const [duration, setDuration] = useState(7);
   const [plans, setPlans] = useState<MembershipPrice[]>([]);
-  const [pricingCurrency, setPricingCurrency] = useState('');
   const [loadingPrices, setLoadingPrices] = useState(true);
   const [step, setStep] = useState<'plan' | 'checkout'>('plan');
   const [method, setMethod] = useState<CheckoutMethod | null>(null);
@@ -811,7 +810,6 @@ export function TierPerksSheet({
         if (!response.ok) throw new Error(data.error || 'Could not load membership prices.');
         if (active) {
           setPlans(Array.isArray(data.plans) ? data.plans : []);
-          setPricingCurrency(String(data.currency || ''));
         }
       } catch (error) {
         if (active) setCheckoutError(error instanceof Error ? error.message : 'Could not load membership prices.');
@@ -823,7 +821,7 @@ export function TierPerksSheet({
     return () => { active = false; };
   }, []);
 
-  const tierDetails: Record<VeloTierId, { label: string; tagline: string; color: string; perks: string[] }> = {
+  const tierDetails: Record<VeloTierId, { label: string; color: string; perks: string[] }> = {
     platinum: {
       label: 'VELO Platinum',
       tagline: 'Everything in Gold plus top-ranked likes and weekly openers.',
@@ -920,7 +918,6 @@ export function TierPerksSheet({
             </div>
             {promptReason && <p className="tier-prompt-banner">{promptReason}</p>}
             <span className="eyebrow-line" style={{ color: current.color }}>{current.label}</span>
-            <h2>{current.tagline}</h2>
             <div className="tier-duration-grid">
               {[7, 30, 180].map(days => {
                 const price = plans.find(plan => plan.tier === tier)?.durations.find(item => item.durationDays === days);
