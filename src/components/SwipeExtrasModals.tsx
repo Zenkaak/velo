@@ -832,7 +832,7 @@ export function TierPerksSheet({
     },
     gold: {
       label: 'VELO Gold',
-      tagline: 'See Who Likes You, Unlimited Rewinds, and Super Likes in one package.',
+      tagline: 'Get more control over your matches and make every like count.',
       color: '#d97706',
       perks: ['See Who Likes You', 'Unlimited Rewinds', 'Super Likes (Priority Likes)', 'Unlimited Likes', '1 Free Boost per month', 'Unlimited Passport™ Mode', 'Control Your Profile & Who Sees You', 'Hide Ads'],
     },
@@ -936,7 +936,6 @@ export function TierPerksSheet({
                 );
               })}
             </div>
-            {pricingCurrency && <p className="tier-currency-note">Prices shown in {pricingCurrency}. Final M-Pesa and card charge is in KES.</p>}
             <div className="tier-perks-checklist">
               {current.perks.map(item => <div key={item}><span>✓</span><span>{item}</span></div>)}
             </div>
