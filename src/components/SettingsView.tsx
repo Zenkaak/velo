@@ -99,13 +99,13 @@ export default function SettingsView({
   onAccountDeleted,
 }: Props) {
   void _onEditProfile;
-  const [verifiedTier, setVerifiedTier] = useState<'free' | 'gold' | 'platinum'>('free');
+  const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
   const [tierSyncing, setTierSyncing] = useState(false);
   useEffect(() => {
     let active = true;
     void createClient().rpc('get_my_membership_tier').then(({ data, error }) => {
       if (!active || error) return;
-      setVerifiedTier(data === 'gold' || data === 'platinum' ? data : 'free');
+      setVerifiedTier(data === 'plus' || data === 'gold' || data === 'platinum' ? data : 'free');
     });
     return () => { active = false; };
   }, []);
@@ -780,7 +780,7 @@ export default function SettingsView({
               setFeedbackNotice('Could not verify purchases right now. Please try again.');
               return;
             }
-            const tier = data === 'gold' || data === 'platinum' ? data : 'free';
+            const tier = data === 'plus' || data === 'gold' || data === 'platinum' ? data : 'free';
             setVerifiedTier(tier);
             setFeedbackNotice(tier === 'free' ? 'No verified paid purchase found on this account.' : `Restored verified VELO ${tier.toUpperCase()} access.`);
           }}
