@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -492,7 +493,7 @@ export default function NotificationsPage() {
                   >
                     <div className="notification-avatar">
                       {actor?.avatar_url && !brokenImages[item.actor_id] ? (
-                        <img
+                        <Image unoptimized width={800} height={1000}
                           src={actor.avatar_url}
                           alt=""
                           loading="lazy"
@@ -549,7 +550,7 @@ export default function NotificationsPage() {
                   onClick={!likesUnlocked ? () => setUpgradeTierOpen(true) : undefined}
                 >
                   {person.avatar_url && !brokenImages[person.id] ? (
-                    <img
+                    <Image unoptimized width={800} height={1000}
                       src={person.avatar_url}
                       alt={likesUnlocked ? `${person.display_name}, ${person.age}` : 'Blurred admirer portrait'}
                       loading="lazy"
