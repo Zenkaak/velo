@@ -1,9 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { VeloLogo } from '@/components/VeloLogo';
+import { useRouter } from 'next/navigation';
+import { VeloLogo, VeloMark } from '@/components/VeloLogo';
+import PWAInstallButton from '@/components/PWAInstallButton';
+import { isRunningStandalonePWA } from '@/lib/pwa-install';
+import { createClient } from '@/lib/supabase/client';
 import brandEmblemImg from '@/assets/images/velo_brand_logo_1796417765112.jpg';
 import heroEditorialImg from '@/assets/images/landing_hero_rooftop_1796417767769.jpg';
 import gesturePortraitImg from '@/assets/images/hero_editorial_portrait_1796375634119.jpg';
@@ -54,11 +58,34 @@ const MEMBER_STORIES = [
 ];
 
 export default function VeloLandingPage() {
+  const router = useRouter();
+  const [standaloneRedirecting, setStandaloneRedirecting] = useState(false);
   const [unit, setUnit] = useState<'km' | 'mi'>('km');
   const [distance, setDistance] = useState(50);
   const [strictRange, setStrictRange] = useState(true);
   const [ageBand, setAgeBand] = useState<'21–29' | '25–34' | '30–42'>('25–34');
   const [brokenMedia, setBrokenMedia] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!isRunningStandalonePWA()) return;
+    setStandaloneRedirecting(true);
+    let active = true;
+    (async () => {
+      try {
+        const supabase = createClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!active) return;
+        router.replace(session?.user ? '/discover' : '/auth?source=pwa');
+      } catch {
+        if (active) router.replace('/auth?source=pwa');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   function switchUnit(next: 'km' | 'mi') {
     if (next === unit) return;
@@ -71,6 +98,14 @@ export default function VeloLandingPage() {
   }
 
   const maxSlider = unit === 'km' ? 200 : 125;
+
+  if (standaloneRedirecting) {
+    return (
+      <div className="pwa-splash-guard" aria-label="Loading VELO">
+        <VeloMark size={52} boxed />
+      </div>
+    );
+  }
 
   return (
     <div className="lp-page">
@@ -89,6 +124,7 @@ export default function VeloLandingPage() {
           </nav>
 
           <div className="lp-header-cta">
+            <PWAInstallButton variant="header" label="Install app" />
             <Link href="/auth" className="lp-btn-primary">
               Create account
             </Link>
@@ -125,7 +161,8 @@ export default function VeloLandingPage() {
                 <Link href="/auth" className="lp-btn-primary is-lg">
                   Join VELO free
                 </Link>
-                <Link href="/auth?mode=signin" className="lp-text-link">
+                <PWAInstallButton variant="hero" label="Install app" />
+                <Link href="/auth?mode=signin" className="lp-btn-signin is-lg">
                   Sign in
                 </Link>
               </div>
@@ -524,7 +561,8 @@ export default function VeloLandingPage() {
                   <Link href="/auth" className="lp-btn-light">
                     Create your profile
                   </Link>
-                  <Link href="/auth?mode=signin" className="lp-text-link is-light">
+                  <PWAInstallButton variant="closing" label="Install app" />
+                  <Link href="/auth?mode=signin" className="lp-btn-signin is-closing">
                     Sign in ↗
                   </Link>
                 </div>

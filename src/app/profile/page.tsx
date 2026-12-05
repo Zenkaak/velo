@@ -7,6 +7,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { getPostSignOutPath } from '@/lib/pwa-install';
 import MemberNav from '@/components/MemberNav';
 import {
   cleanProfileExtras,
@@ -15,6 +16,7 @@ import {
   syncAudienceToProfile,
 } from '@/lib/member-settings';
 import { ProfilePageSkeleton, SettingsSkeleton } from '@/components/VeloLoader';
+import MyPhotosEditor from '@/components/MyPhotosEditor';
 import type { HighlightPickerKey, InterestTabKey } from '@/components/InterestTabsSheet';
 import {
   DEFAULT_PREFS,
@@ -191,6 +193,41 @@ export default function ProfilePage() {
     }
   }
 
+  const [photoBusy, setPhotoBusy] = useState(false);
+
+  async function uploadProfilePhotoFile(file: File, folder: 'main' | 'extras'): Promise<string> {
+    if (!profile) throw new Error('Sign in again before uploading a photo.');
+    if (!PHOTO_TYPES.includes(file.type) || file.size > MAX_PHOTO_SIZE) {
+      throw new Error('Choose a JPG, PNG, or WebP photo up to 5 MB.');
+    }
+    const supabase = createClient();
+    const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const path =
+      folder === 'main'
+        ? `${profile.id}/${safeRandomId()}.${extension}`
+        : `${profile.id}/extras/${safeRandomId()}.${extension}`;
+    const { data: uploaded, error: uploadError } = await supabase.storage
+      .from('profile-photos')
+      .upload(path, file, { cacheControl: '3600', contentType: file.type, upsert: false });
+    if (uploadError) throw uploadError;
+    const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
+    return publicData.publicUrl;
+  }
+
+  async function persistAvatarUrl(nextUrl: string | null) {
+    if (!profile) return;
+    const supabase = createClient();
+    const { error } = await supabase
+      .from('profiles')
+      .update({ avatar_url: nextUrl, updated_at: new Date().toISOString() })
+      .eq('id', profile.id);
+    if (error) throw error;
+    setProfile(curr => (curr ? { ...curr, avatar_url: nextUrl } : curr));
+    setPreview(nextUrl ?? '');
+    setPreviewError(false);
+    setPhoto(null);
+  }
+
   async function addExtraPhoto(file?: File) {
     if (!file || !profile) return;
     if (!PHOTO_TYPES.includes(file.type) || file.size > MAX_PHOTO_SIZE) {
@@ -198,33 +235,136 @@ export default function ProfilePage() {
       return;
     }
     const normalized = normalizeProfileExtras(extras);
-    if (normalized.extraPhotos.length >= 5) {
-      setMessage('You can add up to five extra photos.');
+    if (normalized.extraPhotos.length >= 8) {
+      setMessage('You can add up to 9 photos total.');
       return;
     }
     const localUrl = URL.createObjectURL(file);
     const prevExtras = normalized;
-    const optimistic = { ...normalized, extraPhotos: [...normalized.extraPhotos, localUrl].slice(0, 5) };
+    const optimistic = { ...normalized, extraPhotos: [...normalized.extraPhotos, localUrl].slice(0, 8) };
     setExtras(optimistic);
+    setPhotoBusy(true);
     setMessage('Uploading photo…');
     try {
-      const supabase = createClient();
-      const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
-      const path = `${profile.id}/extras/${safeRandomId()}.${extension}`;
-      const { data: uploaded, error: uploadError } = await supabase.storage
-        .from('profile-photos')
-        .upload(path, file, { cacheControl: '3600', contentType: file.type, upsert: false });
-      if (uploadError) throw uploadError;
-      const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
-      const savedPhotos = [...prevExtras.extraPhotos, publicData.publicUrl].slice(0, 5);
+      const publicUrl = await uploadProfilePhotoFile(file, 'extras');
+      const savedPhotos = [...prevExtras.extraPhotos, publicUrl].slice(0, 8);
       await saveExtras({ ...prevExtras, extraPhotos: savedPhotos });
       setMessage('Photo added to your profile.');
     } catch (error) {
       setExtras(prevExtras);
-      setMessage(error instanceof Error ? error.message : 'Could not upload the extra photo.');
+      setMessage(error instanceof Error ? error.message : 'Could not upload photo.');
     } finally {
+      setPhotoBusy(false);
       URL.revokeObjectURL(localUrl);
     }
+  }
+
+  async function handleEditorAddPhoto(file: File) {
+    if (!profile) return;
+    const hasMain = Boolean(preview && !previewError && isSafeImageUrl(preview));
+    if (!hasMain) {
+      setPhotoBusy(true);
+      setMessage('Uploading photo…');
+      try {
+        const publicUrl = await uploadProfilePhotoFile(file, 'main');
+        await persistAvatarUrl(publicUrl);
+        setMessage('Main photo added.');
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'Could not upload photo.');
+      } finally {
+        setPhotoBusy(false);
+      }
+      return;
+    }
+    await addExtraPhoto(file);
+  }
+
+  async function handleEditorReplacePhoto(index: number, file: File) {
+    if (!profile) return;
+    setPhotoBusy(true);
+    setMessage('Updating photo…');
+    try {
+      const hasMain = Boolean(preview && !previewError && isSafeImageUrl(preview));
+      const publicUrl = await uploadProfilePhotoFile(file, index === 0 ? 'main' : 'extras');
+      if (index === 0 && hasMain) {
+        await persistAvatarUrl(publicUrl);
+      } else {
+        const extraIdx = hasMain ? index - 1 : index;
+        const normalized = normalizeProfileExtras(extras);
+        const nextExtras = [...normalized.extraPhotos];
+        nextExtras[extraIdx] = publicUrl;
+        await saveExtras({ ...normalized, extraPhotos: nextExtras.slice(0, 8) });
+      }
+      setMessage('Photo updated.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not update photo.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function handleEditorRemovePhoto(index: number) {
+    if (!profile) return;
+    setPhotoBusy(true);
+    setMessage('');
+    try {
+      const normalized = normalizeProfileExtras(extras);
+      const hasMain = Boolean(preview && !previewError && isSafeImageUrl(preview));
+      const removedUrl = hasMain ? (index === 0 ? preview : normalized.extraPhotos[index - 1]) : normalized.extraPhotos[index];
+      const nextCaptions = { ...(normalized.photoCaptions ?? {}) };
+      if (removedUrl) delete nextCaptions[removedUrl];
+
+      if (hasMain && index === 0) {
+        const [promoted, ...rest] = normalized.extraPhotos;
+        await persistAvatarUrl(promoted ?? null);
+        await saveExtras({ ...normalized, extraPhotos: rest, photoCaptions: nextCaptions });
+      } else {
+        const extraIdx = hasMain ? index - 1 : index;
+        await saveExtras({
+          ...normalized,
+          extraPhotos: normalized.extraPhotos.filter((_, i) => i !== extraIdx),
+          photoCaptions: nextCaptions,
+        });
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not remove photo.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function handleEditorReorderPhotos(fromIndex: number, toIndex: number) {
+    if (!profile || fromIndex === toIndex) return;
+    const normalized = normalizeProfileExtras(extras);
+    const hasMain = Boolean(preview && !previewError && isSafeImageUrl(preview));
+    const combined = hasMain ? [preview, ...normalized.extraPhotos] : [...normalized.extraPhotos];
+    if (fromIndex < 0 || toIndex < 0 || fromIndex >= combined.length || toIndex >= combined.length) return;
+    const [moved] = combined.splice(fromIndex, 1);
+    combined.splice(toIndex, 0, moved);
+    const [nextMain, ...nextRest] = combined;
+
+    setPhotoBusy(true);
+    try {
+      if (nextMain && nextMain !== preview) {
+        await persistAvatarUrl(nextMain);
+      }
+      await saveExtras({ ...normalized, extraPhotos: nextRest.slice(0, 8) });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not reorder photos.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function handleEditorSaveCaption(photoUrl: string, caption: string) {
+    const normalized = normalizeProfileExtras(extras);
+    const nextCaptions = { ...(normalized.photoCaptions ?? {}) };
+    if (caption.trim()) {
+      nextCaptions[photoUrl] = caption.trim().slice(0, 120);
+    } else {
+      delete nextCaptions[photoUrl];
+    }
+    await saveExtras({ ...normalized, photoCaptions: nextCaptions });
   }
 
   useEffect(
@@ -582,7 +722,7 @@ export default function ProfilePage() {
     } catch {
       // Proceed to home even if session is already cleared or unconfigured
     }
-    router.replace('/');
+    router.replace(getPostSignOutPath());
   }
 
   useEffect(() => {
@@ -705,7 +845,7 @@ export default function ProfilePage() {
               }
             }}
             onLogout={() => void logout()}
-            onAccountDeleted={() => router.replace('/')}
+            onAccountDeleted={() => router.replace(getPostSignOutPath())}
           />
         ) : view === 'preview' ? (
           <>
@@ -1089,159 +1229,19 @@ export default function ProfilePage() {
               </div>
             </section>
 
-            {mounted && photosModalOpen && typeof document !== 'undefined' && createPortal(
-              <div
-                className="profile-editor-backdrop"
-                role="presentation"
-                onMouseDown={event => {
-                  if (event.target === event.currentTarget) setPhotosModalOpen(false);
-                }}
-              >
-                <section
-                  className="profile-form-card profile-photos-manager-modal"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Edit My Photos"
-                >
-                  <div className="profile-photos-manager-head">
-                    <div>
-                      <h2>My Photos</h2>
-                      <span className="tabular-nums">{totalPhotosCount} of 6 added</span>
-                    </div>
-                    <button
-                      type="button"
-                      className="my-boosts-close"
-                      onClick={() => setPhotosModalOpen(false)}
-                      aria-label="Close photo manager"
-                    >
-                      ×
-                    </button>
-                  </div>
-
-                  <div className="profile-photos-grid-6">
-                    <div className="profile-photo-frame">
-                      <label
-                        htmlFor="profile-photo"
-                        className={`profile-photo-label-btn${!hasValidPreview ? ' is-empty' : ''}`}
-                        aria-label={hasValidPreview ? 'Change main profile photo' : 'Upload main profile photo'}
-                      >
-                        {hasValidPreview ? (
-                          <>
-                            <Image
-                              src={preview}
-                              alt="Primary profile photo"
-                              fill
-                              sizes="180px"
-                              unoptimized
-                              referrerPolicy="no-referrer"
-                              style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
-                              onError={() => setPreviewError(true)}
-                            />
-                            <span className="profile-photo-main-badge">Main</span>
-                            <span className="profile-photo-change-pill">Change</span>
-                          </>
-                        ) : (
-                          <>
-                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" strokeWidth="2.2" aria-hidden="true">
-                              <circle cx="12" cy="12" r="9" />
-                              <path d="M12 8v8M8 12h8" />
-                            </svg>
-                            <strong style={{ fontSize: 12 }}>Add main</strong>
-                          </>
-                        )}
-                      </label>
-                    </div>
-
-                    {[0, 1, 2, 3, 4].map(idx => {
-                      const extraUrl = extras.extraPhotos[idx];
-                      if (extraUrl && isSafeImageUrl(extraUrl)) {
-                        const isBroken = Boolean(brokenExtraUrls[extraUrl]);
-                        return (
-                          <div key={idx} className="profile-photo-frame">
-                            {!isBroken ? (
-                              <Image
-                                unoptimized
-                                fill
-                                sizes="180px"
-                                src={extraUrl}
-                                alt={`Gallery photo ${idx + 2}`}
-                                referrerPolicy="no-referrer"
-                                style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
-                                onError={() => setBrokenExtraUrls(curr => ({ ...curr, [extraUrl]: true }))}
-                              />
-                            ) : (
-                              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink-muted)', textAlign: 'center', padding: 8 }}>
-                                Unavailable
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              className="profile-photo-remove"
-                              aria-label={`Remove photo ${idx + 2}`}
-                              onClick={() =>
-                                void saveExtras({
-                                  ...extras,
-                                  extraPhotos: extras.extraPhotos.filter((_, i) => i !== idx),
-                                })
-                              }
-                            >
-                              ×
-                            </button>
-                          </div>
-                        );
-                      }
-                      return (
-                        <label
-                          key={idx}
-                          htmlFor={hasValidPreview ? 'profile-extra-photo' : 'profile-photo'}
-                          className="profile-photo-upload-tile"
-                        >
-                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                            <path d="M12 5v14M5 12h14" />
-                          </svg>
-                          <strong>Add photo</strong>
-                        </label>
-                      );
-                    })}
-                  </div>
-
-                  <div className="profile-photos-manager-actions">
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setPhotosModalOpen(false);
-                        setView('edit');
-                      }}
-                    >
-                      Edit bio &amp; details
-                    </button>
-                    {photo ? (
-                      <button
-                        type="button"
-                        className="btn-dark-pill"
-                        disabled={busy}
-                        onClick={async () => {
-                          await saveProfileChanges(false);
-                          setPhotosModalOpen(false);
-                        }}
-                      >
-                        {busy ? 'Saving…' : 'Save photo'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-dark-pill"
-                        onClick={() => setPhotosModalOpen(false)}
-                      >
-                        Done
-                      </button>
-                    )}
-                  </div>
-                </section>
-              </div>,
-              document.body
-            )}
+            <MyPhotosEditor
+              open={mounted && photosModalOpen}
+              onClose={() => setPhotosModalOpen(false)}
+              photos={hasValidPreview ? [preview, ...extras.extraPhotos] : extras.extraPhotos}
+              captions={extras.photoCaptions}
+              uploading={photoBusy || busy}
+              statusMessage={photosModalOpen ? message : ''}
+              onAddPhoto={handleEditorAddPhoto}
+              onReplacePhoto={handleEditorReplacePhoto}
+              onRemovePhoto={handleEditorRemovePhoto}
+              onReorderPhotos={handleEditorReorderPhotos}
+              onSaveCaption={handleEditorSaveCaption}
+            />
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
               <h2 className="profile-section-heading" style={{ margin: 0 }}>

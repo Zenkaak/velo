@@ -30,6 +30,7 @@ export type VeloPrefsState = {
 
 export type VeloProfileExtras = {
   extraPhotos: string[];
+  photoCaptions: Record<string, string>;
   interests: string[];
   height: string;
   jobTitle: string;
@@ -123,6 +124,7 @@ export const DEFAULT_PREFS: VeloPrefsState = {
 
 export const DEFAULT_PROFILE_EXTRAS: VeloProfileExtras = {
   extraPhotos: [],
+  photoCaptions: {},
   interests: [],
   height: '',
   jobTitle: '',
@@ -290,8 +292,16 @@ export function normalizePrefs(input: unknown): VeloPrefsState {
 export function normalizeProfileExtras(input: unknown): VeloProfileExtras {
   const src = isPlainObject(input) ? input : {};
   const rawLanguages = toStringArray(src.languages, DEFAULT_PROFILE_EXTRAS.languages);
+  const rawCaptions = isPlainObject(src.photoCaptions) ? src.photoCaptions : {};
+  const photoCaptions: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawCaptions)) {
+    if (typeof v === 'string' && v.trim() && isSafeImageUrl(k)) {
+      photoCaptions[k] = v.trim().slice(0, 120);
+    }
+  }
   return {
     extraPhotos: toStringArray(src.extraPhotos, DEFAULT_PROFILE_EXTRAS.extraPhotos).filter(isSafeImageUrl),
+    photoCaptions,
     interests: toStringArray(src.interests, DEFAULT_PROFILE_EXTRAS.interests),
     height: toStringValue(src.height, DEFAULT_PROFILE_EXTRAS.height),
     jobTitle: toStringValue(src.jobTitle, DEFAULT_PROFILE_EXTRAS.jobTitle),

@@ -19,10 +19,17 @@ export type MemberSettingsRecord = {
 
 export function cleanProfileExtras(extras: Partial<VeloProfileExtras> | VeloProfileExtras): VeloProfileExtras {
   const safe = normalizeProfileExtras(extras);
+  const durableCaptions: Record<string, string> = {};
+  for (const [url, text] of Object.entries(safe.photoCaptions ?? {})) {
+    if (/^(\/[^/]|https?:\/\/)/i.test(url) && text.trim()) {
+      durableCaptions[url] = text.trim().slice(0, 120);
+    }
+  }
   return {
     ...safe,
     // Data URLs and blob URLs are device-local photo payloads, not durable profile assets.
     extraPhotos: safe.extraPhotos.filter(url => /^(\/[^/]|https?:\/\/)/i.test(url)),
+    photoCaptions: durableCaptions,
   };
 }
 

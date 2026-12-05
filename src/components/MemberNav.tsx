@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { clearVeloLocalCaches } from '@/lib/velo-local';
+import { getPostSignOutPath } from '@/lib/pwa-install';
 import { VeloLogo } from '@/components/VeloLogo';
 
 type MemberNavProps = {
@@ -142,7 +143,7 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
     } catch {
       // Navigate back to home even when backend env vars are unset
     }
-    router.replace('/');
+    router.replace(getPostSignOutPath());
   }
 
   const isExploreTab = pathname === '/discover' && searchParams.get('tab') === 'explore';

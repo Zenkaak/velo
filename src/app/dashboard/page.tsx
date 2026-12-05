@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import PushNotificationToggle from '@/components/PushNotificationToggle';
+import PWAInstallButton from '@/components/PWAInstallButton';
 import { DashboardSkeleton } from '@/components/VeloLoader';
 
 type Profile = {
@@ -126,6 +127,7 @@ export default function DashboardPage() {
           </p>
         ) : (
           <div className="dash-stack">
+            <PWAInstallButton variant="dashboard" label="Install app" />
             <div className="kpi-strip-card">
               <Link href="/matches" className="kpi-strip-item">
                 <strong className="tabular-nums">{matchCount}</strong>
