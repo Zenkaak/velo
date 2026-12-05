@@ -148,7 +148,7 @@ export default function SettingsView({
   const [showMeSheet, setShowMeSheet] = useState(false);
   const [activeDetailPicker, setActiveDetailPicker] = useState<DiscoveryPickerDef | null>(null);
 
-  const boostActive = Boolean(settings.boostExpiresAt && new Date(settings.boostExpiresAt).getTime() > Date.now());
+  const boostActive = false;
 
   async function shareVeloInvite() {
     const shareUrl = typeof window !== 'undefined' ? window.location.origin : 'https://velo.app';
