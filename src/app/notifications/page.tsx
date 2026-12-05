@@ -11,7 +11,7 @@ import MemberProfileModal, {
   type MemberProfileModalData,
 } from '@/components/MemberProfileModal';
 import { TierPerksSheet } from '@/components/SwipeExtrasModals';
-import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import { loadMemberSettings } from '@/lib/member-settings';
 import { AlertsListSkeleton, LikesGridSkeleton } from '@/components/VeloLoader';
 import {
   DEFAULT_PREFS,
@@ -21,7 +21,6 @@ import {
   normalizePrefs,
   normalizeSettings,
   readLocalState,
-  writeLocalState,
   type VeloPrefsState,
   type VeloSettingsState,
 } from '@/lib/velo-local';
@@ -93,12 +92,13 @@ export default function NotificationsPage() {
   const [likesPrefs, setLikesPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [discoveryPrefs, setDiscoveryPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
+  const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
   const [upgradeTierOpen, setUpgradeTierOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [matchedBanner, setMatchedBanner] = useState<{ matchId: string; name: string } | null>(null);
   const [error, setError] = useState('');
 
-  const likesUnlocked = settings.membershipTier === 'gold' || settings.membershipTier === 'platinum';
+  const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -116,9 +116,10 @@ export default function NotificationsPage() {
       }
       memberIdRef.current = user.id;
 
-      const [feedResult, memberSettings] = await Promise.all([
+      const [feedResult, memberSettings, tierResult] = await Promise.all([
         supabase.rpc('get_likes_alerts_feed'),
         loadMemberSettings(supabase, user.id).catch(() => null),
+        supabase.rpc('get_my_membership_tier'),
       ]);
       if (feedResult.error) throw feedResult.error;
       if (!feedResult.data) throw new Error('Your likes and alerts are unavailable. Please try again.');
@@ -131,6 +132,7 @@ export default function NotificationsPage() {
         : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
       setDiscoveryPrefs(loadedPrefs);
       setSettings(loadedSettings);
+      if (!tierResult.error) setVerifiedTier(tierResult.data === 'plus' || tierResult.data === 'gold' || tierResult.data === 'platinum' ? tierResult.data : 'free');
 
       const feed = feedResult.data as {
         profile: MyProfile | null;
@@ -706,19 +708,6 @@ export default function NotificationsPage() {
         {upgradeTierOpen && (
           <TierPerksSheet
             initialTier="gold"
-            onConfirm={tier => {
-              const prevSettings = settings;
-              const nextSettings = { ...settings, membershipTier: tier };
-              setSettings(nextSettings);
-              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-              if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(err => {
-                  setSettings(prevSettings);
-                  writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
-                  setError(err instanceof Error ? err.message : 'Could not save your membership tier.');
-                });
-              }
-            }}
             onClose={() => setUpgradeTierOpen(false)}
           />
         )}
