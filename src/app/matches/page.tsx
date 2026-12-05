@@ -832,23 +832,6 @@ export default function MatchesPage() {
         {upgradeTierOpen && (
           <TierPerksSheet
             initialTier="gold"
-            onConfirm={tier => {
-              const prevSettings = settings;
-              const nextSettings = { ...settings, membershipTier: tier };
-              setSettings(nextSettings);
-              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-              if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings })
-                  .then(() => {
-                    setNotice(`VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} unlocked! See Who Likes You, Rewind, and Super Likes are active.`);
-                  })
-                  .catch(err => {
-                    setSettings(prevSettings);
-                    writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
-                    setError(err instanceof Error ? err.message : 'Could not save your membership tier.');
-                  });
-              }
-            }}
             onClose={() => setUpgradeTierOpen(false)}
           />
         )}
