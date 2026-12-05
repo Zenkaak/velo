@@ -28,8 +28,8 @@ import {
 
 type NotificationRow = {
   id: string;
-  actor_id: string;
-  match_id: string;
+  actor_id: string | null;
+  match_id: string | null;
   notification_type: string;
   created_at: string;
   read_at: string | null;
@@ -42,8 +42,8 @@ type Actor = {
 };
 
 type LikedByMember = MemberProfileModalData & {
-  age: number;
-  gender: string;
+  age: number | null;
+  gender: string | null;
   interested_in: string[] | null;
   city: string;
   liked_at: string;
@@ -154,7 +154,7 @@ export default function NotificationsPage() {
         }))
       );
       setActors(Object.fromEntries(
-        rows.flatMap(row => row.actor ? [[row.actor_id, row.actor] as const] : [])
+        rows.flatMap(row => row.actor && row.actor_id ? [[row.actor_id, row.actor] as const] : [])
       ));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load likes and alerts.');
@@ -474,15 +474,16 @@ export default function NotificationsPage() {
           items.length ? (
             <div className="notification-list">
               {items.map(item => {
-                const actor = actors[item.actor_id];
+                const actor = item.actor_id ? actors[item.actor_id] : undefined;
                 return (
                   <Link
                     className={item.read_at ? 'notification-item' : 'notification-item unread'}
                     href={
-                      item.notification_type === 'new_match' ? '/matches' : `/messages/${item.match_id}`
+                      item.notification_type === 'new_match' ? '/matches' : item.notification_type === 'new_like' ? '/notifications' : `/messages/${item.match_id}`
                     }
                     key={item.id}
                     onClick={() => {
+                      if (item.notification_type === 'new_like') setTab('all');
                       if (!item.read_at) {
                         void createClient()
                           .from('notifications')
@@ -492,7 +493,7 @@ export default function NotificationsPage() {
                     }}
                   >
                     <div className="notification-avatar">
-                      {actor?.avatar_url && !brokenImages[item.actor_id] ? (
+                      {actor?.avatar_url && item.actor_id && !brokenImages[item.actor_id] ? (
                         <Image unoptimized width={800} height={1000}
                           src={actor.avatar_url}
                           alt=""
@@ -500,7 +501,7 @@ export default function NotificationsPage() {
                           decoding="async"
                           referrerPolicy="no-referrer"
                           onError={() =>
-                            setBrokenImages(current => ({ ...current, [item.actor_id]: true }))
+                            item.actor_id && setBrokenImages(current => ({ ...current, [item.actor_id!]: true }))
                           }
                         />
                       ) : (
@@ -511,12 +512,16 @@ export default function NotificationsPage() {
                       <strong>
                         {item.notification_type === 'new_match'
                           ? `You and ${actor?.display_name ?? 'someone'} liked each other`
-                          : `${actor?.display_name ?? 'Someone'} sent you a message`}
+                          : item.notification_type === 'new_like'
+                            ? actor?.display_name ? `${actor.display_name} liked your profile` : 'Someone liked your profile'
+                            : `${actor?.display_name ?? 'Someone'} sent you a message`}
                       </strong>
                       <span>
                         {item.notification_type === 'new_match'
                           ? 'You have a new mutual match. Say hello.'
-                          : 'Open your conversation to reply.'}
+                          : item.notification_type === 'new_like'
+                            ? actor?.display_name ? 'View their profile in Likes.' : 'Open Likes to see your new admirer.'
+                            : 'Open your conversation to reply.'}
                       </span>
                       <time dateTime={item.created_at} className="tabular-nums">
                         {new Date(item.created_at).toLocaleString([], {
@@ -533,7 +538,7 @@ export default function NotificationsPage() {
           ) : (
             <div className="empty-state">
               <h2>All quiet for now.</h2>
-              <p>When you match with someone or receive a message, you’ll find an alert here.</p>
+              <p>When someone likes you, you match, or receive a message, you’ll find an alert here.</p>
               <Link className="btn-dark-pill" href="/discover" style={{ maxWidth: 260, marginInline: 'auto' }}>
                 Discover More Profiles
               </Link>
