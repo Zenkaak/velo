@@ -38,6 +38,7 @@ export async function POST(request: NextRequest) {
 
   const tier = body.tier;
   const durationDays = body.durationDays;
+  const isSuperLikes = tier === 'super_likes' && durationDays === 7;
   const paymentMethod = body.paymentMethod || 'card';
   const customerEmail = String(body.email || user.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
@@ -46,15 +47,14 @@ export async function POST(request: NextRequest) {
   if (!['card', 'airtel', 'pesalink'].includes(paymentMethod)) {
     return NextResponse.json({ error: 'Choose a supported payment method.' }, { status: 400 });
   }
-  if (
-    (tier !== 'plus' && tier !== 'gold' && tier !== 'platinum') ||
-    (durationDays !== 7 && durationDays !== 30 && durationDays !== 180)
-  ) {
-    return NextResponse.json({ error: 'Choose a valid membership plan.' }, { status: 400 });
+  const isMembership = (tier === 'plus' || tier === 'gold' || tier === 'platinum')
+    && (durationDays === 7 || durationDays === 30 || durationDays === 180);
+  if (!isSuperLikes && !isMembership) {
+    return NextResponse.json({ error: 'Choose a valid VELO purchase.' }, { status: 400 });
   }
 
-  const amount = PLANS[tier][String(durationDays) as '7' | '30' | '180'];
-  const reference = `VELO_${randomUUID().replace(/-/g, '')}`;
+  const amount = isSuperLikes ? 130000 : PLANS[tier as keyof typeof PLANS][String(durationDays) as '7' | '30' | '180'];
+  const reference = `VELO_${isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -62,13 +62,14 @@ export async function POST(request: NextRequest) {
   const countryCode = String(profile?.country_code || user.user_metadata?.country_code || 'KE').toUpperCase();
   const displayCurrency = COUNTRY_CURRENCY[countryCode] || 'USD';
 
-  const { error: insertError } = await admin.rpc('create_velo_payment_intent', {
-    p_user_id: user.id,
-    p_reference: reference,
-    p_tier: tier,
-    p_amount_minor: amount,
-    p_duration_days: durationDays,
-  });
+  const { error: insertError } = isSuperLikes
+    ? await admin.rpc('create_velo_super_like_payment_intent', {
+        p_user_id: user.id, p_reference: reference, p_provider: 'paystack',
+      })
+    : await admin.rpc('create_velo_payment_intent', {
+        p_user_id: user.id, p_reference: reference, p_tier: tier,
+        p_amount_minor: amount, p_duration_days: durationDays,
+      });
   if (insertError) {
     console.error('VELO payment intent creation failed', insertError.message);
     return NextResponse.json({ error: 'Could not start checkout. Please try again.' }, { status: 500 });
@@ -90,6 +91,7 @@ export async function POST(request: NextRequest) {
       reference,
       tier,
       durationDays,
+      productType: isSuperLikes ? 'super_likes' : 'membership',
       paymentMethod,
       phoneNumber: String(body.phoneNumber || '').trim(),
     }),
