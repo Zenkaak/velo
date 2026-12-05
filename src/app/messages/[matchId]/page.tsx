@@ -21,7 +21,16 @@ import {
 } from '@/lib/velo-local';
 
 type Message = { id: string; match_id: string; sender_id: string; body: string; created_at: string };
-type Person = MemberProfileModalData & { city: string };
+type PersonExtras = {
+  zodiac?: string;
+  lookingForGoal?: string;
+  [key: string]: unknown;
+};
+type Person = MemberProfileModalData & {
+  city: string;
+  interests?: string[];
+  profile_extras?: PersonExtras;
+};
 
 const QUICK_GIFS = [
   { label: '☕ Coffee walk?', sub: 'Casual first meet', text: '☕ Coffee walk this week? I know a great sunny spot.' },
@@ -31,6 +40,53 @@ const QUICK_GIFS = [
   { label: '😂 Made me laugh', sub: 'Reaction', text: '😂 Okay your prompt legitimately made me laugh.' },
   { label: '🔥 10/10 energy', sub: 'Compliment', text: '🔥 10/10 energy—so glad we matched!' },
 ];
+
+const ZODIAC_GLYPHS: Record<string, string> = {
+  Aries: '♈',
+  Taurus: '♉',
+  Gemini: '♊',
+  Cancer: '♋',
+  Leo: '♌',
+  Virgo: '♍',
+  Libra: '♎',
+  Scorpio: '♏',
+  Sagittarius: '♐',
+  Capricorn: '♑',
+  Aquarius: '♒',
+  Pisces: '♓',
+};
+
+function formatDayAndTime(iso: string): { day: string; time: string } {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return { day: '', time: '' };
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    date.getFullYear() === yesterday.getFullYear() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getDate() === yesterday.getDate();
+
+  const day = sameDay
+    ? 'Today'
+    : isYesterday
+      ? 'Yesterday'
+      : date.toLocaleDateString(undefined, { weekday: 'long' });
+
+  const rawTime = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return { day, time: rawTime.replace(/\s+/g, '') };
+}
+
+function formatShortDate(iso?: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getMonth() + 1}/${date.getDate()}/${String(date.getFullYear()).slice(-2)}`;
+}
 
 function BrandVerifiedTick({ size = 19 }: { size?: number }) {
   return (
@@ -66,6 +122,7 @@ export default function ConversationPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState('');
   const [gifTrayOpen, setGifTrayOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -79,6 +136,34 @@ export default function ConversationPage() {
   const accessTokenRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!matchId || typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem(`velo_msg_likes_${matchId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, boolean>;
+        if (parsed && typeof parsed === 'object') setLikedIds(parsed);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [matchId]);
+
+  function toggleMessageLike(messageId: string) {
+    setLikedIds(curr => {
+      const next = { ...curr, [messageId]: !curr[messageId] };
+      if (!next[messageId]) delete next[messageId];
+      if (matchId && typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(`velo_msg_likes_${matchId}`, JSON.stringify(next));
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return next;
+    });
+  }
 
   const loadConversation = useCallback(async () => {
     if (!matchId || matchId === 'team-velo') {
@@ -211,7 +296,6 @@ export default function ConversationPage() {
       created_at: new Date().toISOString(),
     };
 
-    // Instant 0ms optimistic render
     setError('');
     setGifTrayOpen(false);
     if (clearComposer) setDraft('');
@@ -390,27 +474,37 @@ export default function ConversationPage() {
     );
   }
 
+  const firstName = person?.display_name.split(' ')[0] || 'Match';
+  const personZodiac = typeof person?.profile_extras?.zodiac === 'string' ? person.profile_extras.zodiac.trim() : '';
+  const personLookingFor =
+    typeof person?.profile_extras?.lookingForGoal === 'string' ? person.profile_extras.lookingForGoal.trim() : '';
+  const personInterests = Array.isArray(person?.interests) ? person.interests.filter(Boolean).slice(0, 3) : [];
+  const matchedDateStr = formatShortDate(messages[0]?.created_at);
+
   const starters = person
     ? [
-        `Hey ${person.display_name.split(' ')[0]}! What’s your favorite spot in ${person.city}?`,
+        `Hey ${firstName}! What’s your favorite spot in ${person.city}?`,
         'Coffee walk or dinner for a first hangout?',
         'What’s been the highlight of your week so far?',
       ]
     : [];
 
-  return (
-    <div className="member-shell">
-      <MemberNav />
-      <main className="page-main page-main-narrow">
-        <div style={{ marginBottom: 12 }}>
-          <Link className="text-anchor" href="/matches">
-            ← Back to matches
-          </Link>
-        </div>
-
-        {loading ? (
+  if (loading) {
+    return (
+      <div className="member-shell">
+        <MemberNav />
+        <main className="page-main page-main-narrow">
           <ChatThreadSkeleton />
-        ) : error && !person ? (
+        </main>
+      </div>
+    );
+  }
+
+  if (error && !person) {
+    return (
+      <div className="member-shell">
+        <MemberNav />
+        <main className="page-main page-main-narrow">
           <div className="empty-state">
             <h2>Conversation unavailable</h2>
             <p>{error}</p>
@@ -418,246 +512,399 @@ export default function ConversationPage() {
               Back to matches
             </Link>
           </div>
-        ) : person ? (
-          <div className="chat-shell">
-            <div className="chat-header">
-              <button
-                type="button"
-                className="chat-avatar"
-                aria-label={`View ${person.display_name}'s full profile`}
-                onClick={() => setDetailOpen(true)}
-                style={{ border: 0, cursor: 'pointer', padding: 0 }}
-              >
-                {person.avatar_url && !avatarBroken ? (
-                  <Image unoptimized width={1200} height={1200}
-                    src={person.avatar_url}
-                    alt={`${person.display_name} avatar`}
-                    referrerPolicy="no-referrer"
-                    onError={() => setAvatarBroken(true)}
-                  />
-                ) : (
-                  person.display_name.slice(0, 1).toUpperCase()
-                )}
-              </button>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <h1>
-                  <button
-                    type="button"
-                    className="name-detail-btn"
-                    onClick={() => setDetailOpen(true)}
-                  >
-                    {person.display_name}
-                    {person.age ? `, ${person.age}` : ''}
-                  </button>
-                </h1>
-                <p>{person.city} · Mutual match</p>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', flexShrink: 0 }}>
-                {isMuted ? (
-                  <span
-                    className="velo-free-badge"
-                    style={{ fontSize: 11, padding: '3px 8px', background: '#f3f4f6', color: '#4b5563' }}
-                  >
-                    Muted
-                  </span>
-                ) : (
-                  <span className="chat-live-status" title="Realtime messaging active">
-                    <span className="chat-live-dot" aria-hidden="true" />
-                    <span>Live</span>
-                  </span>
-                )}
-                <div className="inbox-menu-wrap">
-                  <button
-                    type="button"
-                    className="inbox-menu-btn"
-                    aria-label={`Chat actions for ${person.display_name}`}
-                    aria-expanded={menuOpen}
-                    onClick={() => setMenuOpen(open => !open)}
-                  >
-                    ⋯
-                  </button>
-                  {menuOpen && (
-                    <div className="inbox-popover" role="menu" aria-label="Chat safety options">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          toggleMute();
-                        }}
-                      >
-                        {isMuted ? 'Unmute' : 'Mute'}
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setBlockOpen(true);
-                        }}
-                      >
-                        Block
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setReportOpen(true);
-                        }}
-                      >
-                        Report
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
+        </main>
+      </div>
+    );
+  }
 
-            {notice && (
-              <p className="banner-notice" role="status" style={{ margin: '10px 16px 0' }}>
-                {notice}
-              </p>
-            )}
+  return (
+    <div className="dm-screen">
+      <header className="dm-header">
+        <Link href="/matches" className="dm-back-btn" aria-label="Back to messages">
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <line x1="19" y1="12" x2="5" y2="12" />
+            <polyline points="12 19 5 12 12 5" />
+          </svg>
+        </Link>
 
-            <div className="chat-messages" aria-live="polite">
-              <div className="chat-matched-banner">
-                You matched with {person.display_name.split(' ')[0]} · Private conversation
-              </div>
-              {messages.length ? (
-                messages.map(message => (
-                  <div
-                    key={message.id}
-                    className={message.sender_id === userId ? 'chat-row own' : 'chat-row'}
-                  >
-                    <div className="chat-bubble">
-                      <p>{message.body}</p>
-                      <time dateTime={message.created_at} className="tabular-nums">
-                        {new Date(message.created_at).toLocaleTimeString([], {
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })}
-                      </time>
-                    </div>
-                  </div>
-                ))
+        {person && (
+          <button
+            type="button"
+            className="dm-person-btn"
+            onClick={() => setDetailOpen(true)}
+            aria-label={`View ${person.display_name}'s full profile`}
+          >
+            <span className="dm-header-avatar">
+              {person.avatar_url && !avatarBroken ? (
+                <Image
+                  unoptimized
+                  width={120}
+                  height={120}
+                  src={person.avatar_url}
+                  alt={person.display_name}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarBroken(true)}
+                />
               ) : (
-                <div className="chat-empty">
-                  <h2>Say hello to {person.display_name.split(' ')[0]}.</h2>
-                  <p>Pick a quick icebreaker below or tap GIF to send an instant opener.</p>
-                  <div className="icebreaker-list">
-                    {starters.map(starter => (
-                      <button
-                        key={starter}
-                        type="button"
-                        className="icebreaker-btn"
-                        onClick={() => {
-                          setDraft(starter);
-                          composerRef.current?.focus();
-                        }}
-                      >
-                        {starter}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <span>{firstName.slice(0, 1).toUpperCase()}</span>
               )}
-              <div ref={bottomRef} />
-            </div>
+            </span>
+            <span className="dm-header-name">{firstName}</span>
+            {isMuted && <span className="dm-muted-tag">Muted</span>}
+          </button>
+        )}
 
-            {error && (
-              <p className="banner-error" role="alert" style={{ margin: '12px 18px 0' }}>
-                {error}
-              </p>
+        {person && (
+          <div className="inbox-menu-wrap dm-menu-wrap">
+            <button
+              type="button"
+              className="dm-dots-btn"
+              aria-label={`Chat actions for ${person.display_name}`}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(open => !open)}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="1.9" />
+                <circle cx="12" cy="12" r="1.9" />
+                <circle cx="19" cy="12" r="1.9" />
+              </svg>
+            </button>
+            {menuOpen && (
+              <div className="inbox-popover" role="menu" aria-label="Chat safety options">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setDetailOpen(true);
+                  }}
+                >
+                  View profile
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    toggleMute();
+                  }}
+                >
+                  {isMuted ? 'Unmute' : 'Mute'}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setBlockOpen(true);
+                  }}
+                >
+                  Block
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setReportOpen(true);
+                  }}
+                >
+                  Report
+                </button>
+              </div>
             )}
+          </div>
+        )}
+      </header>
 
-            {gifTrayOpen && (
-              <div className="chat-gif-tray" aria-label="Quick Openers and GIF Reactions">
-                {QUICK_GIFS.map(item => (
+      {notice && (
+        <p className="banner-notice dm-notice-banner" role="status">
+          {notice}
+        </p>
+      )}
+
+      {person && (
+        <main className="dm-canvas" aria-live="polite">
+          <p className="dm-matched-caption">
+            You matched with {firstName}
+            {matchedDateStr ? ` on ${matchedDateStr}` : ''}
+          </p>
+
+          {(personZodiac || personLookingFor || personInterests.length > 0 || person.city) && (
+            <button
+              type="button"
+              className="dm-compat-card"
+              onClick={() => setDetailOpen(true)}
+            >
+              <div className="dm-compat-head">
+                <span aria-hidden="true">{personZodiac ? '☀' : '✨'}</span>
+                <strong>{personZodiac || `${person.city || 'Mutual Match'}`}</strong>
+                {personZodiac && ZODIAC_GLYPHS[personZodiac] && (
+                  <span className="dm-zodiac-glyph" aria-hidden="true">
+                    {ZODIAC_GLYPHS[personZodiac]}
+                  </span>
+                )}
+              </div>
+              <p className="dm-compat-body">
+                {personZodiac ? (
+                  <>
+                    <strong>{personZodiac} match</strong> · Share good energy and spark a real conversation together.
+                  </>
+                ) : personInterests.length > 0 ? (
+                  <>
+                    <strong>Shared vibes</strong> · Into {personInterests.join(', ')}
+                    {personLookingFor ? ` · ${personLookingFor}` : ''}.
+                  </>
+                ) : (
+                  <>
+                    <strong>{person.city}</strong>
+                    {personLookingFor ? ` · Looking for ${personLookingFor}` : ' · Say hello and see where it goes.'}
+                  </>
+                )}
+              </p>
+              <span className="dm-compat-link">
+                {personZodiac ? 'View compatibility ›' : 'View profile ›'}
+              </span>
+            </button>
+          )}
+
+          {messages.length ? (
+            <div className="dm-thread-list">
+              {messages.map((message, index) => {
+                const isOwn = message.sender_id === userId;
+                const prev = index > 0 ? messages[index - 1] : null;
+                const next = index < messages.length - 1 ? messages[index + 1] : null;
+                const currTs = new Date(message.created_at).getTime();
+                const prevTs = prev ? new Date(prev.created_at).getTime() : 0;
+                const nextTs = next ? new Date(next.created_at).getTime() : 0;
+
+                const showTimestamp = index === 0 || currTs - prevTs > 20 * 60 * 1000;
+                const nextStartsNewGroup =
+                  !next || next.sender_id !== message.sender_id || nextTs - currTs > 20 * 60 * 1000;
+                const showTail = nextStartsNewGroup;
+                const showAvatar = !isOwn && nextStartsNewGroup;
+                const stamp = formatDayAndTime(message.created_at);
+                const isLiked = Boolean(likedIds[message.id]);
+
+                return (
+                  <div key={message.id} className="dm-msg-block">
+                    {showTimestamp && stamp.time && (
+                      <p className="dm-timestamp">
+                        <strong>{stamp.day}</strong> {stamp.time}
+                      </p>
+                    )}
+
+                    <div className={`dm-row ${isOwn ? 'is-own' : 'is-them'}${showTail ? ' has-tail' : ''}`}>
+                      {!isOwn && (
+                        <div className="dm-avatar-gutter">
+                          {showAvatar && (
+                            <button
+                              type="button"
+                              className="dm-msg-avatar"
+                              onClick={() => setDetailOpen(true)}
+                              aria-label={`View ${firstName}'s profile`}
+                            >
+                              {person.avatar_url && !avatarBroken ? (
+                                <Image
+                                  unoptimized
+                                  width={64}
+                                  height={64}
+                                  src={person.avatar_url}
+                                  alt=""
+                                  referrerPolicy="no-referrer"
+                                  onError={() => setAvatarBroken(true)}
+                                />
+                              ) : (
+                                <span>{firstName.slice(0, 1).toUpperCase()}</span>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <div className={`dm-bubble-wrap ${isOwn ? 'is-own' : 'is-them'}`}>
+                        <div className={`dm-bubble ${isOwn ? 'is-own' : 'is-them'}`}>
+                          <p>{message.body}</p>
+                        </div>
+                        {showTail && (
+                          <svg
+                            className={`dm-bubble-tail ${isOwn ? 'is-own' : 'is-them'}`}
+                            width="13"
+                            height="11"
+                            viewBox="0 0 13 11"
+                            aria-hidden="true"
+                          >
+                            {isOwn ? (
+                              <path d="M2 0C2 4.6 6.2 8.6 12 10.6c-4-.2-8-1.9-10-4.6V0Z" fill="#440f14" />
+                            ) : (
+                              <path d="M11 0C11 4.6 6.8 8.6 1 10.6c4-.2 8-1.9 10-4.6V0Z" fill="#ffffff" />
+                            )}
+                          </svg>
+                        )}
+                      </div>
+
+                      {!isOwn && (
+                        <button
+                          type="button"
+                          className={`dm-heart-btn${isLiked ? ' is-liked' : ''}`}
+                          onClick={() => toggleMessageLike(message.id)}
+                          aria-label={isLiked ? 'Unlike message' : 'Like message'}
+                          aria-pressed={isLiked}
+                        >
+                          {isLiked ? (
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="#dc1e0e" aria-hidden="true">
+                              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                            </svg>
+                          ) : (
+                            <svg
+                              width="16"
+                              height="16"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.7"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                            </svg>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="dm-empty-state">
+              <h2>Break the ice with {firstName}</h2>
+              <p>Pick a quick opener below or send your own message.</p>
+              <div className="dm-icebreakers">
+                {starters.map(starter => (
                   <button
-                    key={item.label}
+                    key={starter}
                     type="button"
-                    className="chat-gif-tile"
-                    onClick={() => void deliverMessage(item.text)}
+                    className="dm-icebreaker-btn"
+                    onClick={() => {
+                      setDraft(starter);
+                      composerRef.current?.focus();
+                    }}
                   >
-                    <strong>{item.label}</strong>
-                    <span>{item.sub}</span>
+                    {starter}
                   </button>
                 ))}
               </div>
-            )}
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </main>
+      )}
 
-            <form className="chat-composer" onSubmit={sendMessage}>
-              <button
-                type="button"
-                className={`chat-gif-btn${gifTrayOpen ? ' active' : ''}`}
-                aria-expanded={gifTrayOpen}
-                aria-label="Open GIF & Quick Openers"
-                onClick={() => setGifTrayOpen(open => !open)}
-              >
-                GIF
-              </button>
-              <textarea
-                ref={composerRef}
-                value={draft}
-                onChange={event => setDraft(event.target.value)}
-                onKeyDown={event => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    event.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                placeholder={`Write a message to ${person.display_name}…`}
-                maxLength={2000}
-                rows={1}
-                aria-label="Message. Press Enter to send, Shift plus Enter for a new line."
-              />
-              <button
-                className="btn-primary"
-                type="submit"
-                disabled={!draft.trim()}
-              >
-                Send ↗
-              </button>
-            </form>
-            <p className="chat-note">
-              Private thread · Only visible to you and {person.display_name.split(' ')[0]}.
-            </p>
-          </div>
-        ) : null}
+      {error && person && (
+        <p className="banner-error dm-error-banner" role="alert">
+          {error}
+        </p>
+      )}
 
-        {detailOpen && person && (
-          <MemberProfileModal
-            member={person}
-            onClose={() => setDetailOpen(false)}
-            onReport={() => {
-              setDetailOpen(false);
-              setReportOpen(true);
+      {gifTrayOpen && (
+        <div className="dm-gif-tray" aria-label="Quick Openers and GIF Reactions">
+          {QUICK_GIFS.map(item => (
+            <button
+              key={item.label}
+              type="button"
+              className="chat-gif-tile"
+              onClick={() => void deliverMessage(item.text)}
+            >
+              <strong>{item.label}</strong>
+              <span>{item.sub}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <form className="dm-composer-bar" onSubmit={sendMessage}>
+        <button
+          type="button"
+          className={`dm-gif-circle${gifTrayOpen ? ' active' : ''}`}
+          aria-expanded={gifTrayOpen}
+          aria-label="Open GIF & Quick Openers"
+          onClick={() => setGifTrayOpen(open => !open)}
+        >
+          GIF
+        </button>
+        <div className="dm-input-pill">
+          <textarea
+            ref={composerRef}
+            value={draft}
+            onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
             }}
-            onBlock={() => {
-              setDetailOpen(false);
-              setBlockOpen(true);
-            }}
+            placeholder="Message..."
+            maxLength={2000}
+            rows={1}
+            aria-label="Message. Press Enter to send, Shift plus Enter for a new line."
           />
-        )}
+          {draft.trim() && (
+            <button className="dm-send-btn" type="submit" aria-label="Send message">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 19V5M5 12l7-7 7 7" />
+              </svg>
+            </button>
+          )}
+        </div>
+      </form>
 
-        {reportOpen && person && (
-          <ReportDialog
-            personName={person.display_name}
-            onClose={() => setReportOpen(false)}
-            onSubmit={submitReport}
-          />
-        )}
+      {detailOpen && person && (
+        <MemberProfileModal
+          member={person}
+          onClose={() => setDetailOpen(false)}
+          onReport={() => {
+            setDetailOpen(false);
+            setReportOpen(true);
+          }}
+          onBlock={() => {
+            setDetailOpen(false);
+            setBlockOpen(true);
+          }}
+        />
+      )}
 
-        {blockOpen && person && (
-          <div
-            className="report-backdrop"
-            role="presentation"
-            onMouseDown={event => {
-              if (event.target === event.currentTarget && !busyBlock) setBlockOpen(false);
-            }}
-          >
-            <section className="report-dialog" role="dialog" aria-modal="true" aria-labelledby="chat-block-title">
+      {reportOpen && person && (
+        <ReportDialog
+          personName={person.display_name}
+          onClose={() => setReportOpen(false)}
+          onSubmit={submitReport}
+        />
+      )}
+
+      {blockOpen && person && (
+        <div
+          className="report-backdrop is-sheet"
+          role="presentation"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget && !busyBlock) setBlockOpen(false);
+          }}
+        >
+          <section className="report-dialog is-sheet" role="dialog" aria-modal="true" aria-labelledby="chat-block-title">
+            <span className="settings-modal-handle" aria-hidden="true" />
+            <div className="settings-modal-head">
+              <h2 id="chat-block-title">Block {person.display_name}?</h2>
               <button
                 className="report-close"
                 type="button"
@@ -667,36 +914,33 @@ export default function ConversationPage() {
               >
                 ×
               </button>
-              <span className="eyebrow-line">Trust &amp; Safety</span>
-              <h2 id="chat-block-title">Block {person.display_name}?</h2>
-              <p className="report-lead">
-                This will remove your match and prevent further messages between both accounts.
-              </p>
-              <div className="report-dialog-foot">
-                <span />
-                <div className="report-dialog-buttons">
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => setBlockOpen(false)}
-                    disabled={busyBlock}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => void confirmBlock()}
-                    disabled={busyBlock}
-                  >
-                    {busyBlock ? 'Blocking…' : 'Block member'}
-                  </button>
-                </div>
+            </div>
+            <p className="report-lead">
+              This will remove your match and prevent further messages between both accounts.
+            </p>
+            <div className="report-dialog-foot">
+              <div className="report-dialog-buttons is-full">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setBlockOpen(false)}
+                  disabled={busyBlock}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-dark-pill"
+                  onClick={() => void confirmBlock()}
+                  disabled={busyBlock}
+                >
+                  {busyBlock ? 'Blocking…' : 'Block member'}
+                </button>
               </div>
-            </section>
-          </div>
-        )}
-      </main>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

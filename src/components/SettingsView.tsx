@@ -1225,21 +1225,23 @@ export default function SettingsView({
       {/* Inline Settings Dialogs */}
       {modalTopic && (
         <div
-          className="report-backdrop"
+          className="report-backdrop is-sheet"
           role="presentation"
           onMouseDown={e => {
             if (e.target === e.currentTarget) setModalTopic(null);
           }}
         >
-          <section className="report-dialog" role="dialog" aria-modal="true">
-            <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
-              ×
-            </button>
+          <section className="report-dialog is-sheet" role="dialog" aria-modal="true">
+            <span className="settings-modal-handle" aria-hidden="true" />
 
             {modalTopic === 'username' && (
               <>
-                <span className="eyebrow-line">Web Profile</span>
-                <h2>Claim your VELO username</h2>
+                <div className="settings-modal-head">
+                  <h2>Claim Username</h2>
+                  <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                    ×
+                  </button>
+                </div>
                 <p className="report-lead">Share a clean link to your profile card.</p>
                 <form
                   onSubmit={e => {
@@ -1256,20 +1258,21 @@ export default function SettingsView({
                     placeholder="e.g. amara.nairobi"
                     maxLength={30}
                   />
-                  <div className="report-dialog-foot">
-                    <span />
-                    <button type="submit" className="btn-primary">
-                      Save Username
-                    </button>
-                  </div>
+                  <button type="submit" className="btn-dark-pill settings-modal-cta">
+                    Save Username
+                  </button>
                 </form>
               </>
             )}
 
             {modalTopic === 'phone' && (
               <>
-                <span className="eyebrow-line">Account</span>
-                <h2>Phone Number</h2>
+                <div className="settings-modal-head">
+                  <h2>Phone Number</h2>
+                  <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                    ×
+                  </button>
+                </div>
                 <p className="report-lead">Used for account recovery and verification.</p>
                 <form
                   onSubmit={e => {
@@ -1280,25 +1283,29 @@ export default function SettingsView({
                   }}
                 >
                   <input
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     value={phoneDraft}
                     onChange={e => setPhoneDraft(e.target.value)}
                     placeholder="+254 712 000 000"
                     maxLength={24}
                   />
-                  <div className="report-dialog-foot">
-                    <span />
-                    <button type="submit" className="btn-primary">
-                      Save
-                    </button>
-                  </div>
+                  <button type="submit" className="btn-dark-pill settings-modal-cta">
+                    Save
+                  </button>
                 </form>
               </>
             )}
 
             {modalTopic === 'connected' && (
               <>
-                <span className="eyebrow-line">Connected Apps</span>
-                <h2>Manage Connected Accounts</h2>
+                <div className="settings-modal-head">
+                  <h2>Connected Accounts</h2>
+                  <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                    ×
+                  </button>
+                </div>
                 <p className="report-lead">Highlight your learning streaks and top music taste on your discovery card.</p>
                 <div style={{ display: 'grid', gap: 10, marginBottom: 14 }}>
                   <button
@@ -1313,7 +1320,7 @@ export default function SettingsView({
                         <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Streak, XP &amp; language courses</span>
                       </div>
                     </div>
-                    <span style={{ fontWeight: 700, color: prefs.connectDuolingo ? '#16a34a' : '#e11d48' }}>
+                    <span style={{ fontWeight: 700, fontSize: 13, color: prefs.connectDuolingo ? '#16a34a' : '#dc1e0e' }}>
                       {prefs.connectDuolingo ? 'Connected ✓' : 'Connect'}
                     </span>
                   </button>
@@ -1329,24 +1336,25 @@ export default function SettingsView({
                         <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Top artists &amp; anthem</span>
                       </div>
                     </div>
-                    <span style={{ fontWeight: 700, color: prefs.connectSpotify ? '#16a34a' : '#e11d48' }}>
+                    <span style={{ fontWeight: 700, fontSize: 13, color: prefs.connectSpotify ? '#16a34a' : '#dc1e0e' }}>
                       {prefs.connectSpotify ? 'Connected ✓' : 'Connect'}
                     </span>
                   </button>
                 </div>
-                <div className="report-dialog-foot">
-                  <span />
-                  <button type="button" className="btn-primary" onClick={() => setModalTopic(null)}>
-                    Done
-                  </button>
-                </div>
+                <button type="button" className="btn-dark-pill settings-modal-cta" onClick={() => setModalTopic(null)}>
+                  Done
+                </button>
               </>
             )}
 
             {modalTopic === 'blockContacts' && (
               <>
-                <span className="eyebrow-line">Privacy</span>
-                <h2>Block Contacts</h2>
+                <div className="settings-modal-head">
+                  <h2>Block Contacts</h2>
+                  <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                    ×
+                  </button>
+                </div>
                 <p className="report-lead">Add phone numbers or names you don’t want to see on VELO.</p>
                 <form
                   onSubmit={e => {
@@ -1369,7 +1377,7 @@ export default function SettingsView({
                       placeholder="Name or phone number"
                       style={{ flex: 1 }}
                     />
-                    <button type="submit" className="btn-primary">
+                    <button type="submit" className="btn-dark-pill" style={{ width: 'auto', minWidth: 84 }}>
                       Add
                     </button>
                   </div>
@@ -1410,8 +1418,12 @@ export default function SettingsView({
 
             {modalTopic === 'support' && (
               <>
-                <span className="eyebrow-line">Contact Us</span>
-                <h2>Report a problem</h2>
+                <div className="settings-modal-head">
+                  <h2>Report a problem</h2>
+                  <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                    ×
+                  </button>
+                </div>
                 <p className="report-lead">Choose a category and describe what happened so our team can resolve it quickly.</p>
                 {supportError && <p className="banner-error" role="alert">{supportError}</p>}
                 <div className="pref-chips-wrap" style={{ marginBottom: 12 }}>
@@ -1468,7 +1480,7 @@ export default function SettingsView({
                   />
                   <div className="report-dialog-foot">
                     <span>10–4,000 characters</span>
-                    <button type="submit" className="btn-primary" disabled={supportBusy}>
+                    <button type="submit" className="btn-dark-pill" style={{ width: 'auto' }} disabled={supportBusy}>
                       {supportBusy ? 'Submitting…' : 'Submit Report'}
                     </button>
                   </div>
@@ -1507,8 +1519,12 @@ export default function SettingsView({
 
               return (
                 <>
-                  <span className="eyebrow-line">Contact Us</span>
-                  <h2>Help &amp; Support</h2>
+                  <div className="settings-modal-head">
+                    <h2>Help &amp; Support</h2>
+                    <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                      ×
+                    </button>
+                  </div>
                   <p className="report-lead">Search quick answers or send a request directly to VELO support.</p>
                   <input
                     type="search"
@@ -1554,8 +1570,12 @@ export default function SettingsView({
 
             {modalTopic === 'guidelines' && (
               <>
-                <span className="eyebrow-line">Community</span>
-                <h2>VELO Community Guidelines</h2>
+                <div className="settings-modal-head">
+                  <h2>VELO Community Guidelines</h2>
+                  <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                    ×
+                  </button>
+                </div>
                 <p className="report-lead">Standards that keep VELO safe, authentic, and respectful for every member.</p>
                 <div className="settings-menu-card" style={{ marginBottom: 14 }}>
                   <div className="settings-menu-row">
@@ -1590,8 +1610,12 @@ export default function SettingsView({
 
             {modalTopic === 'safetyTips' && (
               <>
-                <span className="eyebrow-line">Community</span>
-                <h2>Dating Safety Tips</h2>
+                <div className="settings-modal-head">
+                  <h2>Dating Safety Tips</h2>
+                  <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                    ×
+                  </button>
+                </div>
                 <p className="report-lead">Review your personal first-date safety checklist before meeting offline.</p>
                 <div style={{ display: 'grid', gap: 8, marginBottom: 14 }}>
                   {[
@@ -1629,8 +1653,12 @@ export default function SettingsView({
 
             {modalTopic === 'safetyCenter' && (
               <>
-                <span className="eyebrow-line">Community</span>
-                <h2>VELO Safety Center</h2>
+                <div className="settings-modal-head">
+                  <h2>VELO Safety Center</h2>
+                  <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                    ×
+                  </button>
+                </div>
                 <p className="report-lead">Manage active protection settings right from here.</p>
                 <div className="settings-menu-card" style={{ marginBottom: 14 }}>
                   <div className="settings-menu-row">
@@ -1689,8 +1717,12 @@ export default function SettingsView({
 
             {modalTopic === 'payment' && (
               <>
-                <span className="eyebrow-line">Payment Account</span>
-                <h2>Membership &amp; Billing</h2>
+                <div className="settings-modal-head">
+                  <h2>Membership &amp; Billing</h2>
+                  <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                    ×
+                  </button>
+                </div>
                 <p className="report-lead">
                   Current plan:{' '}
                   <strong>
@@ -1729,14 +1761,17 @@ export default function SettingsView({
                     <span className="settings-chevron">›</span>
                   </button>
                 </div>
-
               </>
             )}
 
             {modalTopic === 'delete' && (
               <>
-                <span className="eyebrow-line" style={{ color: '#dc2626' }}>Permanent Action</span>
-                <h2>Delete Account</h2>
+                <div className="settings-modal-head">
+                  <h2>Delete Account</h2>
+                  <button type="button" className="report-close" onClick={() => setModalTopic(null)} aria-label="Close">
+                    ×
+                  </button>
+                </div>
                 <p className="report-lead">
                   This permanently removes your profile, photos, likes, and matches. Type <strong>DELETE</strong> below to confirm.
                 </p>
