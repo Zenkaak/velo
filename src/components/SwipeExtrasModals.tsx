@@ -495,14 +495,6 @@ export function BoostSheet({
   const activePrimePack = primePacks.find(p => p.count === primePack) ?? primePacks[1];
   const activeSuperPack = superPacks.find(p => p.hours === superPack) ?? superPacks[0];
 
-  const ctaLabel =
-    mode === 'boost'
-      ? `Continue for ${activeBoostPack.total} total`
-      : mode === 'primetime'
-        ? `Continue for ${activePrimePack.total} total`
-        : `Unlock Super Boost · ${activeSuperPack.price}`;
-
-  const durationMins = mode === 'boost' ? 30 : mode === 'primetime' ? 60 : superPack * 60;
 
   return (
     <div
@@ -690,7 +682,6 @@ export function SuperLikesSheet({
     { count: 15 as const, tag: 'Popular · Save 21%', unit: 'KES300.00/ea', total: 'KES4,500.00' },
     { count: 3 as const, tag: '', unit: 'KES380.00/ea', total: 'KES1,140.00' },
   ];
-  const selected = packs.find(p => p.count === pack) ?? packs[1];
 
   return (
     <div
