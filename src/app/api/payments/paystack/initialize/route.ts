@@ -93,8 +93,9 @@ export async function POST(request: NextRequest) {
   const payload = response ? await response.json().catch(() => ({})) : {};
   if (!response?.ok || !payload?.authorizationUrl) {
     await admin.rpc('mark_velo_payment_initialization_failed', { p_reference: reference });
-    console.error('VELO Paystack initialization failed', payload?.error || response?.status || 'network_error');
-    return NextResponse.json({ error: 'Paystack could not initialize checkout.' }, { status: 502 });
+    console.error('VELO Paystack initialization failed', { status: response?.status || null, reason: String(payload?.error || payload?.message || 'network_error').slice(0, 180) });
+    const reason = String(payload?.error || payload?.message || '').trim();
+    return NextResponse.json({ error: reason ? `Paystack: ${reason}` : 'Paystack could not initialize checkout.' }, { status: 502 });
   }
 
   await admin.rpc('set_velo_payment_authorization_url', {
