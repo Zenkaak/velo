@@ -1,0 +1,33 @@
+export const COUNTRY_CURRENCY: Record<string, string> = {
+  KE: 'KES', UG: 'UGX', TZ: 'TZS', RW: 'RWF', BI: 'BIF', ET: 'ETB', NG: 'NGN', GH: 'GHS', ZA: 'ZAR',
+  US: 'USD', CA: 'CAD', MX: 'MXN', BR: 'BRL', AR: 'ARS', CL: 'CLP', CO: 'COP', PE: 'PEN',
+  GB: 'GBP', IE: 'EUR', FR: 'EUR', DE: 'EUR', IT: 'EUR', ES: 'EUR', PT: 'EUR', NL: 'EUR', BE: 'EUR',
+  LU: 'EUR', AT: 'EUR', FI: 'EUR', GR: 'EUR', CY: 'EUR', MT: 'EUR', SK: 'EUR', SI: 'EUR',
+  EE: 'EUR', LV: 'EUR', LT: 'EUR', HR: 'EUR',
+  CH: 'CHF', NO: 'NOK', SE: 'SEK', DK: 'DKK', PL: 'PLN', CZ: 'CZK', HU: 'HUF', RO: 'RON',
+  BG: 'BGN', IS: 'ISK', TR: 'TRY', UA: 'UAH', RU: 'RUB',
+  AE: 'AED', SA: 'SAR', QA: 'QAR', KW: 'KWD', BH: 'BHD', OM: 'OMR', IL: 'ILS', IN: 'INR',
+  PK: 'PKR', BD: 'BDT', LK: 'LKR', NP: 'NPR', CN: 'CNY', JP: 'JPY', KR: 'KRW', SG: 'SGD',
+  MY: 'MYR', TH: 'THB', ID: 'IDR', PH: 'PHP', VN: 'VND', HK: 'HKD', TW: 'TWD',
+  AU: 'AUD', NZ: 'NZD', FJ: 'FJD', PG: 'PGK',
+  EG: 'EGP', MA: 'MAD', DZ: 'DZD', TN: 'TND', LY: 'LYD', SD: 'SDG', SS: 'SSP',
+  SN: 'XOF', CI: 'XOF', BF: 'XOF', ML: 'XOF', NE: 'XOF', TG: 'XOF', BJ: 'XOF',
+  CM: 'XAF', GA: 'XAF', CG: 'XAF', TD: 'XAF', CF: 'XAF', GQ: 'XAF',
+  ZM: 'ZMW', ZW: 'ZWL', BW: 'BWP', NA: 'NAD', SZ: 'SZL', LS: 'LSL', MW: 'MWK',
+  MU: 'MUR', SC: 'SCR', MG: 'MGA', AO: 'AOA', MZ: 'MZN',
+};
+
+export const COUNTRY_OPTIONS = [
+  ['KE', 'Kenya'], ['UG', 'Uganda'], ['TZ', 'Tanzania'], ['RW', 'Rwanda'], ['ET', 'Ethiopia'],
+  ['NG', 'Nigeria'], ['GH', 'Ghana'], ['ZA', 'South Africa'], ['US', 'United States'],
+  ['CA', 'Canada'], ['GB', 'United Kingdom'], ['IE', 'Ireland'], ['AU', 'Australia'],
+  ['NZ', 'New Zealand'], ['IN', 'India'], ['AE', 'United Arab Emirates'], ['SA', 'Saudi Arabia'],
+  ['EG', 'Egypt'], ['MA', 'Morocco'], ['JP', 'Japan'], ['CN', 'China'], ['SG', 'Singapore'],
+  ['MY', 'Malaysia'], ['PH', 'Philippines'], ['ID', 'Indonesia'], ['TH', 'Thailand'],
+  ['PK', 'Pakistan'], ['BD', 'Bangladesh'], ['BR', 'Brazil'], ['MX', 'Mexico'],
+  ['CH', 'Switzerland'], ['NO', 'Norway'], ['SE', 'Sweden'], ['DK', 'Denmark'],
+  ['PL', 'Poland'], ['TR', 'Türkiye'], ['FR', 'France'], ['DE', 'Germany'],
+  ['IT', 'Italy'], ['ES', 'Spain'], ['NL', 'Netherlands'], ['PT', 'Portugal'],
+  ['BE', 'Belgium'], ['AT', 'Austria'], ['GR', 'Greece'], ['FI', 'Finland'],
+  ['CZ', 'Czechia'], ['RO', 'Romania'], ['UA', 'Ukraine'], ['IL', 'Israel'],
+] as const;
