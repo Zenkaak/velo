@@ -803,7 +803,10 @@ function DiscoverContent() {
       } catch (e) {
         // Roll back on persistence error
         setLikedIds(current => current.filter(itemId => itemId !== person.id));
-        const msg = e instanceof Error ? e.message : 'Could not send your like. Please try again.';
+        const errorInfo = e && typeof e === 'object' ? (e as { message?: unknown; details?: unknown; hint?: unknown; code?: unknown }) : null;
+        const msg = [errorInfo?.message, errorInfo?.details, errorInfo?.hint]
+          .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+          .join(' — ') || (e instanceof Error ? e.message : 'Could not send your like. Please try again.');
         if (/super like credit/i.test(msg)) {
           setSuperLikesOpen(true);
         } else if (/velo gold/i.test(msg)) {
