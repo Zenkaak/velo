@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     Accept: 'application/json',
   };
   const callbackUrl = new URL('/payments/return', request.nextUrl.origin).toString();
-  let endpoint: 'transaction/initialize' | 'charge' = paymentMethod === 'card' ? 'transaction/initialize' : 'charge';
+  const endpoint: 'transaction/initialize' | 'charge' = paymentMethod === 'card' ? 'transaction/initialize' : 'charge';
   let paystackBody: Record<string, unknown>;
 
   if (paymentMethod === 'card') {
@@ -101,7 +101,8 @@ export async function POST(request: NextRequest) {
       metadata: { velo_user_id: user.id, tier, duration_days: durationDays, product_type: isSuperLikes ? 'super_likes' : 'membership', super_likes_count: isSuperLikes ? superLikesCount : null },
     };
   } else if (paymentMethod === 'airtel') {
-    const phone = String(body.phoneNumber || '').replace(/[\s-]/g, '').replace(/^\+/, '');
+    const rawPhone = String(body.phoneNumber || '').replace(/[\s-]/g, '').replace(/^\+/, '');
+    const airtelPhone = rawPhone.startsWith('0') ? `254${rawPhone.slice(1)}` : rawPhone;
     paystackBody = {
       email: customerEmail, amount, currency: 'KES', reference,
       mobile_money: { phone: airtelPhone, provider: 'atl' },
