@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';\nimport { createClient } from '@/lib/supabase/client';
+import { useEffect, useState, type FormEvent } from 'react';
+import { createClient } from '@/lib/supabase/client';
 import Image from 'next/image';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
