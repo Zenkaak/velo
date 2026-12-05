@@ -45,7 +45,6 @@ import {
   PREFS_STORAGE_KEY,
   PROFILE_EXTRAS_KEY,
   SETTINGS_STORAGE_KEY,
-  hasGoldAccess,
   maxDistanceToKm,
   normalizePrefs,
   normalizeProfileExtras,
@@ -429,6 +428,7 @@ export default function VeloShowcaseApp() {
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [extras, setExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
+  const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
   const [friends, setFriends] = useState<VeloFriend[]>([]);
   const [chatSearch, setChatSearch] = useState('');
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -462,7 +462,7 @@ export default function VeloShowcaseApp() {
   const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
   const [exploreRadar, setExploreRadar] = useState(false);
   const radarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const goldUnlocked = hasGoldAccess(settings.membershipTier);
+  const goldUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
 
   function openGoldPrompt(reason: string) {
     setTierPrompt(reason);
@@ -478,6 +478,9 @@ export default function VeloShowcaseApp() {
     setPrefs(normalizePrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS)));
     setExtras(normalizeProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS)));
     setSettings(normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS)));
+    void createClient().rpc('get_my_membership_tier').then(({ data, error }) => {
+      if (!error) setVerifiedTier(data === 'plus' || data === 'gold' || data === 'platinum' ? data : 'free');
+    });
     setFriends(readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []));
     return () => {
       if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
@@ -545,7 +548,7 @@ export default function VeloShowcaseApp() {
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [boostOpen, setBoostOpen] = useState(false);
-  const [boostActive, setBoostActive] = useState(false);
+  const boostActive = false;
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [impressionsLeft, setImpressionsLeft] = useState(5);
   const [impressionTarget, setImpressionTarget] = useState<ShowcaseProfile | null>(null);
@@ -772,7 +775,7 @@ export default function VeloShowcaseApp() {
   );
 
   function actOnCard(person: ShowcaseProfile, action: 'like' | 'pass' | 'super', opener?: string) {
-    if (action === 'super' && !hasGoldAccess(settings.membershipTier)) {
+    if (action === 'super' && !goldUnlocked) {
       openGoldPrompt(
         'Super Like is included with VELO Gold — on the same package as See Who Likes You and Unlimited Rewinds.'
       );
@@ -943,7 +946,7 @@ export default function VeloShowcaseApp() {
   const swipeProgress = activeExitDir ? 1 : Math.min(1, Math.abs(dragOffset) / 100);
   const likeStampOpacity = activeExitDir === 'right' ? 1 : dragOffset > 16 ? Math.min(1, (dragOffset - 16) / 68) : 0;
   const passStampOpacity = activeExitDir === 'left' ? 1 : dragOffset < -16 ? Math.min(1, (-dragOffset - 16) / 68) : 0;
-  const likesUnlocked = settings.membershipTier === 'gold' || settings.membershipTier === 'platinum';
+  const likesUnlocked = goldUnlocked;
   const distanceLabel = (miles: number) =>
     settings.distanceUnit === 'km' ? `${Math.round(miles * 1.6)} km away` : `${miles} miles away`;
   const chatOccupiedSlots = (pendingLikes.length > 0 ? 1 : 0) + filteredMatchedProfiles.length;
@@ -2632,8 +2635,8 @@ export default function VeloShowcaseApp() {
               >
                 <div>
                   <span className="velo-free-banner-tag">
-                    {settings.membershipTier !== 'free'
-                      ? `VELO ${settings.membershipTier.toUpperCase()} · ACTIVE`
+                    {verifiedTier !== 'free'
+                      ? `VELO ${verifiedTier.toUpperCase()} · ACTIVE`
                       : 'VELO GOLD · UNLOCK LIKES'}
                   </span>
                   <p>See who likes you, Unlimited Rewinds, Super Likes, and Boosts.</p>
