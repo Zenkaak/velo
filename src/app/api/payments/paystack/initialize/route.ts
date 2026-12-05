@@ -18,8 +18,8 @@ export async function POST(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const paystackKey = process.env.PAYSTACK_SECRET_KEY;
-  if (!url || !anonKey || !serviceKey || !paystackKey) {
+  const routerSecret = process.env.VELO_PAYSTACK_ROUTER_SECRET || '';
+  if (!url || !anonKey || !serviceKey || routerSecret.length < 32) {
     return NextResponse.json({ error: 'Payment service is not configured.' }, { status: 503 });
   }
 
@@ -62,36 +62,38 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Could not start checkout. Please try again.' }, { status: 500 });
   }
 
-  const origin = request.nextUrl.origin;
-  const response = await fetch('https://api.paystack.co/transaction/initialize', {
+  const response = await fetch('https://dasmarket.co.ke/api/paystack/velo-initialize', {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${paystackKey}`,
+      Authorization: `Bearer ${routerSecret}`,
+      'x-velo-router-secret': routerSecret,
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
     body: JSON.stringify({
       email: user.email,
-      amount,
-      currency: 'KES',
+      amountMinor: amount,
       reference,
-      callback_url: `${origin}/payments/return`,
-      metadata: { app: 'VELO', user_id: user.id, tier, duration_days: durationDays },
+      tier,
+      durationDays,
     }),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(20000),
   }).catch(() => null);
 
   const payload = response ? await response.json().catch(() => ({})) : {};
-  if (!response?.ok || !payload?.status || !payload?.data?.authorization_url) {
+  if (!response?.ok || !payload?.authorizationUrl) {
     await admin.rpc('mark_velo_payment_initialization_failed', { p_reference: reference });
-    console.error('VELO Paystack initialization failed', payload?.message || response?.status || 'network_error');
+    console.error('VELO Paystack initialization failed', payload?.error || response?.status || 'network_error');
     return NextResponse.json({ error: 'Paystack could not initialize checkout.' }, { status: 502 });
   }
 
-  await admin.rpc('set_velo_payment_authorization_url', { p_reference: reference, p_authorization_url: payload.data.authorization_url });
+  await admin.rpc('set_velo_payment_authorization_url', {
+    p_reference: reference,
+    p_authorization_url: payload.authorizationUrl,
+  });
 
   return NextResponse.json({
-    authorizationUrl: payload.data.authorization_url,
+    authorizationUrl: payload.authorizationUrl,
     reference,
     amountMinor: amount,
     currency: 'KES',
