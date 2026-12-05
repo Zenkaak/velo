@@ -74,7 +74,7 @@ begin
     return false;
   end if;
 
-  insert into private.member_entitlements(
+  insert into private.member_entitlements as current_entitlement(
     user_id, tier, status, provider, provider_reference, starts_at, expires_at
   ) values (
     v_intent.user_id,
@@ -89,8 +89,8 @@ begin
     set user_id = excluded.user_id,
         tier = excluded.tier,
         status = 'active',
-        starts_at = least(private.member_entitlements.starts_at, excluded.starts_at),
-        expires_at = greatest(private.member_entitlements.expires_at, excluded.expires_at);
+        starts_at = least(current_entitlement.starts_at, excluded.starts_at),
+        expires_at = greatest(current_entitlement.expires_at, excluded.expires_at);
 
   update private.payment_intents
   set status = 'succeeded',
