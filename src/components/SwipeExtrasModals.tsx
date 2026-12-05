@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';\nimport { createClient } from '@/lib/supabase/client';
 import Image from 'next/image';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
@@ -764,6 +764,15 @@ export function SuperLikesSheet({
   );
 }
 
+type MembershipPrice = {
+  tier: VeloTierId;
+  durations: Array<{
+    durationDays: number;
+    formatted: string;
+    displayCurrency: string;
+  }>;
+};
+
 export function TierPerksSheet({
   initialTier = 'gold',
   promptReason,
@@ -774,143 +783,148 @@ export function TierPerksSheet({
   onClose: () => void;
 }) {
   const [tier, setTier] = useState<VeloTierId>(initialTier);
-  const [duration, setDuration] = useState<'1w' | '1m' | '6m'>('1w');
+  const [duration, setDuration] = useState(7);
+  const [plans, setPlans] = useState<MembershipPrice[]>([]);
+  const [pricingCurrency, setPricingCurrency] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [loadingPrices, setLoadingPrices] = useState(true);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutMessage, setCheckoutMessage] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
 
-  const tierDetails: Record<
-    VeloTierId,
-    {
-      label: string;
-      tagline: string;
-      color: string;
-      plans: Array<{ id: '1w' | '1m' | '6m'; name: string; weekly: string; total: string; badge: string }>;
-      perks: string[];
+  useEffect(() => {
+    let active = true;
+    async function loadPricing() {
+      setLoadingPrices(true);
+      try {
+        const supabase = createClient();
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) throw new Error('Please sign in again to view membership prices.');
+        const response = await fetch('/api/membership/pricing', {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: 'no-store',
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not load membership prices.');
+        if (active) {
+          setPlans(Array.isArray(data.plans) ? data.plans : []);
+          setPricingCurrency(String(data.currency || ''));
+        }
+      } catch (error) {
+        if (active) setCheckoutError(error instanceof Error ? error.message : 'Could not load membership prices.');
+      } finally {
+        if (active) setLoadingPrices(false);
+      }
     }
-  > = {
+    void loadPricing();
+    return () => { active = false; };
+  }, []);
+
+  const tierDetails: Record<VeloTierId, { label: string; tagline: string; color: string; perks: string[] }> = {
     platinum: {
       label: 'VELO Platinum',
       tagline: 'Everything in Gold plus top-ranked likes and weekly openers.',
       color: '#111827',
-      plans: [
-        { id: '1w', name: '1 Week', weekly: 'KES839.00/wk', total: 'KES839.00', badge: 'Popular' },
-        { id: '1m', name: '1 Month', weekly: 'KES419.70/wk', total: 'KES1,679.00', badge: 'Save 50%' },
-        { id: '6m', name: '6 Months', weekly: 'KES199.90/wk', total: 'KES4,799.00', badge: 'Best Value · Save 76%' },
-      ],
-      perks: [
-        'See Who Likes You',
-        'Unlimited Rewinds',
-        'Super Likes (Priority Likes)',
-        'Unlimited Likes',
-        '1 Free Boost per month',
-        '3 Free First Impressions per week',
-        'Unlimited Passport™ Mode',
-      ],
+      perks: ['See Who Likes You', 'Unlimited Rewinds', 'Super Likes (Priority Likes)', 'Unlimited Likes', '1 Free Boost per month', '3 Free First Impressions per week', 'Unlimited Passport™ Mode'],
     },
     gold: {
       label: 'VELO Gold',
       tagline: 'See Who Likes You, Unlimited Rewinds, and Super Likes in one package.',
       color: '#d97706',
-      plans: [
-        { id: '1w', name: '1 Week', weekly: 'KES484.50/wk', total: 'KES484.50', badge: 'Popular' },
-        { id: '1m', name: '1 Month', weekly: 'KES242.20/wk', total: 'KES968.80', badge: 'Save 50%' },
-        { id: '6m', name: '6 Months', weekly: 'KES124.90/wk', total: 'KES2,997.60', badge: 'Best Value · Save 74%' },
-      ],
-      perks: [
-        'See Who Likes You',
-        'Unlimited Rewinds',
-        'Super Likes (Priority Likes)',
-        'Unlimited Likes',
-        '1 Free Boost per month',
-        'Unlimited Passport™ Mode',
-        'Control Your Profile & Who Sees You',
-        'Hide Ads',
-      ],
+      perks: ['See Who Likes You', 'Unlimited Rewinds', 'Super Likes (Priority Likes)', 'Unlimited Likes', '1 Free Boost per month', 'Unlimited Passport™ Mode', 'Control Your Profile & Who Sees You', 'Hide Ads'],
     },
     plus: {
       label: 'VELO Plus',
       tagline: 'Unlimited swipes and Passport hopping without daily caps.',
       color: '#e11d48',
-      plans: [
-        { id: '1w', name: '1 Week', weekly: 'KES290.00/wk', total: 'KES290.00', badge: 'Popular' },
-        { id: '1m', name: '1 Month', weekly: 'KES145.00/wk', total: 'KES580.00', badge: 'Save 50%' },
-        { id: '6m', name: '6 Months', weekly: 'KES79.00/wk', total: 'KES1,896.00', badge: 'Best Value · Save 73%' },
-      ],
-      perks: [
-        'Unlimited Likes',
-        'Unlimited Passport™ Mode',
-        'Control Your Profile & Who Sees You',
-        'Hide Ads',
-      ],
+      perks: ['Unlimited Likes', 'Unlimited Passport™ Mode', 'Control Your Profile & Who Sees You', 'Hide Ads'],
     },
   };
 
   const current = tierDetails[tier];
+  const currentPlan = plans.find(plan => plan.tier === tier);
+  const selectedPrice = currentPlan?.durations.find(item => item.durationDays === duration);
+  const durationNames: Record<number, string> = { 7: '1 Week', 30: '1 Month', 180: '6 Months' };
+  const durationBadges: Record<number, string> = { 7: 'Popular', 30: 'Save 50%', 180: 'Best Value' };
+
+  async function startMpesaCheckout(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setCheckoutBusy(true);
+    try {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.');
+      const response = await fetch('/api/payments/daraja/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ tier, durationDays: duration, phoneNumber }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not start M-Pesa checkout.');
+      setCheckoutMessage(data.message || 'STK Push sent. Check your phone and enter your M-Pesa PIN.');
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start M-Pesa checkout.');
+    } finally {
+      setCheckoutBusy(false);
+    }
+  }
 
   return (
     <div
       className="report-backdrop"
       role="presentation"
       onMouseDown={e => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !checkoutBusy) onClose();
       }}
     >
       <section className="report-dialog" role="dialog" aria-modal="true" aria-label={current.label} style={{ textAlign: 'center' }}>
-        <button type="button" className="report-close" onClick={onClose} aria-label="Close">
-          ×
-        </button>
+        <button type="button" className="report-close" onClick={onClose} aria-label="Close" disabled={checkoutBusy}>×</button>
 
         <div className="boost-tabs-row" role="tablist" aria-label="VELO tiers">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tier === 'platinum'}
-            className={`boost-tab-btn${tier === 'platinum' ? ' active' : ''}`}
-            onClick={() => setTier('platinum')}
-          >
-            Platinum
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tier === 'gold'}
-            className={`boost-tab-btn${tier === 'gold' ? ' active' : ''}`}
-            onClick={() => setTier('gold')}
-          >
-            Gold
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tier === 'plus'}
-            className={`boost-tab-btn${tier === 'plus' ? ' active' : ''}`}
-            onClick={() => setTier('plus')}
-          >
-            Plus
-          </button>
-        </div>
-
-        {promptReason && <p className="tier-prompt-banner">{promptReason}</p>}
-
-        <span className="eyebrow-line" style={{ color: current.color }}>
-          {current.label}
-        </span>
-        <h2>{current.tagline}</h2>
-
-        <div className="tier-duration-grid">
-          {current.plans.map(card => (
+          {(['platinum', 'gold', 'plus'] as VeloTierId[]).map(item => (
             <button
-              key={card.id}
+              key={item}
               type="button"
-              className={`tier-duration-card${duration === card.id ? ' selected' : ''}`}
-              onClick={() => setDuration(card.id)}
+              role="tab"
+              aria-selected={tier === item}
+              className={`boost-tab-btn${tier === item ? ' active' : ''}`}
+              onClick={() => { setTier(item); setCheckoutError(''); setCheckoutMessage(''); }}
             >
-              {card.badge && <span className="tier-duration-badge">{card.badge}</span>}
-              <strong style={{ fontSize: 13 }}>{card.name}</strong>
-              <span className="tabular-nums" style={{ fontSize: 11, fontWeight: 800, color: '#111318' }}>
-                {card.weekly}
-              </span>
+              {item.charAt(0).toUpperCase() + item.slice(1)}
             </button>
           ))}
         </div>
+
+        {promptReason && <p className="tier-prompt-banner">{promptReason}</p>}
+        <span className="eyebrow-line" style={{ color: current.color }}>{current.label}</span>
+        <h2>{current.tagline}</h2>
+
+        <div className="tier-duration-grid">
+          {[7, 30, 180].map(days => {
+            const price = plans.find(plan => plan.tier === tier)?.durations.find(item => item.durationDays === days);
+            return (
+              <button
+                key={days}
+                type="button"
+                className={`tier-duration-card${duration === days ? ' selected' : ''}`}
+                onClick={() => { setDuration(days); setCheckoutError(''); setCheckoutMessage(''); }}
+                disabled={loadingPrices || !price}
+              >
+                <span className="tier-duration-badge">{durationBadges[days]}</span>
+                <strong style={{ fontSize: 13 }}>{durationNames[days]}</strong>
+                <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 800, color: '#111318' }}>
+                  {loadingPrices ? 'Loading…' : price?.formatted || 'Unavailable'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {pricingCurrency && <p style={{ margin: '8px 0', fontSize: 11, color: 'var(--ink-muted)' }}>Prices shown in {pricingCurrency}. M-Pesa checkout is charged in KES.</p>}
 
         <div className="tier-perks-checklist">
           {current.perks.map(item => (
@@ -921,17 +935,32 @@ export function TierPerksSheet({
           ))}
         </div>
 
-        <button
-          type="button"
-          className="btn-dark-pill"
-          style={{ width: '100%' }}
-          disabled
-          aria-disabled="true"
-        >
-          Payments coming soon
-        </button>
+        <form onSubmit={startMpesaCheckout} style={{ display: 'grid', gap: 10, marginTop: 16, textAlign: 'left' }}>
+          <label htmlFor="velo-mpesa-phone" style={{ fontSize: 13, fontWeight: 700 }}>M-Pesa phone number</label>
+          <input
+            id="velo-mpesa-phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="07XXXXXXXX or 2547XXXXXXXX"
+            value={phoneNumber}
+            onChange={event => setPhoneNumber(event.target.value)}
+            required
+            disabled={checkoutBusy}
+          />
+          {checkoutError && <p className="banner-error" role="alert">{checkoutError}</p>}
+          {checkoutMessage && <p className="banner-notice" role="status">{checkoutMessage}</p>}
+          <button
+            type="submit"
+            className="btn-dark-pill"
+            style={{ width: '100%' }}
+            disabled={loadingPrices || !selectedPrice || checkoutBusy}
+          >
+            {checkoutBusy ? 'Sending STK Push…' : selectedPrice ? `Pay ${selectedPrice.formatted} with M-Pesa` : 'M-Pesa checkout'}
+          </button>
+        </form>
         <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--ink-muted)' }}>
-          Your membership will activate only after a verified payment. Checkout is not connected yet.
+          Membership activates automatically after Safaricom confirms your payment.
         </p>
       </section>
     </div>
