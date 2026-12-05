@@ -790,12 +790,10 @@ export function SuperLikesSheet({
 export function TierPerksSheet({
   initialTier = 'gold',
   promptReason,
-  onConfirm,
   onClose,
 }: {
   initialTier?: VeloTierId;
   promptReason?: string;
-  onConfirm?: (tier: VeloTierId, plan: string) => void;
   onClose: () => void;
 }) {
   const [tier, setTier] = useState<VeloTierId>(initialTier);
@@ -951,13 +949,14 @@ export function TierPerksSheet({
           type="button"
           className="btn-dark-pill"
           style={{ width: '100%' }}
-          onClick={() => {
-            onConfirm?.(tier, duration);
-            onClose();
-          }}
+          disabled
+          aria-disabled="true"
         >
-          Continue for {selectedPlan.total} total
+          Payments coming soon
         </button>
+        <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--ink-muted)' }}>
+          Your membership will activate only after a verified payment. Checkout is not connected yet.
+        </p>
       </section>
     </div>
   );
