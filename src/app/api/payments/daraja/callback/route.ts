@@ -12,7 +12,47 @@ type StkCallback = {
   CallbackMetadata?: { Item?: CallbackItem[] };
 };
 
-function itemValue(items: CallbackItem[], name: string) {
+
+async function verifyDarajaPayment(checkoutRequestId: string) {
+  const consumerKey = process.env.DARAJA_CONSUMER_KEY || '';
+  const consumerSecret = process.env.DARAJA_CONSUMER_SECRET || '';
+  const passkey = process.env.DARAJA_PASSKEY || '';
+  const shortcode = process.env.DARAJA_BUSINESS_SHORTCODE || '';
+  const environment = process.env.DARAJA_ENVIRONMENT === 'production' ? 'production' : 'sandbox';
+  const baseUrl = environment === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
+  if (!consumerKey || !consumerSecret || !passkey || !shortcode) throw new Error('Daraja verification is not configured');
+
+  const basic = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
+  const auth = await fetch(`${baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
+    headers: { Authorization: `Basic ${basic}` }, cache: 'no-store', signal: AbortSignal.timeout(12000),
+  });
+  const authBody = await auth.json().catch(() => ({}));
+  if (!auth.ok || !authBody.access_token) throw new Error('Daraja verification authentication failed');
+
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const date = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  const timestamp = `${date.year}${date.month}${date.day}${date.hour}${date.minute}${date.second}`;
+  const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
+
+  const response = await fetch(`${baseUrl}/mpesa/stkpushquery/v1/query`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${authBody.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      BusinessShortCode: shortcode, Password: password, Timestamp: timestamp,
+      CheckoutRequestID: checkoutRequestId,
+    }),
+    cache: 'no-store', signal: AbortSignal.timeout(15000),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || String(result.ResponseCode) !== '0' || String(result.ResultCode) !== '0') {
+    throw new Error('Daraja transaction query did not confirm payment');
+  }
+  return true;
+}
+\nfunction itemValue(items: CallbackItem[], name: string) {
   return items.find((item) => item.Name === name)?.Value;
 }
 
@@ -76,7 +116,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' });
   }
 
-  const { data: settled, error: settlementError } = await admin.rpc('settle_velo_daraja_payment', {
+  try {\n    await verifyDarajaPayment(checkoutRequestId);\n  } catch (error) {\n    console.error('Daraja verification pending', error instanceof Error ? error.message : 'unknown_error');\n    return NextResponse.json({ error: 'Payment verification is temporarily unavailable.' }, { status: 503 });\n  }\n\n  const { data: settled, error: settlementError } = await admin.rpc('settle_velo_daraja_payment', {
     p_checkout_request_id: checkoutRequestId,
     p_receipt_number: receipt,
   });
