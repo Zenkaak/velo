@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
   const eventName = String(envelope.event || '');
   const reference = String(envelope.reference || '');
   const tx = envelope.transaction;
-  if (!/^VELO_[a-f0-9]{32}$/i.test(reference) || tx?.reference !== reference) {
+  if (!/^VELO_(?:[a-f0-9]{32}|SUPER_[a-f0-9]{32})$/i.test(reference) || tx?.reference !== reference) {
     return NextResponse.json({ error: 'Invalid VELO transaction reference.' }, { status: 400 });
   }
   if (eventName !== 'charge.success' && eventName !== 'charge.failed') {
