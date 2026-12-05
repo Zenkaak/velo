@@ -1637,8 +1637,7 @@ export function TierPerksSheet({
 
           <p className="plan-terms-copy">
             By tapping Continue, you confirm your plan selection and agree to our{' '}
-            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via
-            M-Pesa or card on the next step.
+            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via M-Pesa, card, Airtel Money or PesaLink on the next step.
           </p>
         </div>
 
@@ -1702,6 +1701,9 @@ export function TierPerksSheet({
                       setMethod('mpesa');
                       setCheckoutError('');
                       setCheckoutMessage('');
+                      setPaystackStatus('idle');
+                      setPaystackReference('');
+                      setPesalinkPayment(null);
                     }}
                   >
                     <span className="tier-method-icon">M</span>
