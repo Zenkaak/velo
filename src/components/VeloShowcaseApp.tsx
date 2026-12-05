@@ -807,7 +807,7 @@ export default function VeloShowcaseApp() {
   }
 
   function rewindLast() {
-    if (!hasGoldAccess(settings.membershipTier)) {
+    if (!goldUnlocked) {
       openGoldPrompt(
         'Rewind is included with VELO Gold — on the same package as See Who Likes You and Super Likes.'
       );
