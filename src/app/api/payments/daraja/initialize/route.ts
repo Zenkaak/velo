@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
   const passkey = process.env.DARAJA_PASSKEY;
   const shortcode = process.env.DARAJA_BUSINESS_SHORTCODE;
   const tillNumber = process.env.DARAJA_TILL_NUMBER || shortcode;
-  const environment = process.env.DARAJA_ENVIRONMENT === 'production' ? 'production' : 'sandbox';
+  const environment = process.env.DARAJA_ENVIRONMENT === 'sandbox' ? 'sandbox' : 'production';
   const baseUrl = environment === 'production'
     ? 'https://api.safaricom.co.ke'
     : 'https://sandbox.safaricom.co.ke';
