@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
     const phone = String(body.phoneNumber || '').replace(/[\s-]/g, '').replace(/^\+/, '');
     paystackBody = {
       email: customerEmail, amount, currency: 'KES', reference,
-      mobile_money: { phone, provider: 'atl' },
+      mobile_money: { phone: airtelPhone, provider: 'atl' },
       metadata: { velo_user_id: user.id, tier, duration_days: durationDays, product_type: isSuperLikes ? 'super_likes' : 'membership', super_likes_count: isSuperLikes ? superLikesCount : null },
     };
   } else {
