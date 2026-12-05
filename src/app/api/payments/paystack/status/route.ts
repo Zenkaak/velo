@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
       p_transaction_id: String(payload.transactionId || ''),
     });
     if (settlementError || settled !== true) {
-      return NextResponse.json({ error: 'Payment was confirmed but membership activation is pending. Please retry shortly.' }, { status: 503 });
+      return NextResponse.json({ error: 'Payment was confirmed but the purchase is still being applied. Please retry shortly.' }, { status: 503 });
     }
     return NextResponse.json({ status: 'succeeded' });
   }
