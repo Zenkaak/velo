@@ -21,6 +21,7 @@ import {
   type VeloSettingsState,
 } from '@/lib/velo-local';
 import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import { VeloMark } from '@/components/VeloLogo';
 
 type MatchRow = { id: string; user_one: string; user_two: string; created_at: string };
 type Person = MemberProfileModalData & {
@@ -48,8 +49,6 @@ export default function MatchesPage() {
   const [detailMatch, setDetailMatch] = useState<MatchCard | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
-  const [teamVeloOpen, setTeamVeloOpen] = useState(false);
-  const [teamVeloDismissed, setTeamVeloDismissed] = useState(false);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
   const [upgradeTierOpen, setUpgradeTierOpen] = useState(false);
@@ -577,19 +576,15 @@ export default function MatchesPage() {
                 );
               })}
 
-              {!teamVeloDismissed && !normalizedQuery && (
+              {!normalizedQuery && (
                 <div className="chat-thread-row">
                   <button
                     type="button"
                     className="chat-thread-main-btn"
-                    onClick={() => setTeamVeloOpen(true)}
+                    onClick={() => router.push('/messages/team-velo')}
                   >
                     <span className="chat-thread-avatar-wrap">
-                      <span className="chat-thread-avatar is-brand">
-                        <svg width="30" height="30" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
-                          <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
-                        </svg>
-                      </span>
+                      <span className="chat-thread-avatar is-brand"><VeloMark size={34} boxed={false} /></span>
                     </span>
                     <div className="chat-thread-body">
                       <div className="chat-thread-title-line">
@@ -599,15 +594,6 @@ export default function MatchesPage() {
                         Welcome to VELO! Come back here for tips to make your matches count.
                       </p>
                     </div>
-                  </button>
-                  <button
-                    type="button"
-                    className="inbox-menu-btn chat-row-menu-btn"
-                    onClick={() => setTeamVeloDismissed(true)}
-                    aria-label="Hide Team VELO message"
-                    title="Hide"
-                  >
-                    ×
                   </button>
                 </div>
               )}
@@ -780,57 +766,6 @@ export default function MatchesPage() {
             }}
             onClose={() => setFriendsOpen(false)}
           />
-        )}
-        {teamVeloOpen && (
-          <div
-            className="report-backdrop"
-            role="presentation"
-            onMouseDown={event => {
-              if (event.target === event.currentTarget) setTeamVeloOpen(false);
-            }}
-          >
-            <section className="report-dialog" role="dialog" aria-modal="true" aria-label="Team VELO Tips">
-              <button
-                className="report-close"
-                type="button"
-                onClick={() => setTeamVeloOpen(false)}
-                aria-label="Close Team VELO tips"
-              >
-                ×
-              </button>
-              <span className="eyebrow-line">Team VELO</span>
-              <h2>Make your next match count</h2>
-              <p className="report-lead">
-                Great conversations start with genuine curiosity and clear intentions.
-              </p>
-              <div className="settings-menu-card" style={{ marginBottom: 16 }}>
-                <div className="settings-menu-row">
-                  <div>
-                    <strong>1. Lead with something specific</strong>
-                    <span>Mention a photo prompt, favorite artist, or coffee spot from their card.</span>
-                  </div>
-                </div>
-                <div className="settings-menu-row">
-                  <div>
-                    <strong>2. Use First Impressions wisely</strong>
-                    <span>Adding a short note gets up to 5x more replies than a plain swipe.</span>
-                  </div>
-                </div>
-                <div className="settings-menu-row">
-                  <div>
-                    <strong>3. Add 4–6 clear photos</strong>
-                    <span>Profiles with 6 photos see up to 2x more Likes on VELO.</span>
-                  </div>
-                </div>
-              </div>
-              <div className="report-dialog-foot">
-                <span />
-                <button type="button" className="btn-dark-pill" onClick={() => setTeamVeloOpen(false)}>
-                  Got it
-                </button>
-              </div>
-            </section>
-          </div>
         )}
         {upgradeTierOpen && (
           <TierPerksSheet
