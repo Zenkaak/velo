@@ -31,16 +31,20 @@ export async function POST(request: NextRequest) {
   const { data: { user }, error: authError } = await authClient.auth.getUser(token);
   if (authError || !user) return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
 
-  let body: { tier?: string; durationDays?: number; email?: string; fullName?: string; phoneNumber?: string };
+  let body: { tier?: string; durationDays?: number; email?: string; fullName?: string; phoneNumber?: string; paymentMethod?: 'card' | 'airtel' | 'pesalink' };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid checkout request.' }, { status: 400 });
   }
 
   const tier = body.tier;
   const durationDays = body.durationDays;
+  const paymentMethod = body.paymentMethod || 'card';
   const customerEmail = String(body.email || user.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
     return NextResponse.json({ error: 'Enter a valid email address for your receipt.' }, { status: 400 });
+  }
+  if (!['card', 'airtel', 'pesalink'].includes(paymentMethod)) {
+    return NextResponse.json({ error: 'Choose a supported payment method.' }, { status: 400 });
   }
   if (
     (tier !== 'plus' && tier !== 'gold' && tier !== 'platinum') ||
@@ -86,25 +90,37 @@ export async function POST(request: NextRequest) {
       reference,
       tier,
       durationDays,
+      paymentMethod,
+      phoneNumber: String(body.phoneNumber || '').trim(),
     }),
     signal: AbortSignal.timeout(20000),
   }).catch(() => null);
 
   const payload = response ? await response.json().catch(() => ({})) : {};
-  if (!response?.ok || !payload?.authorizationUrl) {
+  if (!response?.ok || (paymentMethod === 'card' && !payload?.authorizationUrl) || (paymentMethod === 'airtel' && !payload?.reference) || (paymentMethod === 'pesalink' && !payload?.reference)) {
     await admin.rpc('mark_velo_payment_initialization_failed', { p_reference: reference });
     console.error('VELO Paystack initialization failed', { status: response?.status || null, reason: String(payload?.error || payload?.message || 'network_error').slice(0, 180) });
     const reason = String(payload?.error || payload?.message || '').trim();
     return NextResponse.json({ error: reason ? `Paystack: ${reason}` : 'Paystack could not initialize checkout.' }, { status: 502 });
   }
 
-  await admin.rpc('set_velo_payment_authorization_url', {
-    p_reference: reference,
-    p_authorization_url: payload.authorizationUrl,
-  });
+  if (paymentMethod === 'card') {
+    await admin.rpc('set_velo_payment_authorization_url', {
+      p_reference: reference,
+      p_authorization_url: payload.authorizationUrl,
+    });
+  }
 
   return NextResponse.json({
-    authorizationUrl: payload.authorizationUrl,
+    paymentMethod,
+    authorizationUrl: payload.authorizationUrl || null,
+    status: payload.status || null,
+    displayText: payload.displayText || null,
+    bankName: payload.bankName || null,
+    accountName: payload.accountName || null,
+    accountNumber: payload.accountNumber || null,
+    accountExpiresAt: payload.accountExpiresAt || null,
+    instructions: payload.instructions || null,
     reference,
     amountMinor: amount,
     currency: 'KES',
