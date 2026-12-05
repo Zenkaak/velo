@@ -97,11 +97,22 @@ export async function POST(request: NextRequest) {
   }).catch(() => null);
 
   const payload = response ? await response.json().catch(() => ({})) : {};
-  if (!response?.ok || (paymentMethod === 'card' && !payload?.authorizationUrl) || (paymentMethod === 'airtel' && !payload?.reference) || (paymentMethod === 'pesalink' && !payload?.reference)) {
+  const methodReady = payload?.paymentMethod === paymentMethod && (
+    paymentMethod === 'card'
+      ? Boolean(payload?.authorizationUrl)
+      : paymentMethod === 'airtel'
+        ? Boolean(payload?.reference && payload?.displayText)
+        : Boolean(payload?.reference && payload?.accountNumber && payload?.transactionReference)
+  );
+  if (!response?.ok || !methodReady) {
     await admin.rpc('mark_velo_payment_initialization_failed', { p_reference: reference });
-    console.error('VELO Paystack initialization failed', { status: response?.status || null, reason: String(payload?.error || payload?.message || 'network_error').slice(0, 180) });
+    console.error('VELO Paystack initialization failed', { status: response?.status || null, method: paymentMethod, reason: String(payload?.error || payload?.message || 'router_method_not_ready').slice(0, 180) });
     const reason = String(payload?.error || payload?.message || '').trim();
-    return NextResponse.json({ error: reason ? `Paystack: ${reason}` : 'Paystack could not initialize checkout.' }, { status: 502 });
+    return NextResponse.json({
+      error: reason
+        ? `Paystack: ${reason}`
+        : 'This payment route is not active yet. Please use M-Pesa while the payment service update finishes deploying.',
+    }, { status: 502 });
   }
 
   if (paymentMethod === 'card') {
