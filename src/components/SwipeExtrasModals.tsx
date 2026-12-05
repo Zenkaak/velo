@@ -767,12 +767,10 @@ export function SuperLikesSheet({
 
 type MembershipPrice = {
   tier: VeloTierId;
-  durations: Array<{
-    durationDays: number;
-    formatted: string;
-    displayCurrency: string;
-  }>;
+  durations: Array<{ durationDays: number; formatted: string; displayCurrency: string }>;
 };
+
+type CheckoutMethod = 'mpesa' | 'card';
 
 export function TierPerksSheet({
   initialTier = 'gold',
@@ -787,8 +785,13 @@ export function TierPerksSheet({
   const [duration, setDuration] = useState(7);
   const [plans, setPlans] = useState<MembershipPrice[]>([]);
   const [pricingCurrency, setPricingCurrency] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
   const [loadingPrices, setLoadingPrices] = useState(true);
+  const [step, setStep] = useState<'plan' | 'checkout'>('plan');
+  const [method, setMethod] = useState<CheckoutMethod | null>(null);
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [billingPhone, setBillingPhone] = useState('');
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
@@ -796,13 +799,12 @@ export function TierPerksSheet({
   useEffect(() => {
     let active = true;
     async function loadPricing() {
-      setLoadingPrices(true);
       try {
         const supabase = createClient();
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.access_token) throw new Error('Please sign in again to view membership prices.');
         const response = await fetch('/api/membership/pricing', {
-          headers: { Authorization: `Bearer ${session.access_token}` },
+          headers: { Authorization: 'Bearer ' + session.access_token },
           cache: 'no-store',
         });
         const data = await response.json();
@@ -841,12 +843,18 @@ export function TierPerksSheet({
       perks: ['Unlimited Likes', 'Unlimited Passport™ Mode', 'Control Your Profile & Who Sees You', 'Hide Ads'],
     },
   };
-
   const current = tierDetails[tier];
   const currentPlan = plans.find(plan => plan.tier === tier);
   const selectedPrice = currentPlan?.durations.find(item => item.durationDays === duration);
   const durationNames: Record<number, string> = { 7: '1 Week', 30: '1 Month', 180: '6 Months' };
   const durationBadges: Record<number, string> = { 7: 'Popular', 30: 'Save 50%', 180: 'Best Value' };
+
+  async function getSessionToken() {
+    const supabase = createClient();
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.');
+    return session.access_token;
+  }
 
   async function startMpesaCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -854,20 +862,15 @@ export function TierPerksSheet({
     setCheckoutMessage('');
     setCheckoutBusy(true);
     try {
-      const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) throw new Error('Your session has expired. Please sign in again.');
+      const token = await getSessionToken();
       const response = await fetch('/api/payments/daraja/initialize', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-          'Content-Type': 'application/json',
-        },
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify({ tier, durationDays: duration, phoneNumber }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not start M-Pesa checkout.');
-      setCheckoutMessage(data.message || 'STK Push sent. Check your phone and enter your M-Pesa PIN.');
+      setCheckoutMessage(data.message || 'Payment prompt sent. Check your phone and enter your M-Pesa PIN.');
     } catch (error) {
       setCheckoutError(error instanceof Error ? error.message : 'Could not start M-Pesa checkout.');
     } finally {
@@ -875,94 +878,128 @@ export function TierPerksSheet({
     }
   }
 
+  async function startCardCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setCheckoutBusy(true);
+    try {
+      const token = await getSessionToken();
+      const response = await fetch('/api/payments/paystack/initialize', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tier, durationDays: duration, email: email.trim(), fullName: fullName.trim(), phoneNumber: billingPhone.trim() }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.authorizationUrl) throw new Error(data.error || 'Could not open secure card checkout.');
+      window.location.assign(data.authorizationUrl);
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Could not open secure card checkout.');
+      setCheckoutBusy(false);
+    }
+  }
+
   return (
-    <div
-      className="report-backdrop"
-      role="presentation"
-      onMouseDown={e => {
-        if (e.target === e.currentTarget && !checkoutBusy) onClose();
-      }}
-    >
-      <section className="report-dialog" role="dialog" aria-modal="true" aria-label={current.label} style={{ textAlign: 'center' }}>
+    <div className="report-backdrop tier-checkout-backdrop" role="presentation" onMouseDown={e => {
+      if (e.target === e.currentTarget && !checkoutBusy) onClose();
+    }}>
+      <section className={'report-dialog tier-dialog' + (step === 'checkout' ? ' tier-checkout-dialog' : '')}
+        role="dialog" aria-modal="true" aria-label={step === 'plan' ? current.label : 'Secure checkout'}>
         <button type="button" className="report-close" onClick={onClose} aria-label="Close" disabled={checkoutBusy}>×</button>
 
-        <div className="boost-tabs-row" role="tablist" aria-label="VELO tiers">
-          {(['platinum', 'gold', 'plus'] as VeloTierId[]).map(item => (
-            <button
-              key={item}
-              type="button"
-              role="tab"
-              aria-selected={tier === item}
-              className={`boost-tab-btn${tier === item ? ' active' : ''}`}
-              onClick={() => { setTier(item); setCheckoutError(''); setCheckoutMessage(''); }}
-            >
-              {item.charAt(0).toUpperCase() + item.slice(1)}
-            </button>
-          ))}
-        </div>
-
-        {promptReason && <p className="tier-prompt-banner">{promptReason}</p>}
-        <span className="eyebrow-line" style={{ color: current.color }}>{current.label}</span>
-        <h2>{current.tagline}</h2>
-
-        <div className="tier-duration-grid">
-          {[7, 30, 180].map(days => {
-            const price = plans.find(plan => plan.tier === tier)?.durations.find(item => item.durationDays === days);
-            return (
-              <button
-                key={days}
-                type="button"
-                className={`tier-duration-card${duration === days ? ' selected' : ''}`}
-                onClick={() => { setDuration(days); setCheckoutError(''); setCheckoutMessage(''); }}
-                disabled={loadingPrices || !price}
-              >
-                <span className="tier-duration-badge">{durationBadges[days]}</span>
-                <strong style={{ fontSize: 13 }}>{durationNames[days]}</strong>
-                <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 800, color: '#111318' }}>
-                  {loadingPrices ? 'Loading…' : price?.formatted || 'Unavailable'}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {pricingCurrency && <p style={{ margin: '8px 0', fontSize: 11, color: 'var(--ink-muted)' }}>Prices shown in {pricingCurrency}. M-Pesa checkout is charged in KES.</p>}
-
-        <div className="tier-perks-checklist">
-          {current.perks.map(item => (
-            <div key={item}>
-              <span style={{ color: '#16a34a', fontWeight: 800 }}>✓</span>
-              <span>{item}</span>
+        {step === 'plan' ? (
+          <>
+            <div className="boost-tabs-row" role="tablist" aria-label="VELO tiers">
+              {(['platinum', 'gold', 'plus'] as VeloTierId[]).map(item => (
+                <button key={item} type="button" role="tab" aria-selected={tier === item}
+                  className={'boost-tab-btn' + (tier === item ? ' active' : '')}
+                  onClick={() => { setTier(item); setCheckoutError(''); }}>
+                  {item.charAt(0).toUpperCase() + item.slice(1)}
+                </button>
+              ))}
             </div>
-          ))}
-        </div>
+            {promptReason && <p className="tier-prompt-banner">{promptReason}</p>}
+            <span className="eyebrow-line" style={{ color: current.color }}>{current.label}</span>
+            <h2>{current.tagline}</h2>
+            <div className="tier-duration-grid">
+              {[7, 30, 180].map(days => {
+                const price = plans.find(plan => plan.tier === tier)?.durations.find(item => item.durationDays === days);
+                return (
+                  <button key={days} type="button"
+                    className={'tier-duration-card' + (duration === days ? ' selected' : '')}
+                    onClick={() => { setDuration(days); setCheckoutError(''); }}
+                    disabled={loadingPrices || !price}>
+                    <span className="tier-duration-badge">{durationBadges[days]}</span>
+                    <strong>{durationNames[days]}</strong>
+                    <span className="tabular-nums tier-price">{loadingPrices ? 'Loading…' : price?.formatted || 'Unavailable'}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {pricingCurrency && <p className="tier-currency-note">Prices shown in {pricingCurrency}. Final M-Pesa and card charge is in KES.</p>}
+            <div className="tier-perks-checklist">
+              {current.perks.map(item => <div key={item}><span>✓</span><span>{item}</span></div>)}
+            </div>
+            {checkoutError && <p className="banner-error" role="alert">{checkoutError}</p>}
+            <button type="button" className="btn-dark-pill tier-continue-btn"
+              disabled={loadingPrices || !selectedPrice}
+              onClick={() => { setStep('checkout'); setCheckoutError(''); setMethod(null); }}>
+              {loadingPrices ? 'Loading prices…' : selectedPrice ? 'Continue · ' + selectedPrice.formatted : 'Price unavailable'}
+            </button>
+            <p className="tier-secure-note">Secure checkout · Choose M-Pesa or card on the next step</p>
+          </>
+        ) : (
+          <div className="tier-checkout-content">
+            <button type="button" className="tier-back-link" onClick={() => { setStep('plan'); setMethod(null); setCheckoutError(''); }} disabled={checkoutBusy}>← Back to plan</button>
+            <span className="eyebrow-line">VELO SECURE CHECKOUT</span>
+            <h2>Choose how to pay</h2>
+            <p className="tier-checkout-summary">{current.label} · {durationNames[duration]} <strong>{selectedPrice?.formatted || ''}</strong></p>
+            <div className="tier-payment-methods">
+              <button type="button" className={'tier-payment-method' + (method === 'mpesa' ? ' selected' : '')}
+                onClick={() => { setMethod('mpesa'); setCheckoutError(''); setCheckoutMessage(''); }}>
+                <span className="tier-method-icon">M</span><span><strong>M-Pesa</strong><small>Pay securely on your phone</small></span><span className="tier-method-radio">{method === 'mpesa' ? '●' : '○'}</span>
+              </button>
+              <button type="button" className={'tier-payment-method' + (method === 'card' ? ' selected' : '')}
+                onClick={() => { setMethod('card'); setCheckoutError(''); setCheckoutMessage(''); }}>
+                <span className="tier-method-icon card">▰</span><span><strong>Debit or credit card</strong><small>Visa, Mastercard and more</small></span><span className="tier-method-radio">{method === 'card' ? '●' : '○'}</span>
+              </button>
+            </div>
 
-        <form onSubmit={startMpesaCheckout} style={{ display: 'grid', gap: 10, marginTop: 16, textAlign: 'left' }}>
-          <label htmlFor="velo-mpesa-phone" style={{ fontSize: 13, fontWeight: 700 }}>M-Pesa phone number</label>
-          <input
-            id="velo-mpesa-phone"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="07XXXXXXXX or 2547XXXXXXXX"
-            value={phoneNumber}
-            onChange={event => setPhoneNumber(event.target.value)}
-            required
-            disabled={checkoutBusy}
-          />
-          {checkoutError && <p className="banner-error" role="alert">{checkoutError}</p>}
-          {checkoutMessage && <p className="banner-notice" role="status">{checkoutMessage}</p>}
-          <button
-            type="submit"
-            className="btn-dark-pill"
-            style={{ width: '100%' }}
-            disabled={loadingPrices || !selectedPrice || checkoutBusy}
-          >
-            {checkoutBusy ? 'Sending STK Push…' : selectedPrice ? `Pay ${selectedPrice.formatted} with M-Pesa` : 'M-Pesa checkout'}
-          </button>
-        </form>
-        <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--ink-muted)' }}>
-          Membership activates automatically after Safaricom confirms your payment.
-        </p>
+            {method === 'mpesa' && (
+              <form className="tier-checkout-form" onSubmit={startMpesaCheckout}>
+                <label htmlFor="velo-mpesa-phone">M-Pesa phone number</label>
+                <input id="velo-mpesa-phone" type="tel" inputMode="tel" autoComplete="tel"
+                  placeholder="07XX XXX XXX" value={phoneNumber}
+                  onChange={e => setPhoneNumber(e.target.value)} required disabled={checkoutBusy} />
+                <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>
+                  {checkoutBusy ? 'Sending payment request…' : 'Pay ' + (selectedPrice?.formatted || '') + ' with M-Pesa'}
+                </button>
+              </form>
+            )}
+
+            {method === 'card' && (
+              <form className="tier-checkout-form" onSubmit={startCardCheckout}>
+                <label htmlFor="velo-card-name">Full name</label>
+                <input id="velo-card-name" autoComplete="name" placeholder="Name on your account" value={fullName}
+                  onChange={e => setFullName(e.target.value)} required disabled={checkoutBusy} />
+                <label htmlFor="velo-card-email">Email address</label>
+                <input id="velo-card-email" type="email" autoComplete="email" placeholder="you@example.com" value={email}
+                  onChange={e => setEmail(e.target.value)} required disabled={checkoutBusy} />
+                <label htmlFor="velo-card-phone">Phone number</label>
+                <input id="velo-card-phone" type="tel" autoComplete="tel" placeholder="Phone number" value={billingPhone}
+                  onChange={e => setBillingPhone(e.target.value)} required disabled={checkoutBusy} />
+                <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>
+                  {checkoutBusy ? 'Opening secure checkout…' : 'Continue to secure card payment'}
+                </button>
+                <p className="tier-secure-note">Your card details are entered securely on Paystack. VELO never stores your card number or CVV.</p>
+              </form>
+            )}
+
+            {checkoutError && <p className="banner-error" role="alert">{checkoutError}</p>}
+            {checkoutMessage && <p className="banner-notice" role="status">{checkoutMessage}</p>}
+            <p className="tier-secure-note">Payments are encrypted and membership activates after provider confirmation.</p>
+          </div>
+        )}
       </section>
     </div>
   );
