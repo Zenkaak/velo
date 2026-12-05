@@ -52,7 +52,8 @@ async function verifyDarajaPayment(checkoutRequestId: string) {
   }
   return true;
 }
-\nfunction itemValue(items: CallbackItem[], name: string) {
+
+function itemValue(items: CallbackItem[], name: string) {
   return items.find((item) => item.Name === name)?.Value;
 }
 
@@ -116,7 +117,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' });
   }
 
-  try {\n    await verifyDarajaPayment(checkoutRequestId);\n  } catch (error) {\n    console.error('Daraja verification pending', error instanceof Error ? error.message : 'unknown_error');\n    return NextResponse.json({ error: 'Payment verification is temporarily unavailable.' }, { status: 503 });\n  }\n\n  const { data: settled, error: settlementError } = await admin.rpc('settle_velo_daraja_payment', {
+  try {
+    await verifyDarajaPayment(checkoutRequestId);
+  } catch (error) {
+    console.error('Daraja verification pending', error instanceof Error ? error.message : 'unknown_error');
+    return NextResponse.json({ error: 'Payment verification is temporarily unavailable.' }, { status: 503 });
+  }
+
+  const { data: settled, error: settlementError } = await admin.rpc('settle_velo_daraja_payment', {
     p_checkout_request_id: checkoutRequestId,
     p_receipt_number: receipt,
   });
