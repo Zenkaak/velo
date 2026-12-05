@@ -1,5 +1,8 @@
 import type { Metadata, Viewport } from 'next';
+import { Figtree } from 'next/font/google';
 import './globals.css';
+
+const figtree = Figtree({ subsets: ['latin'], display: 'swap' });
 
 export const metadata: Metadata = {
   title: 'VELO — Meet people worth knowing',
@@ -22,15 +25,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,400..700&display=swap"
-        />
-      </head>
+    <html lang="en" className={figtree.className}>
       <body>{children}</body>
     </html>
   );
