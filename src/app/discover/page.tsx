@@ -744,8 +744,11 @@ function DiscoverContent() {
       if (!myProfile || pendingSwipeIds.current.has(person.id)) return;
       const isSuperLike = Boolean(priorityLabel && /super|priority/i.test(priorityLabel));
       if (isSuperLike && !goldUnlocked) {
-        setSuperLikesOpen(true);
-        return;
+        const { data: availableCredits, error: walletError } = await createClient().rpc('get_velo_super_like_wallet');
+        if (walletError || Number(availableCredits ?? 0) < 1) {
+          setSuperLikesOpen(true);
+          return;
+        }
       }
       pendingSwipeIds.current.add(person.id);
 
@@ -779,17 +782,6 @@ function DiscoverContent() {
           p_opener: openerVal,
           p_is_priority: isSuperLike,
         });
-        if (
-          rpcResult.error &&
-          (rpcResult.error.code === 'PGRST202' || rpcResult.error.code === '42883')
-        ) {
-          // Fallback for databases that have not applied the 4-arg migration yet
-          rpcResult = await supabase.rpc('swipe_decision', {
-            p_target_id: person.id,
-            p_action: 'like',
-            p_opener: openerVal,
-          });
-        }
         if (rpcResult.error) throw rpcResult.error;
 
         const res = rpcResult.data as { matched?: boolean; match_id?: string | null } | null;
@@ -803,7 +795,9 @@ function DiscoverContent() {
         // Roll back on persistence error
         setLikedIds(current => current.filter(itemId => itemId !== person.id));
         const msg = e instanceof Error ? e.message : 'Could not send your like. Please try again.';
-        if (/velo gold/i.test(msg)) {
+        if (/super like credit/i.test(msg)) {
+          setSuperLikesOpen(true);
+        } else if (/velo gold/i.test(msg)) {
           openGoldPrompt(msg);
         } else {
           setError(msg);
