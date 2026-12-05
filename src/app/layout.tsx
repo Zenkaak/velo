@@ -1,8 +1,15 @@
 import type { Metadata, Viewport } from 'next';
-import { Figtree } from 'next/font/google';
+import { Figtree, Playfair_Display } from 'next/font/google';
 import './globals.css';
 
 const figtree = Figtree({ subsets: ['latin'], display: 'swap' });
+const playfairItalic = Playfair_Display({
+  subsets: ['latin'],
+  weight: ['600', '700'],
+  style: ['italic'],
+  variable: '--font-accent-serif',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 'VELO — Meet people worth knowing',
@@ -25,7 +32,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={figtree.className}>
+    <html lang="en" className={`${figtree.className} ${playfairItalic.variable}`}>
       <body>{children}</body>
     </html>
   );

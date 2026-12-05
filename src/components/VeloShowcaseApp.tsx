@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import PreferencesSheet from '@/components/PreferencesSheet';
-import { VeloLogo } from '@/components/VeloLogo';
+import { VeloLogo, VeloMark } from '@/components/VeloLogo';
 import SettingsView from '@/components/SettingsView';
 import LikesFilterModal from '@/components/LikesFilterModal';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
@@ -16,9 +16,14 @@ import {
   BoostSheet,
   FriendsSheet,
   GroupHangoutsSheet,
+  MyBoostsSheet,
+  MySubscriptionSheet,
   PhotoPromptSheet,
+  ProfileUpgradeDock,
+  SuperLikesSheet,
   TierPerksSheet,
   type HangoutEventCard,
+  type VeloTierId,
 } from '@/components/SwipeExtrasModals';
 import {
   InterestTabsSheet,
@@ -458,8 +463,13 @@ export default function VeloShowcaseApp() {
   const [reportingChatPerson, setReportingChatPerson] = useState<ShowcaseProfile | null>(null);
   const [blockingChatPerson, setBlockingChatPerson] = useState<ShowcaseProfile | null>(null);
   const [teamVeloOpen, setTeamVeloOpen] = useState(false);
+  const [teamVeloMenuOpen, setTeamVeloMenuOpen] = useState(false);
   const [teamVeloDismissed, setTeamVeloDismissed] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
+  const [tierInitial, setTierInitial] = useState<VeloTierId>('gold');
+  const [superLikesOpen, setSuperLikesOpen] = useState(false);
+  const [myBoostsOpen, setMyBoostsOpen] = useState(false);
+  const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
   const [exploreRadar, setExploreRadar] = useState(false);
   const radarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -467,6 +477,7 @@ export default function VeloShowcaseApp() {
   const passportUnlocked = verifiedTier !== 'free';
 
   function openGoldPrompt(reason: string) {
+    setTierInitial('gold');
     setTierPrompt(reason);
     setTierOpen(true);
   }
@@ -779,9 +790,7 @@ export default function VeloShowcaseApp() {
 
   function actOnCard(person: ShowcaseProfile, action: 'like' | 'pass' | 'super', opener?: string) {
     if (action === 'super' && !goldUnlocked) {
-      openGoldPrompt(
-        'Super Like is included with VELO Gold — on the same package as See Who Likes You and Unlimited Rewinds.'
-      );
+      setSuperLikesOpen(true);
       return;
     }
     setDragOffset(0);
@@ -2333,18 +2342,22 @@ export default function VeloShowcaseApp() {
                       onClick={() => setTeamVeloOpen(true)}
                     >
                       <span className="chat-thread-avatar-wrap">
-                        <span className="chat-thread-avatar is-brand">
-                          <svg width="30" height="30" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
-                            <path d="M12.3 2.2c.8 3.6-1.5 5.4-3.4 7.1A5.9 5.9 0 0 0 6.5 14a5.5 5.5 0 1 0 11 0c0-3.3-2-5.9-4.1-8.3-.4-.5-.8-1.9-1.1-3.5z" />
-                          </svg>
+                        <span className="chat-thread-avatar team-velo-avatar-circle">
+                          <VeloMark size={24} variant="light" boxed={false} />
                         </span>
                       </span>
                       <div className="chat-thread-body">
                         <div className="chat-thread-title-line">
-                          <strong className="chat-thread-name">Team VELO</strong>
+                          <strong className="chat-thread-name team-velo-name-inline">
+                            Team VELO
+                            <svg width="16" height="16" viewBox="0 0 24 24" role="img" aria-label="Official verified account" style={{ display: 'inline-block', flexShrink: 0 }}>
+                              <path d="M12 1.8 14.9 3.6 18.3 3.4 19.6 6.6 22.3 8.8 21.5 12 22.3 15.2 19.6 17.4 18.3 20.6 14.9 20.4 12 22.2 9.1 20.4 5.7 20.6 4.4 17.4 1.7 15.2 2.5 12 1.7 8.8 4.4 6.6 5.7 3.4 9.1 3.6 12 1.8Z" fill="#141414" />
+                              <path d="m8.4 12.2 2.4 2.4 4.9-5" fill="none" stroke="#ffffff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </strong>
                         </div>
                         <p className="chat-thread-preview">
-                          Welcome to VELO! Come back here for tips to make your matches count.
+                          Welcome to VELO! Come back here for tips to make sure you have the best possible experience.
                         </p>
                       </div>
                     </button>
@@ -2385,7 +2398,7 @@ export default function VeloShowcaseApp() {
           </main>
         )
       ) : (
-        <main className="page-main page-main-narrow">
+        <main className={`page-main page-main-narrow${profileSubView === 'main' ? ' has-profile-dock' : ''}`}>
           {profileSubView === 'settings' ? (
             <SettingsView
               userEmail="member@velo.app"
@@ -2411,7 +2424,7 @@ export default function VeloShowcaseApp() {
               }}
               onSettingsChange={next => {
                 const sanitized =
-                  !goldUnlocked && next.visibility === 'incognito'
+                  !passportUnlocked && next.visibility === 'incognito'
                     ? { ...next, visibility: 'standard' as const }
                     : next;
                 setSettings(sanitized);
@@ -2635,22 +2648,7 @@ export default function VeloShowcaseApp() {
                 </button>
               </section>
 
-              <button
-                type="button"
-                className="velo-free-banner"
-                style={{ width: '100%', textAlign: 'left', border: 0, cursor: 'pointer' }}
-                onClick={() => setTierOpen(true)}
-              >
-                <div>
-                  <span className="velo-free-banner-tag">
-                    {verifiedTier !== 'free'
-                      ? `VELO ${verifiedTier.toUpperCase()} · ACTIVE`
-                      : 'VELO GOLD · UNLOCK LIKES'}
-                  </span>
-                  <p>See who likes you, Unlimited Rewinds, Super Likes, and Boosts.</p>
-                </div>
-                <span className="velo-free-badge">View Plans ›</span>
-              </button>
+              <div style={{ height: 14 }} aria-hidden="true" />
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                 <h2 className="profile-section-heading" style={{ margin: 0 }}>My Interests</h2>
@@ -2743,6 +2741,20 @@ export default function VeloShowcaseApp() {
                   </span>
                 </button>
               </div>
+              <ProfileUpgradeDock
+                tier={verifiedTier}
+                boostActive={boostActive}
+                superLikesCount={0}
+                boostsCount={0}
+                onOpenBanner={() => {
+                  setTierInitial(verifiedTier === 'free' ? 'plus' : verifiedTier);
+                  setTierPrompt(undefined);
+                  setTierOpen(true);
+                }}
+                onOpenSuperLikes={() => setSuperLikesOpen(true)}
+                onOpenBoosts={() => setMyBoostsOpen(true)}
+                onOpenSubscriptions={() => setSubscriptionsOpen(true)}
+              />
             </>
           )}
         </main>
@@ -3004,20 +3016,62 @@ export default function VeloShowcaseApp() {
         />
       )}
 
+      {superLikesOpen && (
+        <SuperLikesSheet
+          onOpenGold={() => {
+            setSuperLikesOpen(false);
+            setTierInitial('gold');
+            setTierPrompt(undefined);
+            setTierOpen(true);
+          }}
+          onClose={() => setSuperLikesOpen(false)}
+        />
+      )}
+
+      {myBoostsOpen && (
+        <MyBoostsSheet
+          boostsLeft={0}
+          primetimeLeft={0}
+          boostActive={boostActive}
+          onGetMore={() => {
+            setMyBoostsOpen(false);
+            setBoostOpen(true);
+          }}
+          onClose={() => setMyBoostsOpen(false)}
+        />
+      )}
+
       {boostOpen && (
         <BoostSheet
           boostActive={boostActive}
+          avatarUrl={guestPhotos[0] || undefined}
           onOpenGold={() => {
             setBoostOpen(false);
+            setTierInitial('gold');
+            setTierPrompt(undefined);
             setTierOpen(true);
           }}
           onClose={() => setBoostOpen(false)}
         />
       )}
 
+      {subscriptionsOpen && (
+        <MySubscriptionSheet
+          currentTier={verifiedTier}
+          initialTier={verifiedTier === 'free' ? 'plus' : verifiedTier}
+          onSelectTier={selectedTier => {
+            setSubscriptionsOpen(false);
+            setTierInitial(selectedTier);
+            setTierPrompt(undefined);
+            setTierOpen(true);
+          }}
+          onClose={() => setSubscriptionsOpen(false)}
+        />
+      )}
+
       {tierOpen && (
         <TierPerksSheet
-          initialTier="gold"
+          initialTier={tierInitial}
           promptReason={tierPrompt}
           onClose={() => {
             setTierOpen(false);
@@ -3027,44 +3081,105 @@ export default function VeloShowcaseApp() {
       )}
 
       {teamVeloOpen && (
-        <div
-          className="report-backdrop"
-          role="presentation"
-          onMouseDown={e => {
-            if (e.target === e.currentTarget) setTeamVeloOpen(false);
-          }}
-        >
-          <section className="report-dialog" role="dialog" aria-modal="true" aria-label="Team VELO Tips">
-            <button type="button" className="report-close" onClick={() => setTeamVeloOpen(false)} aria-label="Close">
-              ×
-            </button>
-            <span className="eyebrow-line">Team VELO</span>
-            <h2>Make your next match count</h2>
-            <p className="report-lead">Great conversations start with genuine curiosity and clear intentions.</p>
-            <div className="settings-menu-card" style={{ marginBottom: 16 }}>
-              <div className="settings-menu-row">
-                <div>
-                  <strong>1. Lead with something specific</strong>
-                  <span>Mention a photo prompt, favorite artist, or coffee spot from their card.</span>
-                </div>
+        <div className="team-velo-modal-overlay" role="dialog" aria-modal="true" aria-label="Team VELO">
+          <div className="team-velo-screen">
+            <header className="team-velo-header">
+              <button
+                type="button"
+                className="team-velo-back-btn"
+                onClick={() => {
+                  setTeamVeloMenuOpen(false);
+                  setTeamVeloOpen(false);
+                }}
+                aria-label="Back to messages"
+              >
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="19" y1="12" x2="5" y2="12" />
+                  <polyline points="12 19 5 12 12 5" />
+                </svg>
+              </button>
+
+              <span className="team-velo-avatar-circle is-header" aria-hidden="true">
+                <VeloMark size={20} variant="light" boxed={false} />
+              </span>
+
+              <div className="team-velo-title-group">
+                <h1>Team VELO</h1>
+                <svg width="19" height="19" viewBox="0 0 24 24" role="img" aria-label="Official verified account" style={{ display: 'inline-block', flexShrink: 0 }}>
+                  <path d="M12 1.8 14.9 3.6 18.3 3.4 19.6 6.6 22.3 8.8 21.5 12 22.3 15.2 19.6 17.4 18.3 20.6 14.9 20.4 12 22.2 9.1 20.4 5.7 20.6 4.4 17.4 1.7 15.2 2.5 12 1.7 8.8 4.4 6.6 5.7 3.4 9.1 3.6 12 1.8Z" fill="#141414" />
+                  <path d="m8.4 12.2 2.4 2.4 4.9-5" fill="none" stroke="#ffffff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </div>
-              <div className="settings-menu-row">
-                <div>
-                  <strong>2. Send a First Impression</strong>
-                  <span>Adding an opener note boosts reply rates up to 5x.</span>
-                </div>
+
+              <div className="team-velo-menu-wrap">
+                <button
+                  type="button"
+                  className="team-velo-dots-btn"
+                  aria-label="Conversation options"
+                  aria-expanded={teamVeloMenuOpen}
+                  onClick={() => setTeamVeloMenuOpen(curr => !curr)}
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="12" cy="5" r="2" />
+                    <circle cx="12" cy="12" r="2" />
+                    <circle cx="12" cy="19" r="2" />
+                  </svg>
+                </button>
+                {teamVeloMenuOpen && (
+                  <div className="team-velo-dropdown" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setTeamVeloMenuOpen(false);
+                        setTeamVeloOpen(false);
+                        setActiveTab('swipe');
+                      }}
+                    >
+                      Start Swiping
+                    </button>
+                    <Link href="/privacy" role="menuitem" onClick={() => setTeamVeloMenuOpen(false)}>
+                      Privacy Policy
+                    </Link>
+                    <Link href="/terms" role="menuitem" onClick={() => setTeamVeloMenuOpen(false)}>
+                      Terms &amp; Conditions
+                    </Link>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setTeamVeloMenuOpen(false);
+                        setTeamVeloOpen(false);
+                      }}
+                    >
+                      Back to messages
+                    </button>
+                  </div>
+                )}
               </div>
-              <div className="settings-menu-row">
-                <div>
-                  <strong>3. Join Free Today</strong>
-                  <span>Create a free VELO account to meet verified local profiles.</span>
+            </header>
+
+            <div className="team-velo-canvas">
+              <div className="team-velo-thread-bottom">
+                <p className="team-velo-timestamp">
+                  <strong>Friday</strong> 2:00PM
+                </p>
+                <div className="team-velo-msg-row">
+                  <span className="team-velo-avatar-circle is-msg" aria-hidden="true">
+                    <VeloMark size={16} variant="light" boxed={false} />
+                  </span>
+                  <div className="team-velo-bubble-wrap">
+                    <div className="team-velo-bubble">
+                      Welcome to VELO! Come back here for tips to make sure you have the best possible experience. And when in doubt? Swipe Right.
+                    </div>
+                    <svg className="team-velo-bubble-tail" width="16" height="14" viewBox="0 0 16 14" aria-hidden="true">
+                      <path d="M5 0C5 5.5 2.5 9.8 0 12.2c5.4-.4 10.6-2.5 14.5-6.2L5 0Z" fill="#e2e2df" />
+                    </svg>
+                  </div>
                 </div>
               </div>
             </div>
-            <button type="button" className="btn-dark-pill" onClick={() => setTeamVeloOpen(false)}>
-              Got it
-            </button>
-          </section>
+          </div>
         </div>
       )}
 

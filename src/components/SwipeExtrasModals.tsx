@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import Image from 'next/image';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
@@ -8,6 +9,7 @@ import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.j
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
 import type { VeloFriend } from '@/lib/velo-local';
 import { HangoutsSkeleton } from '@/components/VeloLoader';
+import { VeloMark } from '@/components/VeloLogo';
 
 export type HangoutEventCard = {
   id: string;
@@ -460,19 +462,184 @@ export function PhotoPromptSheet({
   );
 }
 
+function BlueStar3DIcon({ size = 68, spin = false }: { size?: number; spin?: boolean }) {
+  return (
+    <span className={`upsell-hero-icon-wrap${spin ? ' upsell-star-spin' : ''}`} aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 80 80" fill="none">
+        <defs>
+          <radialGradient id="veloStarBg" cx="35%" cy="28%" r="72%">
+            <stop offset="0%" stopColor="#7dd3fc" />
+            <stop offset="48%" stopColor="#0ea5e9" />
+            <stop offset="100%" stopColor="#1d4ed8" />
+          </radialGradient>
+          <linearGradient id="veloStarSpec" x1="20" y1="10" x2="60" y2="68" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.95" />
+            <stop offset="45%" stopColor="#38bdf8" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#1e3a8a" stopOpacity="0.45" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M40 7.5c2.2 0 4.2 1.2 5.2 3.2l7.7 15.6 17.2 2.5c2.2.3 4 1.9 4.7 4 .7 2.1.1 4.5-1.5 6L60.9 51l2.9 17.1c.4 2.2-.5 4.5-2.3 5.8-1.8 1.3-4.2 1.5-6.2.4L40 66.2l-15.3 8.1c-2 1-4.4.9-6.2-.4-1.8-1.3-2.7-3.6-2.3-5.8L19.1 51 6.7 38.8c-1.6-1.5-2.2-3.9-1.5-6 .7-2.1 2.5-3.7 4.7-4l17.2-2.5 7.7-15.6c1-2 3-3.2 5.2-3.2Z"
+          fill="url(#veloStarBg)"
+        />
+        <path
+          d="M40 10.5c1 0 1.9.6 2.4 1.5l7.1 14.4c.4.8 1.1 1.4 2 1.5l15.9 2.3c1 .1 1.8.8 2.1 1.8.3 1 0 2-.7 2.7L57.3 45.9c-.6.6-.9 1.5-.8 2.4l2.7 15.8c.2 1-.2 2-1 2.6-.8.6-1.9.7-2.8.2L41.2 59.4c-.8-.4-1.7-.4-2.5 0l-14.2 7.5c-.9.5-2 .4-2.8-.2-.8-.6-1.2-1.6-1-2.6l2.7-15.8c.1-.9-.2-1.8-.8-2.4L11.2 34.7c-.7-.7-1-1.7-.7-2.7.3-1 1.1-1.7 2.1-1.8l15.9-2.3c.9-.1 1.6-.7 2-1.5L37.6 12c.5-.9 1.4-1.5 2.4-1.5Z"
+          fill="url(#veloStarSpec)"
+        />
+        <ellipse cx="32" cy="27" rx="7" ry="3.5" transform="rotate(-28 32 27)" fill="#ffffff" fillOpacity="0.45" />
+      </svg>
+    </span>
+  );
+}
+
+function PurpleStopwatch3DIcon({ size = 68 }: { size?: number }) {
+  return (
+    <span className="upsell-hero-icon-wrap" aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 80 80" fill="none">
+        <defs>
+          <linearGradient id="veloPrimeRing" x1="16" y1="16" x2="64" y2="72" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#f0abfc" />
+            <stop offset="45%" stopColor="#a855f7" />
+            <stop offset="100%" stopColor="#6b21a8" />
+          </linearGradient>
+          <radialGradient id="veloPrimeFace" cx="40%" cy="32%" r="65%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="100%" stopColor="#f3e8ff" />
+          </radialGradient>
+        </defs>
+        <rect x="31" y="7" width="18" height="7" rx="3.5" fill="#9333ea" />
+        <rect x="37" y="13" width="6" height="6" fill="#7e22ce" />
+        <rect x="57" y="17" width="9" height="6" rx="2.5" transform="rotate(38 57 17)" fill="#a855f7" />
+        <circle cx="40" cy="45" r="27" fill="url(#veloPrimeRing)" />
+        <circle cx="40" cy="45" r="20.5" fill="url(#veloPrimeFace)" />
+        <path d="M40 28v17l11 6.5" stroke="#7e22ce" strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M40 27.5A17.5 17.5 0 0 1 56.5 39" stroke="#d946ef" strokeWidth="3.2" strokeLinecap="round" />
+        <circle cx="40" cy="45" r="3.4" fill="#6b21a8" />
+      </svg>
+    </span>
+  );
+}
+
+function PurpleBolt3DIcon({ size = 68 }: { size?: number }) {
+  return (
+    <span className="upsell-hero-icon-wrap" aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 80 80" fill="none">
+        <defs>
+          <linearGradient id="veloSuperBolt" x1="20" y1="8" x2="60" y2="72" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#f0abfc" />
+            <stop offset="42%" stopColor="#a855f7" />
+            <stop offset="100%" stopColor="#581c87" />
+          </linearGradient>
+        </defs>
+        <circle cx="40" cy="40" r="32" fill="#f3e8ff" />
+        <path
+          d="M44.5 10 18 44h18.5L32.5 70 62 35H43.5L44.5 10Z"
+          fill="url(#veloSuperBolt)"
+          stroke="#ffffff"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+        <path d="M41 18 25 40h10l6-22Z" fill="#ffffff" fillOpacity="0.28" />
+      </svg>
+    </span>
+  );
+}
+
+export function MyBoostsSheet({
+  boostsLeft = 0,
+  primetimeLeft = 0,
+  boostActive = false,
+  onGetMore,
+  onClose,
+}: {
+  boostsLeft?: number;
+  primetimeLeft?: number;
+  boostActive?: boolean;
+  onGetMore: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="my-boosts-backdrop"
+      role="presentation"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <section className="my-boosts-drawer" role="dialog" aria-modal="true" aria-label="My Boosts">
+        <span className="my-boosts-handle" aria-hidden="true" />
+        <div className="my-boosts-header">
+          <h2>My Boosts</h2>
+          <button type="button" className="my-boosts-close" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
+        <p className="my-boosts-lead">
+          {boostActive
+            ? 'Your Boost is currently active and placing you near the top of Swipe.'
+            : 'Be a top profile in your area for 30 minutes to get more matches'}
+        </p>
+
+        <div className="my-boosts-list">
+          <div className="my-boosts-row">
+            <span className="my-boosts-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+              </svg>
+            </span>
+            <div className="my-boosts-row-body">
+              <strong>Boosts</strong>
+              <span className="tabular-nums">{boostActive ? 'Active now' : `${boostsLeft} left`}</span>
+            </div>
+          </div>
+
+          <div className="my-boosts-row">
+            <span className="my-boosts-icon is-prime" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="10" y1="2" x2="14" y2="2" />
+                <line x1="12" y1="14" x2="15" y2="11" />
+                <circle cx="12" cy="14" r="8" />
+              </svg>
+            </span>
+            <div className="my-boosts-row-body">
+              <strong>Primetime Boosts</strong>
+              <span className="tabular-nums">{primetimeLeft} left</span>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="upsell-cta-dark"
+          onClick={() => {
+            onClose();
+            onGetMore();
+          }}
+        >
+          Get more Boosts
+        </button>
+      </section>
+    </div>
+  );
+}
+
 export function BoostSheet({
   boostActive,
+  avatarUrl,
   onOpenGold,
   onClose,
 }: {
   boostActive: boolean;
+  avatarUrl?: string;
   onOpenGold?: () => void;
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<BoostKind>('boost');
   const [boostPack, setBoostPack] = useState<10 | 5 | 1>(5);
   const [primePack, setPrimePack] = useState<5 | 3 | 1>(3);
-  const [superPack, setSuperPack] = useState<12 | 6 | 3>(12);
+  const [superPack, setSuperPack] = useState<12 | 6 | 3>(6);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [checkoutNotice, setCheckoutNotice] = useState('');
 
   const boostPacks = [
     { count: 10 as const, tag: 'Best Value', save: 'Save 13%', title: '10 Boosts', unit: 'KES520.00/ea', total: 'KES5,200.00' },
@@ -494,283 +661,482 @@ export function BoostSheet({
 
   const activeBoostPack = boostPacks.find(p => p.count === boostPack) ?? boostPacks[1];
   const activePrimePack = primePacks.find(p => p.count === primePack) ?? primePacks[1];
-  const activeSuperPack = superPacks.find(p => p.hours === superPack) ?? superPacks[0];
+  const activeSuperPack = superPacks.find(p => p.hours === superPack) ?? superPacks[1];
 
+  const ctaLabel =
+    mode === 'boost'
+      ? `Continue for ${activeBoostPack.total} total`
+      : mode === 'primetime'
+        ? `Continue for ${activePrimePack.total} total`
+        : 'Unlock Super Boost';
 
   return (
     <div
-      className="report-backdrop"
+      className="upsell-fs-backdrop"
       role="presentation"
       onMouseDown={e => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <section className="report-dialog" role="dialog" aria-modal="true" aria-label="Profile Boosts" style={{ textAlign: 'center' }}>
-        <button type="button" className="report-close" onClick={onClose} aria-label="Close">
-          ×
-        </button>
-
-        <div className="boost-tabs-row" role="tablist" aria-label="Boost modes">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'boost'}
-            className={`boost-tab-btn${mode === 'boost' ? ' active' : ''}`}
-            onClick={() => setMode('boost')}
-          >
-            Boost
+      <section className="upsell-fs-sheet is-theme-boost" role="dialog" aria-modal="true" aria-label="Profile Boosts">
+        <header className="upsell-fs-topbar">
+          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close">
+            ×
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'primetime'}
-            className={`boost-tab-btn${mode === 'primetime' ? ' active' : ''}`}
-            onClick={() => setMode('primetime')}
-          >
-            Primetime Boost
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'super'}
-            className={`boost-tab-btn${mode === 'super' ? ' active' : ''}`}
-            onClick={() => setMode('super')}
-          >
-            Super Boost
-          </button>
-        </div>
-
-        <div
-          style={{
-            width: 50,
-            height: 50,
-            borderRadius: '50%',
-            background:
-              mode === 'primetime'
-                ? 'linear-gradient(135deg, #ec4899 0%, #9333ea 100%)'
-                : mode === 'super'
-                  ? 'linear-gradient(135deg, #d946ef 0%, #7c3aed 100%)'
-                  : 'linear-gradient(135deg, #a855f7 0%, #6366f1 100%)',
-            color: '#fff',
-            display: 'grid',
-            placeItems: 'center',
-            margin: '4px auto 10px',
-          }}
-        >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
-          </svg>
-        </div>
-
-        <h2>{mode === 'boost' ? 'Be Seen' : mode === 'primetime' ? 'Try at Primetime' : 'Boost for Longer'}</h2>
-        <p className="report-lead" style={{ marginBottom: 10 }}>
-          {boostActive
-            ? 'Your Boost is currently active and placing your card at the front of Swipe.'
-            : mode === 'boost'
-              ? 'Be a top profile in your area for 30 minutes to get more Likes.'
-              : mode === 'primetime'
-                ? 'We boost you when the most users are active, so you’re seen by more potential matches.'
-                : 'Super Boost keeps you front and center for longer, giving you more opportunities to connect.'}
-        </p>
-
-        <div style={{ display: 'grid', gap: 8, margin: '12px 0' }}>
-          {mode === 'boost' &&
-            boostPacks.map(pack => (
-              <button
-                key={pack.count}
-                type="button"
-                className={`location-row-card${boostPack === pack.count ? ' active' : ''}`}
-                onClick={() => setBoostPack(pack.count)}
-              >
-                <div>
-                  {(pack.tag || pack.save) && (
-                    <div style={{ display: 'flex', gap: 6, marginBottom: 3 }}>
-                      {pack.tag && <span style={{ fontSize: 10, fontWeight: 800, color: '#7c3aed' }}>{pack.tag}</span>}
-                      {pack.save && <span style={{ fontSize: 10, fontWeight: 800, color: '#059669' }}>{pack.save}</span>}
-                    </div>
-                  )}
-                  <strong style={{ fontSize: 15 }}>{pack.title}</strong>
-                </div>
-                <strong className="tabular-nums" style={{ fontSize: 14 }}>{pack.unit}</strong>
-              </button>
-            ))}
-
-          {mode === 'primetime' &&
-            primePacks.map(pack => (
-              <button
-                key={pack.count}
-                type="button"
-                className={`location-row-card${primePack === pack.count ? ' active' : ''}`}
-                onClick={() => setPrimePack(pack.count)}
-              >
-                <div>
-                  {pack.save && (
-                    <span style={{ display: 'block', fontSize: 10, fontWeight: 800, color: '#c026d3', marginBottom: 2 }}>
-                      {pack.save}
-                    </span>
-                  )}
-                  <strong style={{ fontSize: 15 }}>{pack.title}</strong>
-                </div>
-                <strong className="tabular-nums" style={{ fontSize: 14 }}>{pack.unit}</strong>
-              </button>
-            ))}
-
-          {mode === 'super' &&
-            superPacks.map(pack => (
-              <button
-                key={pack.hours}
-                type="button"
-                className={`location-row-card${superPack === pack.hours ? ' active' : ''}`}
-                onClick={() => setSuperPack(pack.hours)}
-              >
-                <div>
-                  {(pack.tag || pack.save) && (
-                    <div style={{ display: 'flex', gap: 6, marginBottom: 3 }}>
-                      {pack.tag && <span style={{ fontSize: 10, fontWeight: 800, color: '#7c3aed' }}>{pack.tag}</span>}
-                      {pack.save && <span style={{ fontSize: 10, fontWeight: 800, color: '#059669' }}>{pack.save}</span>}
-                    </div>
-                  )}
-                  <strong style={{ fontSize: 15 }}>{pack.title}</strong>
-                </div>
-                <strong className="tabular-nums" style={{ fontSize: 14 }}>{pack.price}</strong>
-              </button>
-            ))}
-        </div>
-
-        {mode !== 'super' ? (
-          <div className="location-row-card" style={{ marginBottom: 14, background: '#fffbeb', borderColor: '#fde68a' }}>
-            <div>
-              <strong style={{ display: 'block', fontSize: 13 }}>Get VELO Gold</strong>
-              <span style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>Get 1 Free Boost Every Month</span>
-            </div>
+          <div className="upsell-pill-tabs" role="tablist" aria-label="Boost modes">
             <button
               type="button"
-              className="btn-secondary"
-              style={{ minHeight: 32, padding: '4px 12px', fontSize: 12 }}
+              role="tab"
+              aria-selected={mode === 'boost'}
+              className={`upsell-pill-tab${mode === 'boost' ? ' active' : ''}`}
               onClick={() => {
-                onClose();
-                onOpenGold?.();
+                setMode('boost');
+                setCheckoutNotice('');
               }}
             >
-              Select
+              Boost
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'primetime'}
+              className={`upsell-pill-tab${mode === 'primetime' ? ' active' : ''}`}
+              onClick={() => {
+                setMode('primetime');
+                setCheckoutNotice('');
+              }}
+            >
+              Primetime Boost
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'super'}
+              className={`upsell-pill-tab${mode === 'super' ? ' active' : ''}`}
+              onClick={() => {
+                setMode('super');
+                setCheckoutNotice('');
+              }}
+            >
+              Super Boost
             </button>
           </div>
-        ) : (
-          <p style={{ fontSize: 12, color: 'var(--ink-muted)', margin: '0 0 12px' }}>For subscribers only.</p>
-        )}
+        </header>
 
-        <button type="button" className="btn-dark-pill" style={{ width: '100%' }} disabled>
-          Payments coming soon
-        </button>
-        <p style={{ fontSize: 12, color: 'var(--ink-muted)', margin: '9px 0 0' }}>
-          Boosts activate only after a verified payment. Checkout is not connected yet.
-        </p>
+        <div className="upsell-fs-body">
+          <div className="upsell-fs-hero">
+            {mode === 'boost' ? (
+              <div className="upsell-boost-avatar-ring" aria-hidden="true">
+                {avatarUrl && !avatarFailed ? (
+                  <Image
+                    unoptimized
+                    src={avatarUrl}
+                    alt=""
+                    width={72}
+                    height={72}
+                    referrerPolicy="no-referrer"
+                    className="upsell-boost-avatar-img"
+                    onError={() => setAvatarFailed(true)}
+                  />
+                ) : (
+                  <span className="upsell-boost-avatar-fallback">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+                    </svg>
+                  </span>
+                )}
+                <span className="upsell-boost-avatar-badge">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+                  </svg>
+                </span>
+              </div>
+            ) : mode === 'primetime' ? (
+              <PurpleStopwatch3DIcon />
+            ) : (
+              <PurpleBolt3DIcon />
+            )}
+
+            <h2 className="upsell-fs-title">
+              {mode === 'boost' ? (
+                <>
+                  Be <em className="upsell-serif-em">Seen</em>
+                </>
+              ) : mode === 'primetime' ? (
+                <>
+                  Try at <em className="upsell-serif-em">Primetime</em>
+                </>
+              ) : (
+                <>
+                  Boost for <em className="upsell-serif-em">Longer</em>
+                </>
+              )}
+            </h2>
+            <p className="upsell-fs-subtitle">
+              {boostActive
+                ? 'Your Boost is currently active and placing your card at the front of Swipe.'
+                : mode === 'boost'
+                  ? 'Be a top profile in your area for 30 minutes to get more Likes.'
+                  : mode === 'primetime'
+                    ? 'We boost you when the most users are active, so you’re seen by more potential matches.'
+                    : 'Super Boost keeps you front and center for longer, giving you more opportunities to connect.'}
+            </p>
+          </div>
+
+          <div className="upsell-pack-stack" role="radiogroup" aria-label="Select a boost pack">
+            {mode === 'boost' &&
+              boostPacks.map(pack => {
+                const selected = boostPack === pack.count;
+                return (
+                  <button
+                    key={pack.count}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`upsell-pack-card is-purple${selected ? ' active' : ''}`}
+                    onClick={() => {
+                      setBoostPack(pack.count);
+                      setCheckoutNotice('');
+                    }}
+                  >
+                    <div className="upsell-pack-left">
+                      {(pack.tag || pack.save) && (
+                        <div className="upsell-pack-meta">
+                          {pack.tag && <span className="upsell-pack-kicker is-purple">{pack.tag}</span>}
+                          {pack.save && <span className="upsell-save-pill">{pack.save}</span>}
+                        </div>
+                      )}
+                      <strong className="upsell-pack-name">{pack.title}</strong>
+                    </div>
+                    <strong className="upsell-pack-price tabular-nums">{pack.unit}</strong>
+                  </button>
+                );
+              })}
+
+            {mode === 'primetime' &&
+              primePacks.map(pack => {
+                const selected = primePack === pack.count;
+                return (
+                  <button
+                    key={pack.count}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`upsell-pack-card is-purple${selected ? ' active' : ''}`}
+                    onClick={() => {
+                      setPrimePack(pack.count);
+                      setCheckoutNotice('');
+                    }}
+                  >
+                    <div className="upsell-pack-left">
+                      {pack.save && (
+                        <div className="upsell-pack-meta">
+                          <span className="upsell-save-pill">{pack.save}</span>
+                        </div>
+                      )}
+                      <strong className="upsell-pack-name">{pack.title}</strong>
+                    </div>
+                    <strong className="upsell-pack-price tabular-nums">{pack.unit}</strong>
+                  </button>
+                );
+              })}
+
+            {mode === 'super' &&
+              superPacks.map(pack => {
+                const selected = superPack === pack.hours;
+                return (
+                  <button
+                    key={pack.hours}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`upsell-pack-card is-purple${selected ? ' active' : ''}`}
+                    onClick={() => {
+                      setSuperPack(pack.hours);
+                      setCheckoutNotice('');
+                    }}
+                  >
+                    <div className="upsell-pack-left">
+                      {(pack.tag || pack.save) && (
+                        <div className="upsell-pack-meta">
+                          {pack.tag && <span className="upsell-pack-kicker is-purple">{pack.tag}</span>}
+                          {pack.save && <span className="upsell-save-pill">{pack.save}</span>}
+                        </div>
+                      )}
+                      <strong className="upsell-pack-name">{pack.title}</strong>
+                    </div>
+                    <strong className="upsell-pack-price tabular-nums">{pack.price}</strong>
+                  </button>
+                );
+              })}
+          </div>
+
+          {mode !== 'super' ? (
+            <>
+              <div className="upsell-or-divider" aria-hidden="true">
+                <span>or</span>
+              </div>
+              <div className="upsell-alt-tier-card">
+                <div className="upsell-alt-tier-left">
+                  <span className="upsell-alt-tier-badge">
+                    <VeloMark size={17} variant="gold" boxed={false} />
+                    <strong>Get VELO Gold</strong>
+                  </span>
+                  <span>Get 1 Free Boost Every Month</span>
+                </div>
+                <button
+                  type="button"
+                  className="upsell-select-pill"
+                  onClick={() => {
+                    onClose();
+                    onOpenGold?.();
+                  }}
+                >
+                  Select
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="upsell-footnote" style={{ marginTop: 14 }}>
+              For subscribers only.
+            </p>
+          )}
+
+          {checkoutNotice && (
+            <div className="upsell-inline-notice" role="status" aria-live="polite">
+              <p>{checkoutNotice}</p>
+              {onOpenGold && (
+                <button
+                  type="button"
+                  className="upsell-inline-notice-btn"
+                  onClick={() => {
+                    onClose();
+                    onOpenGold();
+                  }}
+                >
+                  Open VELO Gold (M-Pesa &amp; Card) →
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <footer className="upsell-fs-footer">
+          <button
+            type="button"
+            className="upsell-cta-dark tabular-nums"
+            onClick={() => {
+              if (mode === 'super') {
+                setCheckoutNotice(
+                  `Super Boost (${activeSuperPack.title} · ${activeSuperPack.price}) requires an active subscription. One-off Boost pack checkout is not connected yet—unlock monthly Boosts with VELO Gold.`
+                );
+                return;
+              }
+              setCheckoutNotice(
+                'One-off Boost pack checkout is not connected yet. Boosts activate only after verified payment—get 1 free Boost every month with VELO Gold via M-Pesa or card.'
+              );
+            }}
+          >
+            {ctaLabel}
+          </button>
+        </footer>
       </section>
     </div>
   );
 }
 
 export function SuperLikesSheet({
+  onOpenGold,
   onOpenPlatinum,
   onClose,
 }: {
+  onOpenGold?: () => void;
   onOpenPlatinum?: () => void;
   onClose: () => void;
 }) {
-  const [pack, setPack] = useState<30 | 15 | 3>(15);
+  const [pack, setPack] = useState<3 | 15 | 30>(15);
+  const [checkoutNotice, setCheckoutNotice] = useState('');
+
   const packs = [
-    { count: 30 as const, tag: 'Best Value · Save 37%', unit: 'KES240.00/ea', total: 'KES7,200.00' },
-    { count: 15 as const, tag: 'Popular · Save 21%', unit: 'KES300.00/ea', total: 'KES4,500.00' },
-    { count: 3 as const, tag: '', unit: 'KES380.00/ea', total: 'KES1,140.00' },
+    { count: 3 as const, tag: '', save: '', unit: 'KES433.30/ea', total: 'KES1,300.00' },
+    { count: 15 as const, tag: 'Popular', save: 'Save 22%', unit: 'KES340.00/ea', total: 'KES5,100.00' },
+    { count: 30 as const, tag: 'Best Value', save: 'Save 40%', unit: 'KES260.00/ea', total: 'KES7,800.00' },
   ];
+
+  const activePack = packs.find(item => item.count === pack) ?? packs[1];
+  const openGoldHandler = onOpenGold ?? onOpenPlatinum;
 
   return (
     <div
-      className="report-backdrop"
+      className="upsell-fs-backdrop"
       role="presentation"
       onMouseDown={e => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <section className="report-dialog" role="dialog" aria-modal="true" aria-label="Get Super Likes" style={{ textAlign: 'center' }}>
-        <button type="button" className="report-close" onClick={onClose} aria-label="Close">
-          ×
-        </button>
-        <div
-          style={{
-            width: 50,
-            height: 50,
-            borderRadius: '50%',
-            background: 'linear-gradient(135deg, #38bdf8 0%, #2563eb 100%)',
-            color: '#fff',
-            display: 'grid',
-            placeItems: 'center',
-            margin: '4px auto 10px',
-            fontSize: 22,
-          }}
-          aria-hidden="true"
-        >
-          ★
-        </div>
-        <h2>Stand out with Super Like</h2>
-        <p className="report-lead">You’re 3x more likely to get a match when you send a Super Like.</p>
+      <section className="upsell-fs-sheet is-theme-super" role="dialog" aria-modal="true" aria-label="Get Super Likes">
+        <header className="upsell-fs-topbar">
+          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </header>
 
-        <div style={{ display: 'grid', gap: 8, margin: '12px 0' }}>
-          {packs.map(item => (
-            <button
-              key={item.count}
-              type="button"
-              className={`location-row-card${pack === item.count ? ' active' : ''}`}
-              onClick={() => setPack(item.count)}
-            >
-              <div>
-                {item.tag && (
-                  <span style={{ display: 'block', fontSize: 10, fontWeight: 800, color: '#2563eb' }}>{item.tag}</span>
-                )}
-                <strong style={{ fontSize: 15 }}>{item.count} Super Likes</strong>
-              </div>
-              <strong className="tabular-nums" style={{ fontSize: 14 }}>{item.unit}</strong>
-            </button>
-          ))}
-        </div>
+        <div className="upsell-fs-body">
+          <div className="upsell-fs-hero">
+            <BlueStar3DIcon spin />
+            <h2 className="upsell-fs-title">
+              Get <em className="upsell-serif-em">Super Likes</em>
+            </h2>
+            <p className="upsell-fs-subtitle">
+              Stand out with Super Like. You’re 3x more likely to get a match!
+            </p>
+          </div>
 
-        {onOpenPlatinum && (
-          <div className="location-row-card" style={{ marginBottom: 14 }}>
-            <div>
-              <strong style={{ display: 'block', fontSize: 13 }}>Get VELO Platinum</strong>
-              <span style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>Includes 3 Free Super Likes/wk</span>
+          <div className="upsell-pack-stack" role="radiogroup" aria-label="Select a Super Likes pack">
+            {packs.map(item => {
+              const selected = pack === item.count;
+              return (
+                <button
+                  key={item.count}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`upsell-pack-card is-blue${selected ? ' active' : ''}`}
+                  onClick={() => {
+                    setPack(item.count);
+                    setCheckoutNotice('');
+                  }}
+                >
+                  <div className="upsell-pack-left">
+                    {(item.tag || item.save) && (
+                      <div className="upsell-pack-meta">
+                        {item.tag && <span className="upsell-pack-kicker is-blue">{item.tag}</span>}
+                        {item.save && <span className="upsell-save-pill">{item.save}</span>}
+                      </div>
+                    )}
+                    <strong className="upsell-pack-name">{item.count} Super Likes</strong>
+                  </div>
+                  <strong className="upsell-pack-price tabular-nums">{item.unit}</strong>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="upsell-or-divider" aria-hidden="true">
+            <span>or</span>
+          </div>
+
+          <div className="upsell-alt-tier-card">
+            <div className="upsell-alt-tier-left">
+              <span className="upsell-alt-tier-badge">
+                <VeloMark size={17} variant="gold" boxed={false} />
+                <strong>Get VELO Gold</strong>
+              </span>
+              <span>Includes 2 Free Super Likes Every Week</span>
             </div>
             <button
               type="button"
-              className="btn-secondary"
-              style={{ minHeight: 32, padding: '4px 12px', fontSize: 12 }}
+              className="upsell-select-pill"
               onClick={() => {
                 onClose();
-                onOpenPlatinum();
+                openGoldHandler?.();
               }}
             >
               Select
             </button>
           </div>
-        )}
 
-        <button type="button" className="btn-dark-pill" style={{ width: '100%' }} disabled>
-          Payments coming soon
-        </button>
-        <p style={{ fontSize: 12, color: 'var(--ink-muted)', margin: '9px 0 0' }}>
-          Super Likes are added only after a verified payment.
-        </p>
+          {checkoutNotice && (
+            <div className="upsell-inline-notice" role="status" aria-live="polite">
+              <p>{checkoutNotice}</p>
+              {openGoldHandler && (
+                <button
+                  type="button"
+                  className="upsell-inline-notice-btn"
+                  onClick={() => {
+                    onClose();
+                    openGoldHandler();
+                  }}
+                >
+                  Open VELO Gold (M-Pesa &amp; Card) →
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <footer className="upsell-fs-footer">
+          <button
+            type="button"
+            className="upsell-cta-dark tabular-nums"
+            onClick={() =>
+              setCheckoutNotice(
+                `One-off Super Likes pack checkout (${activePack.count} for ${activePack.total}) is not connected yet. Unlock weekly Super Likes right now with VELO Gold via M-Pesa or card.`
+              )
+            }
+          >
+            Continue for {activePack.total} total
+          </button>
+        </footer>
       </section>
     </div>
   );
 }
 
-type MembershipPrice = {
-  tier: VeloTierId;
-  durations: Array<{ durationDays: number; formatted: string; displayCurrency: string }>;
+type MembershipDurationPrice = {
+  durationDays: number;
+  amountMinor?: number;
+  displayAmount?: number;
+  displayCurrency: string;
+  formatted: string;
 };
 
+type MembershipPrice = {
+  tier: VeloTierId;
+  durations: MembershipDurationPrice[];
+};
+
+const FALLBACK_TIER_STARTING: Record<VeloTierId, string> = {
+  plus: 'KES290.00',
+  gold: 'KES484.50',
+  platinum: 'KES839.00',
+};
+
+function formatPerWeekPrice(price?: MembershipDurationPrice): string {
+  if (!price) return '';
+  if (typeof price.displayAmount !== 'number' || !Number.isFinite(price.displayAmount)) {
+    return price.formatted;
+  }
+  const weeks = price.durationDays === 7 ? 1 : price.durationDays === 30 ? 4 : 26;
+  const perWeek = price.displayAmount / weeks;
+  try {
+    const formatter = new Intl.NumberFormat('en', {
+      style: 'currency',
+      currency: price.displayCurrency || 'KES',
+      maximumFractionDigits: 2,
+    });
+    return `${formatter.format(perWeek)}/wk`;
+  } catch {
+    return `${price.displayCurrency || 'KES'}${perWeek.toFixed(2)}/wk`;
+  }
+}
+
+function computeSavePercent(durations: MembershipDurationPrice[] | undefined, days: number): string {
+  if (days === 7) return '';
+  const weekly = durations?.find(item => item.durationDays === 7)?.displayAmount;
+  const target = durations?.find(item => item.durationDays === days)?.displayAmount;
+  if (typeof weekly === 'number' && typeof target === 'number' && weekly > 0) {
+    const weeks = days === 30 ? 4 : 26;
+    const perWeek = target / weeks;
+    const pct = Math.round((1 - perWeek / weekly) * 100);
+    if (pct >= 5 && pct < 95) return `Save ${pct}%`;
+  }
+  return days === 30 ? 'Save 50%' : 'Save 75%';
+}
+
 type CheckoutMethod = 'mpesa' | 'card';
+
+const DURATION_LIST = [7, 30, 180] as const;
 
 export function TierPerksSheet({
   initialTier = 'gold',
@@ -782,7 +1148,7 @@ export function TierPerksSheet({
   onClose: () => void;
 }) {
   const [tier, setTier] = useState<VeloTierId>(initialTier);
-  const [duration, setDuration] = useState(7);
+  const [duration, setDuration] = useState<number>(7);
   const [plans, setPlans] = useState<MembershipPrice[]>([]);
   const [loadingPrices, setLoadingPrices] = useState(true);
   const [step, setStep] = useState<'plan' | 'checkout'>('plan');
@@ -798,6 +1164,20 @@ export function TierPerksSheet({
   const [mpesaStatus, setMpesaStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
   const [mpesaResultMessage, setMpesaResultMessage] = useState('');
   const [showPaymentBurst, setShowPaymentBurst] = useState(false);
+
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const isProgrammaticScrollRef = useRef(false);
+  const scrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setTier(initialTier);
+  }, [initialTier]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -825,28 +1205,113 @@ export function TierPerksSheet({
     return () => { active = false; };
   }, []);
 
-  const tierDetails: Record<VeloTierId, { label: string; color: string; perks: string[] }> = {
-    platinum: {
-      label: 'VELO Platinum',
-      color: '#111827',
-      perks: ['See Who Likes You', 'Unlimited Rewinds', 'Super Likes (Priority Likes)', 'Unlimited Likes', '1 Free Boost per month', '3 Free First Impressions per week', 'Unlimited Passport™ Mode'],
+  const tierDetails: Record<
+    VeloTierId,
+    {
+      label: string;
+      badge: string;
+      headline: string;
+      color: string;
+      markVariant: 'brand' | 'gold' | 'mono';
+      perks: Array<{ title: string; sub?: string }>;
+    }
+  > = {
+    plus: {
+      label: 'VELO Plus',
+      badge: 'PLUS',
+      headline: 'Unlimited Likes. Unlimited Passport™ Mode. Go Incognito. No Ads.',
+      color: '#e11d48',
+      markVariant: 'brand',
+      perks: [
+        { title: 'Unlimited Likes' },
+        { title: 'Unlimited Passport™ Mode', sub: 'Match and chat with people anywhere in the world.' },
+        { title: 'Go Incognito', sub: 'Only people you already liked can see your profile.' },
+        { title: 'Control Your Profile', sub: 'Only show what you want them to know.' },
+        { title: 'Control Who Sees You', sub: 'Manage who you’re seen by in Swipe.' },
+        { title: 'Hide Ads' },
+      ],
     },
     gold: {
       label: 'VELO Gold',
+      badge: 'GOLD',
+      headline: 'See Who Likes You. Unlimited Rewinds. Super Likes. Free Boost.',
       color: '#d97706',
-      perks: ['See Who Likes You', 'Unlimited Rewinds', 'Super Likes (Priority Likes)', 'Unlimited Likes', '1 Free Boost per month', 'Unlimited Passport™ Mode', 'Control Your Profile & Who Sees You', 'Hide Ads'],
+      markVariant: 'gold',
+      perks: [
+        { title: 'See Who Likes You', sub: 'Match instantly with people who already liked you.' },
+        { title: 'Unlimited Rewinds', sub: 'Go back and undo your last swipe anytime.' },
+        { title: '2 Free Super Likes per week', sub: 'Stand out and get noticed faster.' },
+        { title: '1 Free Boost per month', sub: 'Available on 1 month or longer plans.' },
+        { title: 'Unlimited Likes' },
+        { title: 'Unlimited Passport™ Mode', sub: 'Match and chat with people anywhere in the world.' },
+        { title: 'Go Incognito', sub: 'Only people you already liked can see your profile.' },
+        { title: 'Control Your Profile & Who Sees You' },
+        { title: 'Hide Ads' },
+      ],
     },
-    plus: {
-      label: 'VELO Plus',
-      color: '#e11d48',
-      perks: ['Unlimited Likes', 'Unlimited Passport™ Mode', 'Control Your Profile & Who Sees You', 'Hide Ads'],
+    platinum: {
+      label: 'VELO Platinum',
+      badge: 'PLATINUM',
+      headline: 'Priority Likes. Message Before Matching. Everything in VELO Gold.',
+      color: '#111827',
+      markVariant: 'mono',
+      perks: [
+        { title: 'Priority Likes', sub: 'Your Likes are seen sooner by people you like.' },
+        { title: '3 Free First Impressions per week', sub: 'Stand out with a message before matching.' },
+        { title: '3 Free Super Likes per week' },
+        { title: 'See Who Likes You' },
+        { title: 'Unlimited Rewinds' },
+        { title: '1 Free Boost per month', sub: 'Available on 1 month or longer plans.' },
+        { title: 'Unlimited Likes' },
+        { title: 'Unlimited Passport™ Mode' },
+        { title: 'Go Incognito & Hide Ads' },
+      ],
     },
   };
+
   const current = tierDetails[tier];
   const currentPlan = plans.find(plan => plan.tier === tier);
   const selectedPrice = currentPlan?.durations.find(item => item.durationDays === duration);
   const durationNames: Record<number, string> = { 7: '1 Week', 30: '1 Month', 180: '6 Months' };
-  const durationBadges: Record<number, string> = { 7: 'Popular', 30: 'Save 50%', 180: 'Best Value' };
+  const durationKickers: Record<number, string> = { 7: 'Popular', 30: '', 180: 'Best Value' };
+
+  function selectDurationAndScroll(days: number) {
+    setDuration(days);
+    setCheckoutError('');
+    const idx = DURATION_LIST.indexOf(days as 7 | 30 | 180);
+    const track = carouselRef.current;
+    if (!track || idx < 0) return;
+    const card = track.children[idx] as HTMLElement | undefined;
+    if (!card) return;
+    isProgrammaticScrollRef.current = true;
+    card.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+    }, 360);
+  }
+
+  function handleCarouselScroll() {
+    if (isProgrammaticScrollRef.current) return;
+    const track = carouselRef.current;
+    if (!track) return;
+    const center = track.scrollLeft + track.clientWidth / 2;
+    let closestIdx = 0;
+    let closestDist = Infinity;
+    for (let i = 0; i < track.children.length; i += 1) {
+      const child = track.children[i] as HTMLElement;
+      const childCenter = child.offsetLeft + child.offsetWidth / 2;
+      const dist = Math.abs(childCenter - center);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestIdx = i;
+      }
+    }
+    const nextDays = DURATION_LIST[closestIdx];
+    if (nextDays && nextDays !== duration) {
+      setDuration(nextDays);
+    }
+  }
 
   async function getSessionToken() {
     const supabase = createClient();
@@ -945,136 +1410,742 @@ export function TierPerksSheet({
   }
 
   return (
-    <div className="report-backdrop tier-checkout-backdrop" role="presentation" onMouseDown={e => {
-      if (e.target === e.currentTarget && !checkoutBusy) onClose();
-    }}>
-      <section className={'report-dialog tier-dialog' + (step === 'checkout' ? ' tier-checkout-dialog' : '')}
-        role="dialog" aria-modal="true" aria-label={step === 'plan' ? current.label : 'Secure checkout'}>
-        <button type="button" className="report-close" onClick={onClose} aria-label="Close" disabled={checkoutBusy}>×</button>
+    <div
+      className="upsell-fs-backdrop"
+      role="presentation"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget && !checkoutBusy) onClose();
+      }}
+    >
+      <section
+        className={`upsell-fs-sheet is-tier-${tier}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={step === 'plan' ? current.label : 'Secure checkout'}
+      >
         {showPaymentBurst && (
           <div className="mpesa-success-overlay" role="status" aria-live="assertive">
-            <div className="mpesa-confetti" aria-hidden="true">{Array.from({ length: 24 }, (_, i) => <i key={i} />)}</div>
-            <div className="mpesa-success-burst" aria-hidden="true"><span>✓</span></div>
+            <div className="mpesa-confetti" aria-hidden="true">
+              {Array.from({ length: 24 }, (_, i) => (
+                <i key={i} />
+              ))}
+            </div>
+            <div className="mpesa-success-burst" aria-hidden="true">
+              <span>✓</span>
+            </div>
             <h2>Payment successful!</h2>
             <p>Your {current.label} membership is now active.</p>
           </div>
         )}
 
+        <header className="upsell-fs-topbar is-centered">
+          <button
+            type="button"
+            className="upsell-fs-close"
+            onClick={onClose}
+            aria-label="Close"
+            disabled={checkoutBusy}
+          >
+            ×
+          </button>
+          <div className="plan-brand-header">
+            <VeloMark size={20} variant={current.markVariant} boxed={false} />
+            <span className="plan-brand-word">VELO</span>
+            <span className={`plan-tier-tag is-${tier}`}>{current.badge}</span>
+          </div>
+          <span className="upsell-fs-spacer" aria-hidden="true" />
+        </header>
 
-        {step === 'plan' ? (
-          <>
-            <div className="boost-tabs-row" role="tablist" aria-label="VELO tiers">
-              {(['platinum', 'gold', 'plus'] as VeloTierId[]).map(item => (
-                <button key={item} type="button" role="tab" aria-selected={tier === item}
-                  className={'boost-tab-btn' + (tier === item ? ' active' : '')}
-                  onClick={() => { setTier(item); setCheckoutError(''); }}>
-                  {item.charAt(0).toUpperCase() + item.slice(1)}
+        <div className="upsell-fs-body is-plan-body">
+          <div className="plan-tier-switcher" role="tablist" aria-label="Switch VELO tier">
+            {(['plus', 'gold', 'platinum'] as VeloTierId[]).map(item => (
+              <button
+                key={item}
+                type="button"
+                role="tab"
+                aria-selected={tier === item}
+                className={`plan-tier-switch-btn${tier === item ? ` active is-${item}` : ''}`}
+                onClick={() => {
+                  setTier(item);
+                  setCheckoutError('');
+                }}
+              >
+                {item.charAt(0).toUpperCase() + item.slice(1)}
+              </button>
+            ))}
+          </div>
+
+          {promptReason && <p className="tier-prompt-banner plan-prompt-banner">{promptReason}</p>}
+
+          <h2 className="plan-hero-headline">{current.headline}</h2>
+
+          <p className="plan-section-label">Select a Plan</p>
+
+          <div
+            ref={carouselRef}
+            className="plan-carousel-track"
+            onScroll={handleCarouselScroll}
+            role="radiogroup"
+            aria-label="Billing duration"
+          >
+            {DURATION_LIST.map(days => {
+              const price = currentPlan?.durations.find(item => item.durationDays === days);
+              const selected = duration === days;
+              const saveText = computeSavePercent(currentPlan?.durations, days);
+              const kicker = durationKickers[days];
+              return (
+                <button
+                  key={days}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`plan-carousel-card is-${tier}${selected ? ' selected' : ''}`}
+                  onClick={() => selectDurationAndScroll(days)}
+                  disabled={loadingPrices && !price}
+                >
+                  <div className="plan-card-top">
+                    <span className={`plan-card-kicker${kicker ? '' : ' is-empty'}`}>
+                      {kicker || 'Flexible'}
+                    </span>
+                    {selected && (
+                      <span className={`plan-card-check is-${tier}`} aria-hidden="true">
+                        ✓
+                      </span>
+                    )}
+                  </div>
+                  <strong className="plan-card-duration">{durationNames[days]}</strong>
+                  <div className="plan-card-bottom">
+                    <span className="plan-card-weekly tabular-nums">
+                      {loadingPrices
+                        ? 'Loading…'
+                        : price
+                          ? formatPerWeekPrice(price)
+                          : 'Sign in'}
+                    </span>
+                    {saveText && <span className="plan-card-save-pill">{saveText}</span>}
+                  </div>
                 </button>
+              );
+            })}
+          </div>
+
+          <div className="plan-carousel-dots" role="tablist" aria-label="Plan duration pages">
+            {DURATION_LIST.map(days => (
+              <button
+                key={days}
+                type="button"
+                role="tab"
+                aria-selected={duration === days}
+                aria-label={durationNames[days]}
+                className={`plan-dot${duration === days ? ' active' : ''}`}
+                onClick={() => selectDurationAndScroll(days)}
+              />
+            ))}
+          </div>
+
+          <div className="plan-included-box">
+            <span className="plan-included-label">Included with {current.label}</span>
+            <ul className="plan-included-list">
+              {current.perks.map(perk => (
+                <li key={perk.title} className="plan-included-item">
+                  <span className="plan-included-tick" aria-hidden="true">
+                    ✓
+                  </span>
+                  <div>
+                    <strong>{perk.title}</strong>
+                    {perk.sub && <p>{perk.sub}</p>}
+                  </div>
+                </li>
               ))}
-            </div>
-            {promptReason && <p className="tier-prompt-banner">{promptReason}</p>}
-            <span className="eyebrow-line" style={{ color: current.color }}>{current.label}</span>
-            <div className="tier-duration-grid">
-              {[7, 30, 180].map(days => {
-                const price = plans.find(plan => plan.tier === tier)?.durations.find(item => item.durationDays === days);
-                return (
-                  <button key={days} type="button"
-                    className={'tier-duration-card' + (duration === days ? ' selected' : '')}
-                    onClick={() => { setDuration(days); setCheckoutError(''); }}
-                    disabled={loadingPrices || !price}>
-                    <span className="tier-duration-badge">{durationBadges[days]}</span>
-                    <strong>{durationNames[days]}</strong>
-                    <span className="tabular-nums tier-price">{loadingPrices ? 'Loading…' : price?.formatted || 'Unavailable'}</span>
+            </ul>
+          </div>
+
+          {checkoutError && step === 'plan' && (
+            <p className="banner-error" role="alert" style={{ marginTop: 12 }}>
+              {checkoutError}
+            </p>
+          )}
+
+          <p className="plan-terms-copy">
+            By tapping Continue, you confirm your plan selection and agree to our{' '}
+            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via
+            M-Pesa or card on the next step.
+          </p>
+        </div>
+
+        <footer className="upsell-fs-footer">
+          <button
+            type="button"
+            className="upsell-cta-dark tabular-nums"
+            disabled={loadingPrices || !selectedPrice}
+            onClick={() => {
+              setStep('checkout');
+              setCheckoutError('');
+              setMethod(null);
+            }}
+          >
+            {loadingPrices
+              ? 'Loading prices…'
+              : selectedPrice
+                ? `Continue for ${selectedPrice.formatted} total`
+                : 'Price unavailable'}
+          </button>
+        </footer>
+
+        {step === 'checkout' && (
+          <div
+            className="plan-checkout-overlay"
+            role="presentation"
+            onMouseDown={e => {
+              if (e.target === e.currentTarget && !checkoutBusy) {
+                setStep('plan');
+                setMethod(null);
+                setCheckoutError('');
+              }
+            }}
+          >
+            <div className="plan-checkout-drawer" role="dialog" aria-modal="true" aria-label="Secure checkout">
+              <span className="my-boosts-handle" aria-hidden="true" />
+              <div className="tier-checkout-content">
+                <button
+                  type="button"
+                  className="tier-back-link"
+                  onClick={() => {
+                    setStep('plan');
+                    setMethod(null);
+                    setCheckoutError('');
+                  }}
+                  disabled={checkoutBusy}
+                >
+                  ← Back to plan
+                </button>
+                <span className="eyebrow-line">VELO SECURE CHECKOUT</span>
+                <h2>Choose how to pay</h2>
+                <p className="tier-checkout-summary">
+                  {current.label} · {durationNames[duration]}{' '}
+                  <strong className="tabular-nums">{selectedPrice?.formatted || ''}</strong>
+                </p>
+                <div className="tier-payment-methods">
+                  <button
+                    type="button"
+                    className={'tier-payment-method' + (method === 'mpesa' ? ' selected' : '')}
+                    onClick={() => {
+                      setMethod('mpesa');
+                      setCheckoutError('');
+                      setCheckoutMessage('');
+                    }}
+                  >
+                    <span className="tier-method-icon">M</span>
+                    <span>
+                      <strong>M-Pesa</strong>
+                      <small>Pay securely on your phone</small>
+                    </span>
+                    <span className="tier-method-radio">{method === 'mpesa' ? '●' : '○'}</span>
                   </button>
-                );
-              })}
-            </div>
-            <div className="tier-perks-checklist">
-              {current.perks.map(item => <div key={item}><span>✓</span><span>{item}</span></div>)}
-            </div>
-            {checkoutError && <p className="banner-error" role="alert">{checkoutError}</p>}
-            <button type="button" className="btn-dark-pill tier-continue-btn"
-              disabled={loadingPrices || !selectedPrice}
-              onClick={() => { setStep('checkout'); setCheckoutError(''); setMethod(null); }}>
-              {loadingPrices ? 'Loading prices…' : selectedPrice ? 'Continue · ' + selectedPrice.formatted : 'Price unavailable'}
-            </button>
-            <p className="tier-secure-note">Secure checkout · Choose M-Pesa or card on the next step</p>
-          </>
-        ) : (
-          <div className="tier-checkout-content">
-            <button type="button" className="tier-back-link" onClick={() => { setStep('plan'); setMethod(null); setCheckoutError(''); }} disabled={checkoutBusy}>← Back to plan</button>
-            <span className="eyebrow-line">VELO SECURE CHECKOUT</span>
-            <h2>Choose how to pay</h2>
-            <p className="tier-checkout-summary">{current.label} · {durationNames[duration]} <strong>{selectedPrice?.formatted || ''}</strong></p>
-            <div className="tier-payment-methods">
-              <button type="button" className={'tier-payment-method' + (method === 'mpesa' ? ' selected' : '')}
-                onClick={() => { setMethod('mpesa'); setCheckoutError(''); setCheckoutMessage(''); }}>
-                <span className="tier-method-icon">M</span><span><strong>M-Pesa</strong><small>Pay securely on your phone</small></span><span className="tier-method-radio">{method === 'mpesa' ? '●' : '○'}</span>
-              </button>
-              <button type="button" className={'tier-payment-method' + (method === 'card' ? ' selected' : '')}
-                onClick={() => { setMethod('card'); setCheckoutError(''); setCheckoutMessage(''); }}>
-                <span className="tier-method-icon card">▰</span><span><strong>Debit or credit card</strong><small>Visa, Mastercard and more</small></span><span className="tier-method-radio">{method === 'card' ? '●' : '○'}</span>
-              </button>
-            </div>
+                  <button
+                    type="button"
+                    className={'tier-payment-method' + (method === 'card' ? ' selected' : '')}
+                    onClick={() => {
+                      setMethod('card');
+                      setCheckoutError('');
+                      setCheckoutMessage('');
+                    }}
+                  >
+                    <span className="tier-method-icon card">▰</span>
+                    <span>
+                      <strong>Debit or credit card</strong>
+                      <small>Visa, Mastercard and more</small>
+                    </span>
+                    <span className="tier-method-radio">{method === 'card' ? '●' : '○'}</span>
+                  </button>
+                </div>
 
-            {method === 'mpesa' && mpesaStatus === 'pending' && (
-              <div className="mpesa-waiting-panel" role="status" aria-live="polite">
-                <span className="mpesa-waiting-spinner" aria-hidden="true" />
-                <strong>Check your phone</strong>
-                <p>{mpesaResultMessage || 'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete your request.'}</p>
-                <small>Waiting for Safaricom to confirm your payment…</small>
+                {method === 'mpesa' && mpesaStatus === 'pending' && (
+                  <div className="mpesa-waiting-panel" role="status" aria-live="polite">
+                    <span className="mpesa-waiting-spinner" aria-hidden="true" />
+                    <strong>Check your phone</strong>
+                    <p>
+                      {mpesaResultMessage ||
+                        'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete your request.'}
+                    </p>
+                    <small>Waiting for Safaricom to confirm your payment…</small>
+                  </div>
+                )}
+
+                {method === 'mpesa' && mpesaStatus === 'failed' && (
+                  <div className="mpesa-failed-panel" role="alert">
+                    <strong>Transaction failed</strong>
+                    <p>{mpesaResultMessage}</p>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setMpesaStatus('idle');
+                        setMpesaCheckoutRequestId('');
+                        setMpesaResultMessage('');
+                      }}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+
+                {method === 'mpesa' && mpesaStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startMpesaCheckout}>
+                    <label htmlFor="velo-mpesa-phone">M-Pesa phone number</label>
+                    <input
+                      id="velo-mpesa-phone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="07XX XXX XXX"
+                      value={phoneNumber}
+                      onChange={e => setPhoneNumber(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>
+                      {checkoutBusy
+                        ? 'Sending payment request…'
+                        : 'Pay ' + (selectedPrice?.formatted || '') + ' with M-Pesa'}
+                    </button>
+                  </form>
+                )}
+
+                {method === 'card' && (
+                  <form className="tier-checkout-form" onSubmit={startCardCheckout}>
+                    <label htmlFor="velo-card-name">Full name</label>
+                    <input
+                      id="velo-card-name"
+                      autoComplete="name"
+                      placeholder="Name on your account"
+                      value={fullName}
+                      onChange={e => setFullName(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <label htmlFor="velo-card-email">Email address</label>
+                    <input
+                      id="velo-card-email"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <label htmlFor="velo-card-phone">Phone number</label>
+                    <input
+                      id="velo-card-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      placeholder="Phone number"
+                      value={billingPhone}
+                      onChange={e => setBillingPhone(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>
+                      {checkoutBusy ? 'Opening secure checkout…' : 'Continue to secure card payment'}
+                    </button>
+                    <p className="tier-secure-note">
+                      Your card details are entered securely on Paystack. VELO never stores your card number or CVV.
+                    </p>
+                  </form>
+                )}
+
+                {checkoutError && (
+                  <p className="banner-error" role="alert">
+                    {checkoutError}
+                  </p>
+                )}
+                {checkoutMessage && (
+                  <p className="banner-notice" role="status">
+                    {checkoutMessage}
+                  </p>
+                )}
+                <p className="tier-secure-note">
+                  Payments are encrypted and membership activates after provider confirmation.
+                </p>
               </div>
-            )}
-
-            {method === 'mpesa' && mpesaStatus === 'failed' && (
-              <div className="mpesa-failed-panel" role="alert">
-                <strong>Transaction failed</strong>
-                <p>{mpesaResultMessage}</p>
-                <button type="button" className="btn-secondary" onClick={() => {
-                  setMpesaStatus('idle');
-                  setMpesaCheckoutRequestId('');
-                  setMpesaResultMessage('');
-                }}>Try again</button>
-              </div>
-            )}
-
-            {method === 'mpesa' && mpesaStatus === 'idle' && (
-              <form className="tier-checkout-form" onSubmit={startMpesaCheckout}>
-                <label htmlFor="velo-mpesa-phone">M-Pesa phone number</label>
-                <input id="velo-mpesa-phone" type="tel" inputMode="tel" autoComplete="tel"
-                  placeholder="07XX XXX XXX" value={phoneNumber}
-                  onChange={e => setPhoneNumber(e.target.value)} required disabled={checkoutBusy} />
-                <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>
-                  {checkoutBusy ? 'Sending payment request…' : 'Pay ' + (selectedPrice?.formatted || '') + ' with M-Pesa'}
-                </button>
-              </form>
-            )}
-
-            {method === 'card' && (
-              <form className="tier-checkout-form" onSubmit={startCardCheckout}>
-                <label htmlFor="velo-card-name">Full name</label>
-                <input id="velo-card-name" autoComplete="name" placeholder="Name on your account" value={fullName}
-                  onChange={e => setFullName(e.target.value)} required disabled={checkoutBusy} />
-                <label htmlFor="velo-card-email">Email address</label>
-                <input id="velo-card-email" type="email" autoComplete="email" placeholder="you@example.com" value={email}
-                  onChange={e => setEmail(e.target.value)} required disabled={checkoutBusy} />
-                <label htmlFor="velo-card-phone">Phone number</label>
-                <input id="velo-card-phone" type="tel" autoComplete="tel" placeholder="Phone number" value={billingPhone}
-                  onChange={e => setBillingPhone(e.target.value)} required disabled={checkoutBusy} />
-                <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>
-                  {checkoutBusy ? 'Opening secure checkout…' : 'Continue to secure card payment'}
-                </button>
-                <p className="tier-secure-note">Your card details are entered securely on Paystack. VELO never stores your card number or CVV.</p>
-              </form>
-            )}
-
-            {checkoutError && <p className="banner-error" role="alert">{checkoutError}</p>}
-            {checkoutMessage && <p className="banner-notice" role="status">{checkoutMessage}</p>}
-            <p className="tier-secure-note">Payments are encrypted and membership activates after provider confirmation.</p>
+            </div>
           </div>
         )}
       </section>
     </div>
+  );
+}
+
+const COMPARE_TIERS: VeloTierId[] = ['plus', 'gold', 'platinum'];
+
+function LockSmallIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
+    </svg>
+  );
+}
+
+export function MySubscriptionSheet({
+  currentTier = 'free',
+  initialTier = 'plus',
+  onSelectTier,
+  onClose,
+}: {
+  currentTier?: 'free' | VeloTierId;
+  initialTier?: VeloTierId;
+  onSelectTier: (tier: VeloTierId) => void;
+  onClose: () => void;
+}) {
+  const [activeTier, setActiveTier] = useState<VeloTierId>(initialTier);
+  const [startingPrices, setStartingPrices] = useState<Record<VeloTierId, string>>(FALLBACK_TIER_STARTING);
+  const heroTrackRef = useRef<HTMLDivElement>(null);
+  const isProgrammaticRef = useRef(false);
+  const scrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const idx = COMPARE_TIERS.indexOf(initialTier);
+    const track = heroTrackRef.current;
+    if (track && idx > 0) {
+      const child = track.children[idx] as HTMLElement | undefined;
+      if (child) child.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
+    }
+    return () => {
+      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+    };
+  }, [initialTier]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadPrices() {
+      try {
+        const supabase = createClient();
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return;
+        const response = await fetch('/api/membership/pricing', {
+          headers: { Authorization: 'Bearer ' + session.access_token },
+          cache: 'no-store',
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!active || !Array.isArray(data.plans)) return;
+        const next: Record<VeloTierId, string> = { ...FALLBACK_TIER_STARTING };
+        for (const plan of data.plans as MembershipPrice[]) {
+          const minPrice = plan.durations?.find(d => d.durationDays === 7)?.formatted;
+          if (minPrice && (plan.tier === 'plus' || plan.tier === 'gold' || plan.tier === 'platinum')) {
+            next[plan.tier] = minPrice;
+          }
+        }
+        setStartingPrices(next);
+      } catch {
+        // Keep KES fallback display when offline or guest preview
+      }
+    }
+    void loadPrices();
+    return () => { active = false; };
+  }, []);
+
+  function scrollToTier(target: VeloTierId) {
+    setActiveTier(target);
+    const idx = COMPARE_TIERS.indexOf(target);
+    const track = heroTrackRef.current;
+    if (!track || idx < 0) return;
+    const card = track.children[idx] as HTMLElement | undefined;
+    if (!card) return;
+    isProgrammaticRef.current = true;
+    card.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = window.setTimeout(() => {
+      isProgrammaticRef.current = false;
+    }, 360);
+  }
+
+  function handleHeroScroll() {
+    if (isProgrammaticRef.current) return;
+    const track = heroTrackRef.current;
+    if (!track) return;
+    const center = track.scrollLeft + track.clientWidth / 2;
+    let closestIdx = 0;
+    let closestDist = Infinity;
+    for (let i = 0; i < track.children.length; i += 1) {
+      const child = track.children[i] as HTMLElement;
+      const dist = Math.abs(child.offsetLeft + child.offsetWidth / 2 - center);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestIdx = i;
+      }
+    }
+    const nextTier = COMPARE_TIERS[closestIdx];
+    if (nextTier && nextTier !== activeTier) {
+      setActiveTier(nextTier);
+    }
+  }
+
+  const tierMeta: Record<VeloTierId, { badge: string; tagline: string; markVariant: 'brand' | 'gold' | 'mono' }> = {
+    plus: { badge: 'PLUS', tagline: 'Unlimited Likes & private browsing', markVariant: 'brand' },
+    gold: { badge: 'GOLD', tagline: 'See Who Likes You & weekly perks', markVariant: 'gold' },
+    platinum: { badge: 'PLATINUM', tagline: 'Priority Likes & First Impressions', markVariant: 'mono' },
+  };
+
+  const groups: Array<{
+    title: string;
+    items: Array<{ title: string; sub?: string; tiers: VeloTierId[] }>;
+  }> = [
+    {
+      title: 'Upgrade Your Likes',
+      items: [
+        { title: 'Unlimited Likes', tiers: ['plus', 'gold', 'platinum'] },
+        { title: 'See Who Likes You', tiers: ['gold', 'platinum'] },
+        {
+          title: 'Priority Likes',
+          sub: 'Your Likes will be seen sooner with Priority Likes.',
+          tiers: ['platinum'],
+        },
+      ],
+    },
+    {
+      title: 'Enhance Your Experience',
+      items: [
+        { title: 'Unlimited Rewinds', tiers: ['gold', 'platinum'] },
+        {
+          title: '1 Free Boost per month',
+          sub: 'Free monthly Boost only available for 1 month or longer subscriptions.',
+          tiers: ['gold', 'platinum'],
+        },
+        {
+          title: `${activeTier === 'platinum' ? '3' : '2'} Free Super Likes per week`,
+          tiers: ['gold', 'platinum'],
+        },
+        {
+          title: '3 Free First Impressions per week',
+          sub: 'Stand out with a message before matching.',
+          tiers: ['platinum'],
+        },
+      ],
+    },
+    {
+      title: 'Premium Discovery',
+      items: [
+        {
+          title: 'Unlimited Passport™ Mode*',
+          sub: 'Match and chat with people anywhere in the world.',
+          tiers: ['plus', 'gold', 'platinum'],
+        },
+      ],
+    },
+    {
+      title: 'Take Control',
+      items: [
+        {
+          title: 'Go Incognito',
+          sub: 'Only people you already liked can see your profile.',
+          tiers: ['plus', 'gold', 'platinum'],
+        },
+        {
+          title: 'Control Your Profile',
+          sub: 'Only show what you want them to know.',
+          tiers: ['plus', 'gold', 'platinum'],
+        },
+        {
+          title: 'Control Who Sees You',
+          sub: 'Manage who you’re seen by.',
+          tiers: ['plus', 'gold', 'platinum'],
+        },
+        { title: 'Hide Ads', tiers: ['plus', 'gold', 'platinum'] },
+      ],
+    },
+  ];
+
+  const activeStartPrice = startingPrices[activeTier] ?? FALLBACK_TIER_STARTING[activeTier];
+
+  return (
+    <div
+      className="upsell-fs-backdrop"
+      role="presentation"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <section className="upsell-fs-sheet is-theme-compare" role="dialog" aria-modal="true" aria-label="My Subscription">
+        <header className="upsell-fs-topbar is-centered is-compare">
+          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+          <h2 className="sub-compare-heading">My Subscription</h2>
+          <span className="upsell-fs-spacer" aria-hidden="true" />
+        </header>
+
+        <div className="upsell-fs-body is-compare-body">
+          <div
+            ref={heroTrackRef}
+            className="sub-compare-hero-track"
+            onScroll={handleHeroScroll}
+            role="tablist"
+            aria-label="VELO membership tiers"
+          >
+            {COMPARE_TIERS.map(tierId => {
+              const meta = tierMeta[tierId];
+              const isCurrent = currentTier === tierId;
+              return (
+                <button
+                  key={tierId}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTier === tierId}
+                  className={`sub-compare-hero-card is-${tierId}${activeTier === tierId ? ' active' : ''}`}
+                  onClick={() => scrollToTier(tierId)}
+                >
+                  <div className="sub-compare-hero-brand">
+                    <VeloMark size={24} variant={meta.markVariant} boxed={false} />
+                    <span className="sub-compare-hero-word">VELO</span>
+                    <span className={`plan-tier-tag is-${tierId}`}>{meta.badge}</span>
+                  </div>
+                  <span className="sub-compare-hero-sub">
+                    {isCurrent ? 'Your current active plan' : meta.tagline}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="plan-carousel-dots" aria-hidden="false" role="tablist" aria-label="Tier slides">
+            {COMPARE_TIERS.map(tierId => (
+              <button
+                key={tierId}
+                type="button"
+                role="tab"
+                aria-selected={activeTier === tierId}
+                aria-label={`VELO ${tierId}`}
+                className={`plan-dot${activeTier === tierId ? ' active' : ''}`}
+                onClick={() => scrollToTier(tierId)}
+              />
+            ))}
+          </div>
+
+          <div className="sub-compare-groups">
+            {groups.map(group => (
+              <div key={group.title} className="plan-included-box is-compare-box">
+                <span className="plan-included-label">{group.title}</span>
+                <ul className="plan-included-list">
+                  {group.items.map(item => {
+                    const included = item.tiers.includes(activeTier);
+                    return (
+                      <li
+                        key={item.title}
+                        className={`plan-included-item${included ? '' : ' is-locked'}`}
+                      >
+                        <span className={included ? 'plan-included-tick' : 'plan-included-lock'} aria-hidden="true">
+                          {included ? '✓' : <LockSmallIcon />}
+                        </span>
+                        <div>
+                          <strong>{item.title}</strong>
+                          {item.sub && <p>{item.sub}</p>}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+
+          <p className="plan-terms-copy" style={{ marginBottom: 8 }}>
+            *Passport™ Mode lets you change your discovery city. View full details in our{' '}
+            <Link href="/terms">Terms</Link>.
+          </p>
+        </div>
+
+        <footer className="upsell-fs-footer is-compare-footer">
+          <button
+            type="button"
+            className="upsell-cta-dark is-uppercase tabular-nums"
+            onClick={() => {
+              onClose();
+              onSelectTier(activeTier);
+            }}
+          >
+            STARTING AT {activeStartPrice}
+          </button>
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+export function ProfileUpgradeDock({
+  tier = 'free',
+  boostActive = false,
+  superLikesCount = 0,
+  boostsCount = 0,
+  onOpenBanner,
+  onOpenSuperLikes,
+  onOpenBoosts,
+  onOpenSubscriptions,
+}: {
+  tier?: 'free' | VeloTierId;
+  boostActive?: boolean;
+  superLikesCount?: number;
+  boostsCount?: number;
+  onOpenBanner: () => void;
+  onOpenSuperLikes: () => void;
+  onOpenBoosts: () => void;
+  onOpenSubscriptions: () => void;
+}) {
+  const isFree = tier === 'free';
+  const badgeLabel = isFree ? 'PLUS' : tier.toUpperCase();
+  const markVariant = tier === 'gold' ? 'gold' : tier === 'platinum' ? 'mono' : 'brand';
+
+  return (
+    <aside className="profile-upgrade-dock" aria-label="Membership & boosts">
+      <div className="profile-upgrade-dock-inner">
+        <button
+          type="button"
+          className={`profile-dock-banner is-${isFree ? 'plus' : tier}`}
+          onClick={onOpenBanner}
+        >
+          <div className="profile-dock-banner-copy">
+            <div className="profile-dock-banner-head">
+              <VeloMark size={15} variant={markVariant} boxed={false} />
+              <span className="profile-dock-brand">VELO</span>
+              <span className={`plan-tier-tag is-xs is-${isFree ? 'plus' : tier}`}>{badgeLabel}</span>
+              <strong className="profile-dock-headline">
+                {isFree ? 'Unlimited Likes' : 'Active Plan'}
+              </strong>
+            </div>
+            <span className="profile-dock-sub">
+              {isFree
+                ? 'You are out of Likes. Unlock more now.'
+                : `VELO ${tier.charAt(0).toUpperCase() + tier.slice(1)} benefits are active.`}
+            </span>
+          </div>
+          <span className="profile-dock-arrow" aria-hidden="true">
+            →
+          </span>
+        </button>
+
+        <div className="profile-dock-pills">
+          <button type="button" className="profile-dock-pill" onClick={onOpenSuperLikes}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="#0ea5e9" aria-hidden="true">
+              <path d="M12 2.5 14.9 8.4l6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.5Z" />
+            </svg>
+            <span className="tabular-nums">{superLikesCount} Super Likes</span>
+          </button>
+
+          <button type="button" className="profile-dock-pill" onClick={onOpenBoosts}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="#9333ea" aria-hidden="true">
+              <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+            </svg>
+            <span className="tabular-nums">{boostActive ? 'Boost Active' : `${boostsCount} Boosts`}</span>
+          </button>
+
+          <button type="button" className="profile-dock-pill" onClick={onOpenSubscriptions}>
+            <VeloMark size={13} variant="brand" boxed={false} />
+            <span>Subscriptions</span>
+          </button>
+        </div>
+      </div>
+    </aside>
   );
 }
 
@@ -1093,7 +2164,13 @@ export function LocationPassportSheet({
   onRequireUpgrade?: () => void;
   onClose: () => void;
 }) {
-  const [customCity, setCustomCity] = useState(selectedCityFilter);
+  const effectiveCityFilter = passportUnlocked ? selectedCityFilter : '';
+  const [customCity, setCustomCity] = useState(effectiveCityFilter);
+
+  function handleLockedPassport() {
+    onClose();
+    onRequireUpgrade?.();
+  }
 
   return (
     <div
@@ -1107,14 +2184,20 @@ export function LocationPassportSheet({
         <button type="button" className="report-close" onClick={onClose} aria-label="Close">
           ×
         </button>
-        <span className="eyebrow-line">Passport Mode · {passportUnlocked ? 'Unlocked' : 'VELO Plus'}</span>
+        <span className="eyebrow-line">
+          {passportUnlocked ? 'Passport Mode · Active' : 'Passport Mode · VELO Plus'}
+        </span>
         <h2>Change Location</h2>
-        <p className="report-lead">Swipe and connect with members in any city without changing your real neighborhood.</p>
+        <p className="report-lead">
+          {passportUnlocked
+            ? 'Swipe and connect with members in any city without changing your real neighborhood.'
+            : 'Passport Mode lets you swipe and match in any city. Upgrade to VELO Plus, Gold, or Platinum to unlock it.'}
+        </p>
 
         <div style={{ display: 'grid', gap: 8, marginBottom: 14 }}>
           <button
             type="button"
-            className={`location-row-card${selectedCityFilter === '' ? ' active' : ''}`}
+            className={`location-row-card${effectiveCityFilter === '' ? ' active' : ''}`}
             onClick={() => {
               onSelectCity('');
               onClose();
@@ -1126,19 +2209,22 @@ export function LocationPassportSheet({
                 {currentCity || 'All nearby cities'}
               </span>
             </div>
-            <span style={{ color: 'var(--brand)', fontWeight: 800 }}>{selectedCityFilter === '' ? '✓' : '📍'}</span>
+            <span style={{ color: 'var(--brand)', fontWeight: 800 }}>
+              {effectiveCityFilter === '' ? '✓' : '📍'}
+            </span>
           </button>
 
           {PASSPORT_CITIES.map(cityName => {
-            const active = selectedCityFilter.toLowerCase() === cityName.toLowerCase();
+            const active = effectiveCityFilter.toLowerCase() === cityName.toLowerCase();
             return (
               <button
                 key={cityName}
                 type="button"
                 className={`location-row-card${active ? ' active' : ''}`}
+                style={passportUnlocked ? undefined : { opacity: 0.78 }}
                 onClick={() => {
-                  if (!passportUnlocked && onRequireUpgrade) {
-                    onRequireUpgrade();
+                  if (!passportUnlocked) {
+                    handleLockedPassport();
                     return;
                   }
                   onSelectCity(cityName);
@@ -1147,37 +2233,48 @@ export function LocationPassportSheet({
               >
                 <div>
                   <strong style={{ display: 'block', fontSize: 14 }}>{cityName}</strong>
-                  <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Passport City</span>
+                  <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                    {passportUnlocked ? 'Passport City' : 'VELO Plus · Gold · Platinum'}
+                  </span>
                 </div>
-                <span style={{ color: 'var(--brand)', fontWeight: 800 }}>{active ? '✓' : '✈️'}</span>
+                <span style={{ color: passportUnlocked ? 'var(--brand)' : 'var(--ink-muted)', fontWeight: 800 }}>
+                  {active ? '✓' : passportUnlocked ? '✈️' : '🔒'}
+                </span>
               </button>
             );
           })}
         </div>
 
-        <form
-          style={{ display: 'flex', gap: 8 }}
-          onSubmit={e => {
-            e.preventDefault();
-            if (!passportUnlocked && onRequireUpgrade) {
-              onRequireUpgrade();
-              return;
-            }
-            onSelectCity(customCity.trim());
-            onClose();
-          }}
-        >
-          <input
-            value={customCity}
-            onChange={e => setCustomCity(e.target.value)}
-            placeholder="Add new location (e.g. Westlands, Kilimani)"
-            maxLength={60}
-            style={{ flex: 1 }}
-          />
-          <button type="submit" className="btn-primary">
-            Apply
+        {passportUnlocked ? (
+          <form
+            style={{ display: 'flex', gap: 8 }}
+            onSubmit={e => {
+              e.preventDefault();
+              onSelectCity(customCity.trim());
+              onClose();
+            }}
+          >
+            <input
+              value={customCity}
+              onChange={e => setCustomCity(e.target.value)}
+              placeholder="Add new location (e.g. Westlands, Kilimani)"
+              maxLength={60}
+              style={{ flex: 1 }}
+            />
+            <button type="submit" className="btn-primary">
+              Apply
+            </button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            className="btn-dark-pill"
+            style={{ width: '100%' }}
+            onClick={handleLockedPassport}
+          >
+            Unlock Passport Mode · View Plans
           </button>
-        </form>
+        )}
       </section>
     </div>
   );

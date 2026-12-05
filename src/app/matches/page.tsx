@@ -584,14 +584,39 @@ export default function MatchesPage() {
                     onClick={() => router.push('/messages/team-velo')}
                   >
                     <span className="chat-thread-avatar-wrap">
-                      <span className="chat-thread-avatar is-brand"><VeloMark size={34} boxed={false} /></span>
+                      <span className="chat-thread-avatar team-velo-avatar-circle">
+                        <VeloMark size={24} variant="light" boxed={false} />
+                      </span>
                     </span>
                     <div className="chat-thread-body">
                       <div className="chat-thread-title-line">
-                        <strong className="chat-thread-name">Team VELO</strong>
+                        <strong className="chat-thread-name team-velo-name-inline">
+                          Team VELO
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            role="img"
+                            aria-label="Official verified account"
+                            style={{ display: 'inline-block', flexShrink: 0 }}
+                          >
+                            <path
+                              d="M12 1.8 14.9 3.6 18.3 3.4 19.6 6.6 22.3 8.8 21.5 12 22.3 15.2 19.6 17.4 18.3 20.6 14.9 20.4 12 22.2 9.1 20.4 5.7 20.6 4.4 17.4 1.7 15.2 2.5 12 1.7 8.8 4.4 6.6 5.7 3.4 9.1 3.6 12 1.8Z"
+                              fill="#141414"
+                            />
+                            <path
+                              d="m8.4 12.2 2.4 2.4 4.9-5"
+                              fill="none"
+                              stroke="#ffffff"
+                              strokeWidth="2.3"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </strong>
                       </div>
                       <p className="chat-thread-preview">
-                        Welcome to VELO! Come back here for tips to make your matches count.
+                        Welcome to VELO! Come back here for tips to make sure you have the best possible experience.
                       </p>
                     </div>
                   </button>

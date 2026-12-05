@@ -39,12 +39,17 @@ import {
   type VeloSettingsState,
 } from '@/lib/velo-local';
 
+import { ProfileUpgradeDock, type VeloTierId } from '@/components/SwipeExtrasModals';
+
 const SettingsView = dynamic(() => import('@/components/SettingsView'), {
   ssr: false,
   loading: () => <SettingsSkeleton />,
 });
 const PushNotificationToggle = dynamic(() => import('@/components/PushNotificationToggle'), { ssr: false });
 const BoostSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.BoostSheet), { ssr: false });
+const MyBoostsSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.MyBoostsSheet), { ssr: false });
+const SuperLikesSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.SuperLikesSheet), { ssr: false });
+const MySubscriptionSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.MySubscriptionSheet), { ssr: false });
 const PhotoPromptSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.PhotoPromptSheet), { ssr: false });
 const TierPerksSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.TierPerksSheet), { ssr: false });
 const InterestTabsSheet = dynamic(() => import('@/components/InterestTabsSheet').then(m => m.InterestTabsSheet), { ssr: false });
@@ -126,7 +131,11 @@ export default function ProfilePage() {
 
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [tierSheetOpen, setTierSheetOpen] = useState(false);
+  const [tierSheetInitial, setTierSheetInitial] = useState<VeloTierId>('plus');
+  const [superLikesSheetOpen, setSuperLikesSheetOpen] = useState(false);
+  const [myBoostsOpen, setMyBoostsOpen] = useState(false);
   const [boostSheetOpen, setBoostSheetOpen] = useState(false);
+  const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [interestSheetTab, setInterestSheetTab] = useState<InterestTabKey | null>(null);
   const [highlightPickerKey, setHighlightPickerKey] = useState<HighlightPickerKey | null>(null);
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
@@ -615,7 +624,7 @@ export default function ProfilePage() {
   return (
     <div className="member-shell">
       <MemberNav isAdmin={isAdmin} />
-      <main className="page-main page-main-narrow">
+      <main className={`page-main page-main-narrow${!loading && profile && view === 'main' ? ' has-profile-dock' : ''}`}>
         {loading ? (
           <ProfilePageSkeleton />
         ) : !profile ? (
@@ -662,7 +671,7 @@ export default function ProfilePage() {
             }}
             onSettingsChange={next => {
               const prevSettings = settings;
-              const hasIncognito = verifiedTier === 'gold' || verifiedTier === 'platinum';
+              const hasIncognito = verifiedTier !== 'free';
               const sanitizedSettings =
                 !hasIncognito && next.visibility === 'incognito'
                   ? { ...next, visibility: 'standard' as const }
@@ -1158,52 +1167,7 @@ export default function ProfilePage() {
               </button>
             </section>
 
-            <button
-              type="button"
-              className="velo-free-banner"
-              style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-              onClick={() => setTierSheetOpen(true)}
-            >
-              <div>
-                <span className="velo-free-banner-tag">
-                  {safeTier !== 'free'
-                    ? `VELO ${safeTier.toUpperCase()} · ACTIVE`
-                    : 'VELO GOLD · UNLOCK LIKES'}
-                </span>
-                <p>See who likes you, Unlimited Rewinds, Super Likes, and Boosts.</p>
-              </div>
-              <span className="velo-free-badge">View Plans ›</span>
-            </button>
-
-            <div className="velo-perks-strip" aria-label="VELO included perks">
-              <button
-                type="button"
-                className="velo-perk-stat"
-                style={{ cursor: 'pointer' }}
-                onClick={() => setTierSheetOpen(true)}
-              >
-                <strong>Super Likes</strong>
-                <span>With Gold</span>
-              </button>
-              <button
-                type="button"
-                className="velo-perk-stat"
-                style={{ cursor: 'pointer' }}
-                onClick={() => setBoostSheetOpen(true)}
-              >
-                <strong>{boostIsActive ? 'Active' : 'Boost'}</strong>
-                <span>My Boosts</span>
-              </button>
-              <button
-                type="button"
-                className="velo-perk-stat"
-                style={{ cursor: 'pointer' }}
-                onClick={() => setTierSheetOpen(true)}
-              >
-                <strong>{safeTier === 'free' ? 'Free' : safeTier.toUpperCase()}</strong>
-                <span>Subscriptions</span>
-              </button>
-            </div>
+            <div style={{ height: 14 }} aria-hidden="true" />
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <h2 className="profile-section-heading" style={{ margin: 0 }}>My Interests</h2>
@@ -1477,18 +1441,76 @@ export default function ProfilePage() {
           />
         )}
 
+        {!loading && profile && view === 'main' && (
+          <ProfileUpgradeDock
+            tier={safeTier}
+            boostActive={boostIsActive}
+            superLikesCount={0}
+            boostsCount={0}
+            onOpenBanner={() => {
+              setTierSheetInitial(safeTier === 'free' ? 'plus' : safeTier);
+              setTierSheetOpen(true);
+            }}
+            onOpenSuperLikes={() => setSuperLikesSheetOpen(true)}
+            onOpenBoosts={() => setMyBoostsOpen(true)}
+            onOpenSubscriptions={() => setSubscriptionsOpen(true)}
+          />
+        )}
+
         {tierSheetOpen && (
           <TierPerksSheet
-            initialTier="gold"
+            initialTier={tierSheetInitial}
             onClose={() => setTierSheetOpen(false)}
+          />
+        )}
+
+        {superLikesSheetOpen && (
+          <SuperLikesSheet
+            onOpenGold={() => {
+              setSuperLikesSheetOpen(false);
+              setTierSheetInitial('gold');
+              setTierSheetOpen(true);
+            }}
+            onClose={() => setSuperLikesSheetOpen(false)}
+          />
+        )}
+
+        {myBoostsOpen && (
+          <MyBoostsSheet
+            boostsLeft={0}
+            primetimeLeft={0}
+            boostActive={boostIsActive}
+            onGetMore={() => {
+              setMyBoostsOpen(false);
+              setBoostSheetOpen(true);
+            }}
+            onClose={() => setMyBoostsOpen(false)}
           />
         )}
 
         {boostSheetOpen && (
           <BoostSheet
             boostActive={boostIsActive}
-            onOpenGold={() => setTierSheetOpen(true)}
+            avatarUrl={hasValidPreview ? preview : undefined}
+            onOpenGold={() => {
+              setBoostSheetOpen(false);
+              setTierSheetInitial('gold');
+              setTierSheetOpen(true);
+            }}
             onClose={() => setBoostSheetOpen(false)}
+          />
+        )}
+
+        {subscriptionsOpen && (
+          <MySubscriptionSheet
+            currentTier={safeTier}
+            initialTier={safeTier === 'free' ? 'plus' : safeTier}
+            onSelectTier={selectedTier => {
+              setSubscriptionsOpen(false);
+              setTierSheetInitial(selectedTier);
+              setTierSheetOpen(true);
+            }}
+            onClose={() => setSubscriptionsOpen(false)}
           />
         )}
 

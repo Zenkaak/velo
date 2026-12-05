@@ -20,7 +20,7 @@ import {
   syncAudienceToProfile,
   syncMemberLocation,
 } from '@/lib/member-settings';
-import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
+import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet, SuperLikesSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
 import { SwipeDeckSkeleton, VeloInlineSpinner, VeloSyncPill } from '@/components/VeloLoader';
 import {
   EXPLORE_CATEGORIES_LIST,
@@ -221,6 +221,7 @@ function DiscoverContent() {
   const [loadingHangoutEvents, setLoadingHangoutEvents] = useState(false);
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [boostOpen, setBoostOpen] = useState(false);
+  const [superLikesOpen, setSuperLikesOpen] = useState(false);
   const boostActive = false;
   const [tierOpen, setTierOpen] = useState(false);
   const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
@@ -743,9 +744,7 @@ function DiscoverContent() {
       if (!myProfile || pendingSwipeIds.current.has(person.id)) return;
       const isSuperLike = Boolean(priorityLabel && /super|priority/i.test(priorityLabel));
       if (isSuperLike && !goldUnlocked) {
-        openGoldPrompt(
-          'Super Like is included with VELO Gold — on the same package as See Who Likes You and Unlimited Rewinds.'
-        );
+        setSuperLikesOpen(true);
         return;
       }
       pendingSwipeIds.current.add(person.id);
@@ -2431,11 +2430,24 @@ function DiscoverContent() {
           />
         )}
 
+        {superLikesOpen && (
+          <SuperLikesSheet
+            onOpenGold={() => {
+              setSuperLikesOpen(false);
+              setTierPrompt(undefined);
+              setTierOpen(true);
+            }}
+            onClose={() => setSuperLikesOpen(false)}
+          />
+        )}
+
         {boostOpen && (
           <BoostSheet
             boostActive={boostActive}
+            avatarUrl={myProfile?.avatar_url ?? undefined}
             onOpenGold={() => {
               setBoostOpen(false);
+              setTierPrompt(undefined);
               setTierOpen(true);
             }}
             onClose={() => setBoostOpen(false)}

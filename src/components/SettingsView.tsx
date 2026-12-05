@@ -149,17 +149,20 @@ export default function SettingsView({
   const [activeDetailPicker, setActiveDetailPicker] = useState<DiscoveryPickerDef | null>(null);
 
   const boostActive = false;
+  const hasPaidAccess = verifiedTier !== 'free';
+  const isIncognitoActive = hasPaidAccess && settings.visibility === 'incognito';
+  const activePassportCity = hasPaidAccess ? prefs.cityFilter : '';
 
   function requirePaidFeature(feature: string) {
-    if (verifiedTier !== 'free') return true;
+    if (hasPaidAccess) return true;
     setTierPromptReason(`${feature} is included with VELO Plus, Gold, and Platinum memberships.`);
     setActiveTierModal('plus');
     return false;
   }
 
   function toggleIncognito() {
-    if (settings.visibility !== 'incognito' && !requirePaidFeature('Incognito Mode')) return;
-    const nextVis = settings.visibility === 'incognito' ? 'standard' : 'incognito';
+    if (!isIncognitoActive && !requirePaidFeature('Incognito Mode')) return;
+    const nextVis = isIncognitoActive ? 'standard' : 'incognito';
     onSettingsChange({ ...settings, visibility: nextVis });
     setFeedbackNotice(nextVis === 'incognito' ? 'Incognito mode enabled.' : 'Standard visibility enabled.');
   }
@@ -278,14 +281,16 @@ export default function SettingsView({
           <span className="settings-quick-tile-icon" aria-hidden="true">🕶️</span>
           <div>
             <strong>Go Incognito</strong>
-            <span>{settings.visibility === 'incognito' ? 'Active ✓' : 'Browse privately'}</span>
+            <span>
+              {isIncognitoActive ? 'Active ✓' : hasPaidAccess ? 'Browse privately' : 'Included in Plus'}
+            </span>
           </div>
         </button>
         <button type="button" className="settings-quick-tile" onClick={openPassportMode}>
           <span className="settings-quick-tile-icon" aria-hidden="true">✈️</span>
           <div>
             <strong>Passport Mode</strong>
-            <span>{prefs.cityFilter || 'Any city'}</span>
+            <span>{hasPaidAccess ? activePassportCity || 'Any city' : 'Included in Plus'}</span>
           </div>
         </button>
       </div>
@@ -356,7 +361,7 @@ export default function SettingsView({
         >
           <div>
             <strong>Location</strong>
-            <span>{prefs.cityFilter || city.trim() || 'My Current Location'}</span>
+            <span>{activePassportCity || city.trim() || 'My Current Location'}</span>
           </div>
           <span className="settings-chevron">›</span>
         </button>
@@ -511,8 +516,8 @@ export default function SettingsView({
             <strong>Standard</strong>
             <span>Visible in Swipe &amp; Explore to compatible members</span>
           </div>
-          <span style={{ fontWeight: 800, color: settings.visibility === 'standard' ? '#ff2e63' : 'var(--ink-muted)' }}>
-            {settings.visibility === 'standard' ? '✓' : ''}
+          <span style={{ fontWeight: 800, color: !isIncognitoActive ? '#ff2e63' : 'var(--ink-muted)' }}>
+            {!isIncognitoActive ? '✓' : ''}
           </span>
         </button>
         <button
@@ -523,10 +528,14 @@ export default function SettingsView({
         >
           <div>
             <strong>Incognito</strong>
-            <span>Only people you already liked can see your profile</span>
+            <span>
+              {hasPaidAccess
+                ? 'Only people you already liked can see your profile'
+                : 'Only people you like can see you · Plus, Gold & Platinum'}
+            </span>
           </div>
-          <span style={{ fontWeight: 800, color: settings.visibility === 'incognito' ? '#ff2e63' : 'var(--ink-muted)' }}>
-            {settings.visibility === 'incognito' ? '✓' : ''}
+          <span style={{ fontWeight: 800, color: isIncognitoActive ? '#ff2e63' : 'var(--ink-muted)', fontSize: isIncognitoActive ? undefined : 12 }}>
+            {isIncognitoActive ? '✓' : hasPaidAccess ? '' : '🔒 Plus'}
           </span>
         </button>
       </div>
@@ -971,7 +980,7 @@ export default function SettingsView({
 
       {showSuperLikesSheet && (
         <SuperLikesSheet
-          onOpenPlatinum={() => setActiveTierModal('platinum')}
+          onOpenGold={() => setActiveTierModal('gold')}
           onClose={() => setShowSuperLikesSheet(false)}
         />
       )}
@@ -987,7 +996,8 @@ export default function SettingsView({
       {showLocationSheet && (
         <LocationPassportSheet
           currentCity={city}
-          selectedCityFilter={prefs.cityFilter}
+          selectedCityFilter={activePassportCity}
+          passportUnlocked={hasPaidAccess}
           onSelectCity={nextCity => {
             if (nextCity && !requirePaidFeature('Passport Mode')) {
               setShowLocationSheet(false);
@@ -995,6 +1005,10 @@ export default function SettingsView({
             }
             onPrefsChange({ ...prefs, cityFilter: nextCity });
             setFeedbackNotice(nextCity ? `Discovery location set to ${nextCity}.` : 'Using your current location.');
+          }}
+          onRequireUpgrade={() => {
+            setShowLocationSheet(false);
+            requirePaidFeature('Passport Mode');
           }}
           onClose={() => setShowLocationSheet(false)}
         />
@@ -1357,7 +1371,7 @@ export default function SettingsView({
                 },
                 {
                   q: 'How does Passport™ Mode work?',
-                  a: 'Open Discovery Location or Passport Mode in Settings to swipe and match in Nairobi, Mombasa, Kisumu, London, Cape Town, or any custom city.',
+                  a: 'Included with VELO Plus, Gold, and Platinum. Open Discovery Location or Passport Mode in Settings to swipe and match in Nairobi, Mombasa, Kisumu, London, Cape Town, or any custom city.',
                 },
                 {
                   q: 'How do I report or block someone?',
@@ -1514,13 +1528,17 @@ export default function SettingsView({
                   <div className="settings-menu-row">
                     <div>
                       <strong>Incognito Visibility</strong>
-                      <span>Only people you already liked can see your profile</span>
+                      <span>
+                        {hasPaidAccess
+                          ? 'Only people you already liked can see your profile'
+                          : 'Included with VELO Plus, Gold, and Platinum'}
+                      </span>
                     </div>
                     <button
                       type="button"
                       role="switch"
-                      aria-checked={settings.visibility === 'incognito'}
-                      className={`velo-switch${settings.visibility === 'incognito' ? ' on' : ''}`}
+                      aria-checked={isIncognitoActive}
+                      className={`velo-switch${isIncognitoActive ? ' on' : ''}`}
                       onClick={toggleIncognito}
                     />
                   </div>

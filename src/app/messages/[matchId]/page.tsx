@@ -32,18 +32,28 @@ const QUICK_GIFS = [
   { label: '🔥 10/10 energy', sub: 'Compliment', text: '🔥 10/10 energy—so glad we matched!' },
 ];
 
-function BrandVerifiedTick({ size = 18 }: { size?: number }) {
+function BrandVerifiedTick({ size = 19 }: { size?: number }) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 20 20"
+      viewBox="0 0 24 24"
       role="img"
-      aria-label="Verified brand"
-      style={{ display: 'inline-block', flexShrink: 0, verticalAlign: '-3px' }}
+      aria-label="Official verified account"
+      style={{ display: 'inline-block', flexShrink: 0 }}
     >
-      <circle cx="10" cy="10" r="9.5" fill="#F5C542" />
-      <path d="M5.3 10.2 8.5 13.2 14.8 6.9" fill="none" stroke="#fff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M12 1.8 14.9 3.6 18.3 3.4 19.6 6.6 22.3 8.8 21.5 12 22.3 15.2 19.6 17.4 18.3 20.6 14.9 20.4 12 22.2 9.1 20.4 5.7 20.6 4.4 17.4 1.7 15.2 2.5 12 1.7 8.8 4.4 6.6 5.7 3.4 9.1 3.6 12 1.8Z"
+        fill="#141414"
+      />
+      <path
+        d="m8.4 12.2 2.4 2.4 4.9-5"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="2.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -71,7 +81,10 @@ export default function ConversationPage() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const loadConversation = useCallback(async () => {
-    if (!matchId) return;
+    if (!matchId || matchId === 'team-velo') {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -147,7 +160,7 @@ export default function ConversationPage() {
   }, [loadConversation]);
 
   useEffect(() => {
-    if (!matchId || !userId) return;
+    if (!matchId || matchId === 'team-velo' || !userId) return;
     const supabase = createClient();
     const channel = supabase
       .channel(`conversation-${matchId}`)
@@ -301,45 +314,77 @@ export default function ConversationPage() {
 
   if (matchId === 'team-velo') {
     return (
-      <div className="member-shell">
-        <MemberNav />
-        <main className="page-main page-main-narrow">
-          <div style={{ marginBottom: 12 }}>
-            <Link className="text-anchor" href="/matches">← Back to matches</Link>
+      <div className="team-velo-screen">
+        <header className="team-velo-header">
+          <Link href="/matches" className="team-velo-back-btn" aria-label="Back to messages">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="19" y1="12" x2="5" y2="12" />
+              <polyline points="12 19 5 12 12 5" />
+            </svg>
+          </Link>
+
+          <span className="team-velo-avatar-circle is-header" aria-hidden="true">
+            <VeloMark size={20} variant="light" boxed={false} />
+          </span>
+
+          <div className="team-velo-title-group">
+            <h1>Team VELO</h1>
+            <BrandVerifiedTick size={19} />
           </div>
-          <div className="chat-shell">
-            <div className="chat-header">
-              <span className="chat-avatar" style={{ display: 'grid', placeItems: 'center', background: '#17171a' }}>
-                <VeloMark size={34} boxed={false} />
+
+          <div className="inbox-menu-wrap team-velo-menu-wrap">
+            <button
+              type="button"
+              className="team-velo-dots-btn"
+              aria-label="Conversation options"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(curr => !curr)}
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="12" cy="5" r="2" />
+                <circle cx="12" cy="12" r="2" />
+                <circle cx="12" cy="19" r="2" />
+              </svg>
+            </button>
+            {menuOpen && (
+              <div className="team-velo-dropdown" role="menu">
+                <Link href="/discover" role="menuitem" onClick={() => setMenuOpen(false)}>
+                  Start Swiping
+                </Link>
+                <Link href="/privacy" role="menuitem" onClick={() => setMenuOpen(false)}>
+                  Privacy Policy
+                </Link>
+                <Link href="/terms" role="menuitem" onClick={() => setMenuOpen(false)}>
+                  Terms &amp; Conditions
+                </Link>
+                <Link href="/matches" role="menuitem" onClick={() => setMenuOpen(false)}>
+                  Back to messages
+                </Link>
+              </div>
+            )}
+          </div>
+        </header>
+
+        <main className="team-velo-canvas" aria-live="polite">
+          <div className="team-velo-thread-bottom">
+            <p className="team-velo-timestamp">
+              <strong>Friday</strong> 2:00PM
+            </p>
+            <div className="team-velo-msg-row">
+              <span className="team-velo-avatar-circle is-msg" aria-hidden="true">
+                <VeloMark size={16} variant="light" boxed={false} />
               </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <h1 style={{ display: 'flex', alignItems: 'center', gap: 7 }}>Team VELO <BrandVerifiedTick size={20} /></h1>
-                <p>Official VELO updates</p>
-              </div>
-              <span className="velo-free-badge">Official</span>
-            </div>
-            <div className="chat-messages" aria-live="polite">
-              <div className="chat-matched-banner">Welcome to VELO · Your official message thread</div>
-              <div className="chat-row">
-                <div className="chat-bubble">
-                  <p>Welcome to VELO! Come back here for tips to make your matches count.</p>
-                  <time>Team VELO</time>
+              <div className="team-velo-bubble-wrap">
+                <div className="team-velo-bubble">
+                  Welcome to VELO! Come back here for tips to make sure you have the best possible experience. And when in doubt? Swipe Right.
                 </div>
+                <svg className="team-velo-bubble-tail" width="16" height="14" viewBox="0 0 16 14" aria-hidden="true">
+                  <path d="M5 0C5 5.5 2.5 9.8 0 12.2c5.4-.4 10.6-2.5 14.5-6.2L5 0Z" fill="#e2e2df" />
+                </svg>
               </div>
-              <div className="chat-row">
-                <div className="chat-bubble">
-                  <p><strong>Make your next match count</strong></p>
-                  <p>Great conversations start with genuine curiosity and clear intentions.</p>
-                  <p>1. Lead with something specific — mention a photo prompt, favorite artist, or coffee spot from their profile.</p>
-                  <p>2. Use First Impressions wisely — a thoughtful note helps your introduction stand out.</p>
-                  <p>3. Add 4–6 clear photos — give people a better sense of who you are.</p>
-                  <time>Team VELO · Welcome tips</time>
-                </div>
-              </div>
-              <div ref={bottomRef} />
             </div>
-            <p className="chat-note">Official messages from the VELO team.</p>
           </div>
+          <div ref={bottomRef} />
         </main>
       </div>
     );
