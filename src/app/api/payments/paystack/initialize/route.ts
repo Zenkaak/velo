@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
   });
   const { data: profile } = await admin.from('profiles').select('country_code').eq('id', user.id).maybeSingle();
   const countryCode = String(profile?.country_code || user.user_metadata?.country_code || 'KE').toUpperCase();
-  const displayCurrency = COUNTRY_CURRENCY[countryCode] || 'KES';
+  const displayCurrency = COUNTRY_CURRENCY[countryCode] || 'USD';
 
   const { error: insertError } = await admin.rpc('create_velo_payment_intent', {
     p_user_id: user.id,
