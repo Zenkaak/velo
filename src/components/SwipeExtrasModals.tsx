@@ -1081,16 +1081,16 @@ export function TierPerksSheet({
 export function LocationPassportSheet({
   currentCity,
   selectedCityFilter,
-  passportUnlocked,
+  passportUnlocked = false,
   onSelectCity,
   onRequireUpgrade,
   onClose,
 }: {
   currentCity: string;
   selectedCityFilter: string;
-  passportUnlocked: boolean;
+  passportUnlocked?: boolean;
   onSelectCity: (city: string) => void;
-  onRequireUpgrade: () => void;
+  onRequireUpgrade?: () => void;
   onClose: () => void;
 }) {
   const [customCity, setCustomCity] = useState(selectedCityFilter);
@@ -1137,7 +1137,7 @@ export function LocationPassportSheet({
                 type="button"
                 className={`location-row-card${active ? ' active' : ''}`}
                 onClick={() => {
-                  if (!passportUnlocked) {
+                  if (!passportUnlocked && onRequireUpgrade) {
                     onRequireUpgrade();
                     return;
                   }
@@ -1159,7 +1159,7 @@ export function LocationPassportSheet({
           style={{ display: 'flex', gap: 8 }}
           onSubmit={e => {
             e.preventDefault();
-            if (!passportUnlocked) {
+            if (!passportUnlocked && onRequireUpgrade) {
               onRequireUpgrade();
               return;
             }
