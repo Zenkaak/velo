@@ -50,14 +50,12 @@ export async function POST(request: NextRequest) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { error: insertError } = await admin.from('payment_intents').insert({
-    user_id: user.id,
-    provider: 'paystack',
-    provider_reference: reference,
-    tier,
-    amount_minor: amount,
-    currency: 'KES',
-    duration_days: durationDays,
+  const { error: insertError } = await admin.rpc('create_velo_payment_intent', {
+    p_user_id: user.id,
+    p_reference: reference,
+    p_tier: tier,
+    p_amount_minor: amount,
+    p_duration_days: durationDays,
   });
   if (insertError) {
     console.error('VELO payment intent creation failed', insertError.message);
@@ -85,14 +83,12 @@ export async function POST(request: NextRequest) {
 
   const payload = response ? await response.json().catch(() => ({})) : {};
   if (!response?.ok || !payload?.status || !payload?.data?.authorization_url) {
-    await admin.from('payment_intents').update({ status: 'failed' }).eq('provider_reference', reference);
+    await admin.rpc('mark_velo_payment_initialization_failed', { p_reference: reference });
     console.error('VELO Paystack initialization failed', payload?.message || response?.status || 'network_error');
     return NextResponse.json({ error: 'Paystack could not initialize checkout.' }, { status: 502 });
   }
 
-  await admin.from('payment_intents')
-    .update({ authorization_url: payload.data.authorization_url })
-    .eq('provider_reference', reference);
+  await admin.rpc('set_velo_payment_authorization_url', { p_reference: reference, p_authorization_url: payload.data.authorization_url });
 
   return NextResponse.json({
     authorizationUrl: payload.data.authorization_url,
