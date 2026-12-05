@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!supabaseUrl || !serviceKey) {
     console.error('Daraja callback received while Supabase service is unavailable');
-    return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+    return NextResponse.json({ error: 'Callback processor unavailable.' }, { status: 503 });
   }
 
   let payload: {
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
 
   if (lookupError) {
     console.error('Daraja payment lookup failed', lookupError.message);
-    return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+    return NextResponse.json({ error: 'Payment lookup temporarily unavailable.' }, { status: 503 });
   }
   if (!intent) return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 
