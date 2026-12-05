@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { COUNTRY_CURRENCY } from '@/lib/country-currency';
 
 export const runtime = 'nodejs';
-export const revalidate = 3600;
 
 const PLANS = {
   plus: { '7': 29000, '30': 58000, '180': 189600 },
@@ -41,7 +40,7 @@ export async function GET(request: NextRequest) {
   if (currency !== 'KES') {
     try {
       const response = await fetch(`https://api.frankfurter.dev/v2/rate/KES/${currency}`, {
-        next: { revalidate: 3600 },
+        cache: 'no-store',
         signal: AbortSignal.timeout(7000),
       });
       if (response.ok) {
