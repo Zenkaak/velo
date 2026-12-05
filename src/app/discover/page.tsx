@@ -729,7 +729,7 @@ function DiscoverContent() {
     async (person: Member, openerMessage?: string, priorityLabel?: string) => {
       if (!myProfile || pendingSwipeIds.current.has(person.id)) return;
       const isSuperLike = Boolean(priorityLabel && /super|priority/i.test(priorityLabel));
-      if (isSuperLike && !hasGoldAccess(settings.membershipTier)) {
+      if (isSuperLike && !goldUnlocked) {
         openGoldPrompt(
           'Super Like is included with VELO Gold — on the same package as See Who Likes You and Unlimited Rewinds.'
         );
@@ -844,7 +844,7 @@ function DiscoverContent() {
   );
 
   const rewindLastPass = useCallback(async () => {
-    if (!hasGoldAccess(settings.membershipTier)) {
+    if (!goldUnlocked) {
       openGoldPrompt(
         'Rewind is included with VELO Gold — on the same package as See Who Likes You and Super Likes.'
       );
