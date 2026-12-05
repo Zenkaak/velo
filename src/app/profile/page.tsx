@@ -122,7 +122,7 @@ export default function ProfilePage() {
   const [extras, setExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
-  const [verifiedTier, setVerifiedTier] = useState<'free' | 'gold' | 'platinum'>('free');
+  const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
 
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [tierSheetOpen, setTierSheetOpen] = useState(false);
@@ -583,7 +583,7 @@ export default function ProfilePage() {
     let active = true;
     void createClient().rpc('get_my_membership_tier').then(({ data, error }) => {
       if (!active || error) return;
-      setVerifiedTier(data === 'gold' || data === 'platinum' ? data : 'free');
+      setVerifiedTier(data === 'plus' || data === 'gold' || data === 'platinum' ? data : 'free');
     });
     return () => { active = false; };
   }, [profile?.id]);
