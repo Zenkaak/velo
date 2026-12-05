@@ -8,12 +8,14 @@ import { createClient } from '@/lib/supabase/client';
 import authCouple from '@/assets/images/auth_editorial_couple_1796375634920.jpg';
 import { VeloInlineSpinner } from '@/components/VeloLoader';
 import { VeloLogo } from '@/components/VeloLogo';
+import { COUNTRY_OPTIONS } from '@/lib/country-currency';
 
 export default function AuthPage() {
   const router = useRouter();
   const [mode, setMode] = useState<'signin' | 'signup'>('signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [countryCode, setCountryCode] = useState('KE');
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -35,12 +37,16 @@ export default function AuthPage() {
       const supabase = createClient();
       const result =
         mode === 'signup'
-          ? await supabase.auth.signUp({ email, password })
+          ? await supabase.auth.signUp({ email, password, options: { data: { country_code: countryCode } } })
           : await supabase.auth.signInWithPassword({ email, password });
       if (result.error) throw result.error;
+      if (mode === 'signup' && result.data.user && result.data.session) {
+        const { error: profileError } = await supabase.from('profiles').upsert({ id: result.data.user.id, country_code: countryCode }, { onConflict: 'id' });
+        if (profileError) throw profileError;
+      }
       if (!result.data.session) {
         setMessage(
-          'Account created, but email confirmation is still enabled in Supabase Authentication settings. Check your inbox or turn off Confirm email for instant access.'
+          'Account created. Confirm your email to finish signing in.'
         );
         return;
       }
@@ -121,6 +127,15 @@ export default function AuthPage() {
           </div>
 
           <form className="auth-form" onSubmit={submit}>
+            {mode === 'signup' && (
+              <div className="field-group">
+                <label htmlFor="auth-country">Country of residence</label>
+                <select id="auth-country" value={countryCode} onChange={e => setCountryCode(e.target.value)} required>
+                  {COUNTRY_OPTIONS.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+                </select>
+                <small>Your membership prices will be shown in your local currency.</small>
+              </div>
+            )}
             <div className="field-group">
               <label htmlFor="auth-email">Email address</label>
               <input
