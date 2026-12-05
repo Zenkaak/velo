@@ -18,7 +18,7 @@ async function verifyDarajaPayment(checkoutRequestId: string) {
   const consumerSecret = process.env.DARAJA_CONSUMER_SECRET || '';
   const passkey = process.env.DARAJA_PASSKEY || '';
   const shortcode = process.env.DARAJA_BUSINESS_SHORTCODE || '';
-  const environment = process.env.DARAJA_ENVIRONMENT === 'production' ? 'production' : 'sandbox';
+  const environment = process.env.DARAJA_ENVIRONMENT === 'sandbox' ? 'sandbox' : 'production';
   const baseUrl = environment === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
   if (!consumerKey || !consumerSecret || !passkey || !shortcode) throw new Error('Daraja verification is not configured');
 
