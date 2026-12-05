@@ -32,6 +32,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
       - name: Install existing application dependencies
         run: npm install --no-audit --no-fund
       - name: Initialize Cloudflare-compatible Next.js runtime
