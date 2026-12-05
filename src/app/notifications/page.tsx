@@ -294,7 +294,7 @@ export default function NotificationsPage() {
     let base = [...pendingLikes];
     if (likesFilterActive) {
       base = base.filter(person => {
-        if (person.age < likesPrefs.ageMin || person.age > likesPrefs.ageMax) return false;
+        if (person.age !== null && (person.age < likesPrefs.ageMin || person.age > likesPrefs.ageMax)) return false;
         if (likesPrefs.lookingForAudience === 'Women' && person.gender !== 'woman') return false;
         if (likesPrefs.lookingForAudience === 'Men' && person.gender !== 'man') return false;
         if (likesPrefs.lookingForAudience === 'Non-binary' && person.gender !== 'non-binary') return false;
