@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
     const result = await response.json().catch(() => ({}));
     if (!response.ok || String(result.ResponseCode) !== '0' || !result.CheckoutRequestID) {
       await admin.rpc('mark_velo_payment_initialization_failed', { p_reference: reference });
-      console.error('Daraja STK Push rejected', result.errorMessage || result.ResponseDescription || response.status);
+      console.error('Daraja STK Push rejected', { environment, status: response.status, errorCode: result.errorCode || null, reason: String(result.errorMessage || result.ResponseDescription || 'unknown_error').slice(0, 180) });
       return NextResponse.json({ error: result.errorMessage || result.ResponseDescription || 'Safaricom could not send the payment prompt.' }, { status: 502 });
     }
 
