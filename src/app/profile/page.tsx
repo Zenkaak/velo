@@ -122,6 +122,7 @@ export default function ProfilePage() {
   const [extras, setExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
+  const [verifiedTier, setVerifiedTier] = useState<'free' | 'gold' | 'platinum'>('free');
 
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [tierSheetOpen, setTierSheetOpen] = useState(false);
@@ -574,8 +575,21 @@ export default function ProfilePage() {
     router.replace('/');
   }
 
+  useEffect(() => {
+    if (!profile?.id) {
+      setVerifiedTier('free');
+      return;
+    }
+    let active = true;
+    void createClient().rpc('get_my_membership_tier').then(({ data, error }) => {
+      if (!active || error) return;
+      setVerifiedTier(data === 'gold' || data === 'platinum' ? data : 'free');
+    });
+    return () => { active = false; };
+  }, [profile?.id]);
+
   const hasValidPreview = isSafeImageUrl(preview) && !previewError;
-  const safeTier = settings.membershipTier || 'free';
+  const safeTier = verifiedTier;
   const boostIsActive = mounted && Boolean(
     settings.boostExpiresAt && !Number.isNaN(new Date(settings.boostExpiresAt).getTime()) && new Date(settings.boostExpiresAt).getTime() > Date.now()
   );
@@ -1461,17 +1475,6 @@ export default function ProfilePage() {
         {tierSheetOpen && (
           <TierPerksSheet
             initialTier="gold"
-            onConfirm={tier => {
-              const nextSettings: VeloSettingsState = { ...settings, membershipTier: tier };
-              setSettings(nextSettings);
-              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-              if (profile?.id) {
-                void saveMemberSettings(createClient(), profile.id, { settings: nextSettings }).catch(err =>
-                  setMessage(err instanceof Error ? err.message : 'Could not sync membership tier.')
-                );
-              }
-              setMessage(`VELO ${tier.toUpperCase()} unlocked!`);
-            }}
             onClose={() => setTierSheetOpen(false)}
           />
         )}
