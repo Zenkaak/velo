@@ -239,6 +239,8 @@ function DiscoverContent() {
   const [busyId, setBusyId] = useState('');
   const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string } | null>(null);
   const [error, setError] = useState('');
+  const [likeToast, setLikeToast] = useState('');
+  const likeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Member | null>(null);
 
@@ -277,6 +279,7 @@ function DiscoverContent() {
   useEffect(() => {
     return () => {
       if (swipeExitTimerRef.current) window.clearTimeout(swipeExitTimerRef.current);
+      if (likeToastTimer.current) window.clearTimeout(likeToastTimer.current);
     };
   }, []);
 
@@ -742,6 +745,12 @@ function DiscoverContent() {
   const like = useCallback(
     async (person: Member, openerMessage?: string, priorityLabel?: string) => {
       if (!myProfile || pendingSwipeIds.current.has(person.id)) return;
+      if (!myProfile.is_complete) {
+        setLikeToast('Complete your profile to like.');
+        if (likeToastTimer.current) window.clearTimeout(likeToastTimer.current);
+        likeToastTimer.current = window.setTimeout(() => setLikeToast(''), 2800);
+        return;
+      }
       const isSuperLike = Boolean(priorityLabel && /super|priority/i.test(priorityLabel));
       if (isSuperLike && !goldUnlocked) {
         const { data: availableCredits, error: walletError } = await createClient().rpc('get_velo_super_like_wallet');
@@ -1490,6 +1499,32 @@ function DiscoverContent() {
           <p className="banner-error" role="alert">
             {error}
           </p>
+        )}
+
+        {likeToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              position: 'fixed',
+              left: '50%',
+              bottom: 'calc(env(safe-area-inset-bottom, 0px) + 92px)',
+              transform: 'translateX(-50%)',
+              zIndex: 1000,
+              maxWidth: 'min(92vw, 420px)',
+              padding: '12px 18px',
+              borderRadius: 999,
+              background: '#18181b',
+              color: '#fff',
+              boxShadow: '0 8px 28px rgba(0,0,0,.28)',
+              fontSize: 14,
+              fontWeight: 600,
+              textAlign: 'center',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {likeToast}
+          </div>
         )}
 
         {(feedRefreshing || prefsSaving) && !loading && !categoryLoading && (
