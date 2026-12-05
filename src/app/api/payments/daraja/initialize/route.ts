@@ -1,0 +1,171 @@
+import { createClient } from '@supabase/supabase-js';
+import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
+
+export const runtime = 'nodejs';
+
+const PLANS = {
+  plus: { 7: 29000, 30: 58000, 180: 189600 },
+  gold: { 7: 48450, 30: 96880, 180: 299760 },
+  platinum: { 7: 83900, 30: 167900, 180: 479900 },
+} as const;
+
+function normalizeKenyanPhone(value: unknown) {
+  const digits = String(value ?? '').replace(/[^0-9]/g, '');
+  if (/^254[17][0-9]{8}$/.test(digits)) return digits;
+  if (/^0[17][0-9]{8}$/.test(digits)) return `254${digits.slice(1)}`;
+  if (/^[17][0-9]{8}$/.test(digits)) return `254${digits}`;
+  return null;
+}
+
+function darajaTimestamp() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Nairobi',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}${values.month}${values.day}${values.hour}${values.minute}${values.second}`;
+}
+
+async function getAccessToken(consumerKey: string, consumerSecret: string, baseUrl: string) {
+  const credentials = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
+  const response = await fetch(`${baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
+    headers: { Authorization: `Basic ${credentials}` },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.access_token) throw new Error('Daraja authentication failed');
+  return String(payload.access_token);
+}
+
+export async function POST(request: NextRequest) {
+  const authorization = request.headers.get('authorization') ?? '';
+  const token = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+  if (!token) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const consumerKey = process.env.DARAJA_CONSUMER_KEY;
+  const consumerSecret = process.env.DARAJA_CONSUMER_SECRET;
+  const passkey = process.env.DARAJA_PASSKEY;
+  const shortcode = process.env.DARAJA_BUSINESS_SHORTCODE;
+  const tillNumber = process.env.DARAJA_TILL_NUMBER || shortcode;
+  const environment = process.env.DARAJA_ENVIRONMENT === 'production' ? 'production' : 'sandbox';
+  const baseUrl = environment === 'production'
+    ? 'https://api.safaricom.co.ke'
+    : 'https://sandbox.safaricom.co.ke';
+
+  if (!supabaseUrl || !anonKey || !serviceKey || !consumerKey || !consumerSecret || !passkey || !shortcode || !tillNumber) {
+    return NextResponse.json({ error: 'M-Pesa is not configured yet.' }, { status: 503 });
+  }
+
+  const authClient = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: { user }, error: authError } = await authClient.auth.getUser(token);
+  if (authError || !user) return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
+
+  let body: { tier?: string; durationDays?: number; phoneNumber?: string };
+  try { body = await request.json(); } catch {
+    return NextResponse.json({ error: 'Invalid checkout request.' }, { status: 400 });
+  }
+
+  const tier = body.tier;
+  const durationDays = body.durationDays;
+  const phone = normalizeKenyanPhone(body.phoneNumber);
+  if (!phone) return NextResponse.json({ error: 'Enter a valid Kenyan M-Pesa number.' }, { status: 400 });
+  if (
+    (tier !== 'plus' && tier !== 'gold' && tier !== 'platinum') ||
+    (durationDays !== 7 && durationDays !== 30 && durationDays !== 180)
+  ) {
+    return NextResponse.json({ error: 'Choose a valid membership plan.' }, { status: 400 });
+  }
+
+  const amountMinor = PLANS[tier][durationDays as 7 | 30 | 180];
+  const amountKes = Math.round(amountMinor / 100);
+  const reference = `VELO_MPESA_${randomUUID().replace(/-/g, '')}`;
+  const admin = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { error: intentError } = await admin.rpc('create_velo_daraja_payment_intent', {
+    p_user_id: user.id,
+    p_reference: reference,
+    p_tier: tier,
+    p_amount_minor: amountMinor,
+    p_duration_days: durationDays,
+    p_customer_phone: phone,
+  });
+  if (intentError) {
+    console.error('VELO Daraja intent creation failed', intentError.message);
+    return NextResponse.json({ error: 'Could not start M-Pesa checkout.' }, { status: 500 });
+  }
+
+  try {
+    const accessToken = await getAccessToken(consumerKey, consumerSecret, baseUrl);
+    const timestamp = darajaTimestamp();
+    const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
+    const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://velorr.vercel.app').replace(/\/$/, '');
+    const callbackUrl = process.env.DARAJA_CALLBACK_URL || `${siteUrl}/api/payments/daraja/callback`;
+
+    const response = await fetch(`${baseUrl}/mpesa/stkpush/v1/processrequest`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        BusinessShortCode: shortcode,
+        Password: password,
+        Timestamp: timestamp,
+        TransactionType: 'CustomerBuyGoodsOnline',
+        Amount: amountKes,
+        PartyA: phone,
+        PartyB: tillNumber,
+        PhoneNumber: phone,
+        CallBackURL: callbackUrl,
+        AccountReference: `VELO${randomUUID().replace(/-/g, '').slice(0, 8)}`,
+        TransactionDesc: 'VELO membership',
+      }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20000),
+    });
+
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || String(result.ResponseCode) !== '0' || !result.CheckoutRequestID) {
+      await admin.rpc('mark_velo_daraja_payment_failed', { p_checkout_request_id: String(result.CheckoutRequestID || '') });
+      console.error('Daraja STK Push rejected', result.errorMessage || result.ResponseDescription || response.status);
+      return NextResponse.json({ error: result.errorMessage || result.ResponseDescription || 'Safaricom could not send the payment prompt.' }, { status: 502 });
+    }
+
+    const { data: saved, error: saveError } = await admin.rpc('set_velo_daraja_checkout', {
+      p_reference: reference,
+      p_checkout_request_id: String(result.CheckoutRequestID),
+      p_merchant_request_id: String(result.MerchantRequestID || ''),
+    });
+    if (saveError || saved !== true) {
+      console.error('Could not save Daraja checkout identifiers', saveError?.message);
+      return NextResponse.json({ error: 'Payment was initiated but could not be tracked. Contact support before retrying.' }, { status: 503 });
+    }
+
+    return NextResponse.json({
+      accepted: true,
+      provider: 'mpesa_daraja',
+      reference,
+      checkoutRequestId: result.CheckoutRequestID,
+      amount: amountKes,
+      currency: 'KES',
+      message: result.CustomerMessage || 'Check your phone and enter your M-Pesa PIN.',
+    });
+  } catch (error) {
+    await admin.rpc('mark_velo_payment_initialization_failed', { p_reference: reference });
+    console.error('Daraja initialization error', error instanceof Error ? error.message : 'unknown_error');
+    return NextResponse.json({ error: 'Could not connect to M-Pesa. Please try again.' }, { status: 502 });
+  }
+}
