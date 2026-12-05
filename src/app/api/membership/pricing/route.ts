@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
   }
 
   const displayCurrency = rateAvailable ? currency : 'KES';
-  const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency: displayCurrency }).resolvedOptions().maximumFractionDigits;
+  const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency: displayCurrency }).resolvedOptions().maximumFractionDigits ?? 2;
   const plans = Object.entries(PLANS).map(([tier, durations]) => ({
     tier,
     durations: Object.entries(durations).map(([durationDays, amountMinor]) => {
