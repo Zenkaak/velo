@@ -1769,7 +1769,7 @@ export function TierPerksSheet({
                   <button type="button" className={'tier-payment-method' + (method === 'card' ? ' selected' : '')} onClick={() => { setMethod('card'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); }}>
                     <span className="tier-method-icon card">▰</span><span><strong>Debit or credit card</strong><small>Paystack card-only checkout</small></span><span className="tier-method-radio">{method === 'card' ? '●' : '○'}</span>
                   </button>
-                  <button type="button" className={'tier-payment-method' + (method === 'airtel' ? ' selected' : '')} onClick={() => { setMethod('airtel'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); setPesalinkPayment(null); }}>
+                  <button type="button" className={'tier-payment-method' + (method === 'airtel' ? ' selected' : '')} onClick={() => { setMethod('airtel'); setCheckoutError(''); setCheckoutMessage(''); setPaystackStatus('idle'); setPaystackReference(''); }}>
                     <span className="tier-method-icon">A</span><span><strong>Airtel Money</strong><small>Get a payment prompt on your Airtel line</small></span><span className="tier-method-radio">{method === 'airtel' ? '●' : '○'}</span>
                   </button>
                 </div>
