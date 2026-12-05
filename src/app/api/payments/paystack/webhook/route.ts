@@ -85,12 +85,10 @@ export async function POST(request: NextRequest) {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data: intent, error: lookupError } = await admin
-    .from('payment_intents')
-    .select('id,user_id,tier,amount_minor,currency,duration_days,status')
-    .eq('provider', 'paystack')
-    .eq('provider_reference', reference)
-    .maybeSingle();
+  const { data: intentRows, error: lookupError } = await admin.rpc('get_velo_payment_intent', {
+    p_reference: reference,
+  });
+  const intent = Array.isArray(intentRows) ? intentRows[0] : null;
 
   if (lookupError) {
     console.error('VELO payment intent lookup failed', lookupError.message);
@@ -111,10 +109,7 @@ export async function POST(request: NextRequest) {
 
   if (eventName === 'charge.failed') {
     if (verification?.status && tx?.reference === reference && tx?.status === 'failed') {
-      await admin.from('payment_intents')
-        .update({ status: 'failed' })
-        .eq('id', intent.id)
-        .eq('status', 'pending');
+      await admin.rpc('mark_velo_payment_failed', { p_reference: reference });
     }
     return NextResponse.json({ received: true, verified: true, failed: true });
   }
@@ -136,35 +131,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ received: true, verified: false, reviewRequired: true });
   }
 
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + Number(intent.duration_days) * 86400000).toISOString();
+  const { data: settled, error: settlementError } = await admin.rpc('settle_velo_paystack_payment', {
+    p_reference: reference,
+    p_transaction_id: String(tx.id || ''),
+  });
 
-  const { error: entitlementError } = await admin.from('member_entitlements').upsert({
-    user_id: intent.user_id,
-    tier: intent.tier,
-    status: 'active',
-    provider: 'paystack',
-    provider_reference: reference,
-    starts_at: now.toISOString(),
-    expires_at: expiresAt,
-  }, { onConflict: 'provider,provider_reference' });
-
-  if (entitlementError) {
-    console.error('VELO entitlement activation failed', entitlementError.message);
-    return NextResponse.json({ error: 'Entitlement activation failed.' }, { status: 503 });
-  }
-
-  const { error: updateError } = await admin.from('payment_intents')
-    .update({
-      status: 'succeeded',
-      provider_transaction_id: String(tx.id || ''),
-      paid_at: now.toISOString(),
-    })
-    .eq('id', intent.id)
-    .in('status', ['pending', 'succeeded']);
-
-  if (updateError) {
-    console.error('VELO payment intent settlement failed', updateError.message);
+  if (settlementError || settled !== true) {
+    console.error('VELO payment settlement failed', settlementError?.message || 'intent_not_settleable');
     return NextResponse.json({ error: 'Payment settlement failed.' }, { status: 503 });
   }
 
