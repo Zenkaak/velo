@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
 
   const amountMinor = PLANS[tier][durationDays as 7 | 30 | 180];
   const amountKes = Math.round(amountMinor / 100);
-  const reference = `VELO_MPESA_${randomUUID().replace(/-/g, '')}`;
+  const reference = `VELO_MPESA_${isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -131,7 +131,7 @@ export async function POST(request: NextRequest) {
         PhoneNumber: phone,
         CallBackURL: callbackUrl,
         AccountReference: `VELO${randomUUID().replace(/-/g, '').slice(0, 8)}`,
-        TransactionDesc: 'VELO membership',
+        TransactionDesc: isSuperLikes ? 'VELO 3 Super Likes' : 'VELO membership',
       }),
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
