@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -1215,7 +1216,7 @@ export default function VeloShowcaseApp() {
                           : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease',
                       }}
                     >
-                      <img src={nextCard.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+                      <Image unoptimized width={800} height={1000} src={nextCard.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
                     </div>
                   )}
 
@@ -1243,14 +1244,14 @@ export default function VeloShowcaseApp() {
                     {feedMode === 'doubledate' && nextCard ? (
                       <div className="double-date-split">
                         <div className="double-date-pane">
-                          <img src={topCard.images[0]} alt={topCard.name} draggable={false} />
+                          <Image unoptimized width={800} height={1000} src={topCard.images[0]} alt={topCard.name} draggable={false} />
                         </div>
                         <div className="double-date-pane">
-                          <img src={nextCard.images[0]} alt={nextCard.name} draggable={false} />
+                          <Image unoptimized width={800} height={1000} src={nextCard.images[0]} alt={nextCard.name} draggable={false} />
                         </div>
                       </div>
                     ) : (
-                      <img
+                      <Image unoptimized width={800} height={1000}
                         src={topCard.images[cardSlide % topCard.images.length]}
                         alt={`${topCard.name}, ${topCard.age}`}
                         draggable={false}
@@ -1737,7 +1738,7 @@ export default function VeloShowcaseApp() {
                     style={!likesUnlocked ? { cursor: 'pointer' } : undefined}
                     onClick={!likesUnlocked ? () => setTierOpen(true) : undefined}
                   >
-                    <img
+                    <Image unoptimized width={800} height={1000}
                       src={person.images[0]}
                       alt={likesUnlocked ? `${person.name}, ${person.age}` : 'Blurred admirer portrait'}
                       loading="lazy"
@@ -1872,7 +1873,7 @@ export default function VeloShowcaseApp() {
                   style={{ border: 0, padding: 0, cursor: 'pointer' }}
                   onClick={() => setDetailPerson(activeChatPerson)}
                 >
-                  <img src={activeChatPerson.images[0]} alt={activeChatPerson.name} />
+                  <Image unoptimized width={800} height={1000} src={activeChatPerson.images[0]} alt={activeChatPerson.name} />
                 </button>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <h1>
@@ -2115,7 +2116,7 @@ export default function VeloShowcaseApp() {
                       onClick={() => (likesUnlocked ? setActiveTab('likes') : setTierOpen(true))}
                     >
                       <div className={`chat-match-frame is-gold${!likesUnlocked ? ' is-blurred' : ''}`}>
-                        <img src={pendingLikes[0]?.images[0] ?? '/portraits/lady-1.jpg'} alt="" />
+                        <Image unoptimized width={800} height={1000} src={pendingLikes[0]?.images[0] ?? '/portraits/lady-1.jpg'} alt="" />
                       </div>
                       <strong className="tabular-nums">
                         {pendingLikes.length} {pendingLikes.length === 1 ? 'Like' : 'Likes'}
@@ -2131,7 +2132,7 @@ export default function VeloShowcaseApp() {
                         onClick={() => setActiveChatId(person.id)}
                         style={{ border: 0, padding: 0, cursor: 'pointer' }}
                       >
-                        <img src={person.images[0]} alt={person.name} />
+                        <Image unoptimized width={800} height={1000} src={person.images[0]} alt={person.name} />
                       </button>
                       <button
                         type="button"
@@ -2170,7 +2171,7 @@ export default function VeloShowcaseApp() {
                   >
                     <span className="chat-thread-avatar-wrap">
                       <span className="chat-thread-avatar is-blurred">
-                        <img src={pendingLikes[1]?.images[0] ?? pendingLikes[0]?.images[0] ?? '/portraits/lady-2.jpg'} alt="" />
+                        <Image unoptimized width={800} height={1000} src={pendingLikes[1]?.images[0] ?? pendingLikes[0]?.images[0] ?? '/portraits/lady-2.jpg'} alt="" />
                       </span>
                       <span className="chat-online-dot" aria-hidden="true" />
                     </span>
@@ -2202,7 +2203,7 @@ export default function VeloShowcaseApp() {
                         aria-label={`Open chat with ${person.name}`}
                       >
                         <span className="chat-thread-avatar">
-                          <img src={person.images[0]} alt={person.name} />
+                          <Image unoptimized width={800} height={1000} src={person.images[0]} alt={person.name} />
                         </span>
                       </button>
 
@@ -2417,7 +2418,7 @@ export default function VeloShowcaseApp() {
                 <div className="profile-identity">
                   <div className="profile-avatar-ring">
                     {guestPhotos[0] ? (
-                      <img src={guestPhotos[0]} alt="Member preview" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+                      <Image unoptimized width={800} height={1000} src={guestPhotos[0]} alt="Member preview" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
                     ) : (
                       <span>{guestName.slice(0, 1).toUpperCase()}</span>
                     )}
@@ -2538,7 +2539,7 @@ export default function VeloShowcaseApp() {
                     <label htmlFor="guest-slot1-upload" className={`profile-photo-label-btn${!guestPhotos[0] ? ' is-empty' : ''}`}>
                       {guestPhotos[0] ? (
                         <>
-                          <img src={guestPhotos[0]} alt="Main profile photo" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+                          <Image unoptimized width={800} height={1000} src={guestPhotos[0]} alt="Main profile photo" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
                           <span className="profile-photo-main-badge">Main</span>
                           <span className="profile-photo-change-pill">Change</span>
                         </>
@@ -2554,7 +2555,7 @@ export default function VeloShowcaseApp() {
                     const src = guestPhotos[idx];
                     return src ? (
                       <div key={idx} className="profile-photo-frame">
-                        <img src={src} alt={`Sample photo ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+                        <Image unoptimized width={800} height={1000} src={src} alt={`Sample photo ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
                         <button
                           type="button"
                           className="profile-photo-remove"
@@ -2872,7 +2873,7 @@ export default function VeloShowcaseApp() {
               </button>
             </div>
             <div className="impression-photo">
-              <img src={impressionTarget.images[0]} alt={impressionTarget.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
+              <Image unoptimized width={800} height={1000} src={impressionTarget.images[0]} alt={impressionTarget.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }} />
             </div>
             <form
               className="impression-composer"
