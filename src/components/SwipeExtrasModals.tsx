@@ -955,12 +955,12 @@ export function SuperLikesSheet({
   onClose: () => void;
 }) {
   const [pack, setPack] = useState<3 | 15 | 30>(3);
-  const [method, setMethod] = useState<'mpesa' | 'card'>('mpesa');
+  const [method, setMethod] = useState<'mpesa' | 'card' | 'airtel' | 'pesalink'>('mpesa');
+  const [email, setEmail] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutNotice, setCheckoutNotice] = useState('');
   const [noticeKind, setNoticeKind] = useState<'success' | 'error' | 'info'>('info');
-
   const packs = [
     { count: 3 as const, tag: '', save: '', unit: 'KES433.30/ea', total: 'KES1,300.00' },
     { count: 15 as const, tag: 'Popular', save: 'Save 22%', unit: 'KES340.00/ea', total: 'KES5,100.00' },
@@ -978,8 +978,16 @@ export function SuperLikesSheet({
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error('Please sign in again before purchasing Super Likes.');
+      const customerEmail = (email.trim() || session.user.email || '').trim();
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail)) {
+        throw new Error('Enter a valid email address for your receipt.');
+      }
+      if ((method === 'mpesa' || method === 'airtel') && !phoneNumber.trim()) {
+        throw new Error('Enter the phone number for this payment method.');
+      }
+      const isMpesa = method === 'mpesa';
       const response = await fetch(
-        method === 'mpesa' ? '/api/payments/daraja/initialize' : '/api/payments/paystack/initialize',
+        isMpesa ? '/api/payments/daraja/initialize' : '/api/payments/paystack/initialize',
         {
           method: 'POST',
           headers: {
@@ -990,9 +998,9 @@ export function SuperLikesSheet({
             tier: 'super_likes',
             durationDays: 7,
             superLikesCount: pack,
-            paymentMethod: 'card',
-            email: session.user.email || '',
-            phoneNumber,
+            paymentMethod: method,
+            email: customerEmail,
+            phoneNumber: phoneNumber.trim(),
           }),
         }
       );
@@ -1005,11 +1013,39 @@ export function SuperLikesSheet({
         return;
       }
 
+      if (method === 'airtel' || method === 'pesalink') {
+        if (!payload.reference) throw new Error('Paystack did not return a payment reference.');
+        if (method === 'airtel') {
+          setCheckoutNotice(payload.displayText || 'Approve the Airtel Money payment prompt on your phone. Waiting for confirmation…');
+        } else {
+          const bank = payload.bankName ? payload.bankName + ' · ' : '';
+          setCheckoutNotice(`PesaLink transfer: ${bank}${payload.accountNumber || 'Account details are being prepared'}. Reference: ${payload.transactionReference || payload.reference}. ${payload.instructions || 'Complete the transfer using the exact amount shown.'}`);
+        }
+        for (let attempt = 0; attempt < 40; attempt += 1) {
+          await new Promise(resolve => window.setTimeout(resolve, 3000));
+          const statusResponse = await fetch(
+            '/api/payments/paystack/status?reference=' + encodeURIComponent(payload.reference),
+            { headers: { Authorization: 'Bearer ' + session.access_token }, cache: 'no-store' }
+          );
+          const statusPayload = await statusResponse.json().catch(() => ({}));
+          if (!statusResponse.ok) throw new Error(statusPayload.error || 'Could not verify the Paystack payment.');
+          if (statusPayload.status === 'succeeded') {
+            const { data: balance } = await supabase.rpc('get_velo_super_like_wallet');
+            setCheckoutNotice(`Payment confirmed. ${pack} Super Likes have been added. Available Super Likes: ${Number(balance ?? pack)}.`);
+            setNoticeKind('success');
+            return;
+          }
+          if (statusPayload.status === 'failed' || statusPayload.status === 'cancelled') {
+            throw new Error('The payment was not completed. You can try again with another method.');
+          }
+        }
+        setCheckoutNotice('Payment is still processing. Your Super Likes will be added automatically once Paystack confirms the transaction.');
+        return;
+      }
+
       const checkoutRequestId = String(payload.checkoutRequestId || '');
       if (!checkoutRequestId) throw new Error('M-Pesa did not return a payment tracking reference.');
       setCheckoutNotice('M-Pesa prompt sent. Enter your PIN on your phone; we are confirming the payment.');
-      setNoticeKind('info');
-
       for (let attempt = 0; attempt < 40; attempt += 1) {
         await new Promise(resolve => window.setTimeout(resolve, 3000));
         const statusResponse = await fetch(
@@ -1020,7 +1056,7 @@ export function SuperLikesSheet({
         if (!statusResponse.ok) throw new Error(statusPayload.error || 'Could not verify the M-Pesa payment.');
         if (statusPayload.status === 'succeeded') {
           const { data: balance } = await supabase.rpc('get_velo_super_like_wallet');
-          setCheckoutNotice(`Payment confirmed. ${pack} Super Likes have been added to your account. Available Super Likes: ${Number(balance ?? pack)}.`);
+          setCheckoutNotice(`Payment confirmed. ${pack} Super Likes have been added. Available Super Likes: ${Number(balance ?? pack)}.`);
           setNoticeKind('success');
           return;
         }
@@ -1029,7 +1065,6 @@ export function SuperLikesSheet({
         }
       }
       setCheckoutNotice('Payment is still processing. Your Super Likes will appear automatically once Safaricom confirms the transaction.');
-      setNoticeKind('info');
     } catch (error) {
       setCheckoutNotice(error instanceof Error ? error.message : 'Could not complete checkout. Please try again.');
       setNoticeKind('error');
@@ -1039,54 +1074,30 @@ export function SuperLikesSheet({
   }
 
   return (
-    <div
-      className="upsell-fs-backdrop"
-      role="presentation"
-      onMouseDown={e => {
-        if (e.target === e.currentTarget && !checkoutBusy) onClose();
-      }}
-    >
+    <div className="upsell-fs-backdrop" role="presentation"
+      onMouseDown={e => { if (e.target === e.currentTarget && !checkoutBusy) onClose(); }}>
       <section className="upsell-fs-sheet is-theme-super" role="dialog" aria-modal="true" aria-label="Get Super Likes">
         <header className="upsell-fs-topbar">
-          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close" disabled={checkoutBusy}>
-            ×
-          </button>
+          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close" disabled={checkoutBusy}>×</button>
         </header>
-
         <div className="upsell-fs-body">
           <div className="upsell-fs-hero">
             <BlueStar3DIcon spin />
-            <h2 className="upsell-fs-title">
-              Get <em className="upsell-serif-em">Super Likes</em>
-            </h2>
-            <p className="upsell-fs-subtitle">
-              Stand out with Super Like. You’re 3x more likely to get a match!
-            </p>
+            <h2 className="upsell-fs-title">Get <em className="upsell-serif-em">Super Likes</em></h2>
+            <p className="upsell-fs-subtitle">Stand out with Super Like. You’re 3x more likely to get a match!</p>
           </div>
-
           <div className="upsell-pack-stack" role="radiogroup" aria-label="Select a Super Likes pack">
             {packs.map(item => {
               const selected = pack === item.count;
               return (
-                <button
-                  key={item.count}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
+                <button key={item.count} type="button" role="radio" aria-checked={selected}
                   className={`upsell-pack-card is-blue${selected ? ' active' : ''}`}
-                  onClick={() => {
-                    setPack(item.count);
-                    setCheckoutNotice('');
-                  }}
-                  disabled={checkoutBusy}
-                >
+                  onClick={() => { setPack(item.count); setCheckoutNotice(''); }} disabled={checkoutBusy}>
                   <div className="upsell-pack-left">
-                    {(item.tag || item.save) && (
-                      <div className="upsell-pack-meta">
-                        {item.tag && <span className="upsell-pack-kicker is-blue">{item.tag}</span>}
-                        {item.save && <span className="upsell-save-pill">{item.save}</span>}
-                      </div>
-                    )}
+                    {(item.tag || item.save) && <div className="upsell-pack-meta">
+                      {item.tag && <span className="upsell-pack-kicker is-blue">{item.tag}</span>}
+                      {item.save && <span className="upsell-save-pill">{item.save}</span>}
+                    </div>}
                     <strong className="upsell-pack-name">{item.count} Super Likes</strong>
                   </div>
                   <strong className="upsell-pack-price tabular-nums">{item.unit}</strong>
@@ -1094,60 +1105,46 @@ export function SuperLikesSheet({
               );
             })}
           </div>
-
           <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
-            <strong style={{ fontSize: 13 }}>Choose payment method</strong>
+            <strong style={{ fontSize: 13 }}>Secure checkout · Choose a payment method</strong>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <button type="button" className={`upsell-pack-card is-blue${method === 'mpesa' ? ' active' : ''}`}
-                onClick={() => setMethod('mpesa')} disabled={checkoutBusy}>M-Pesa</button>
-              <button type="button" className={`upsell-pack-card is-blue${method === 'card' ? ' active' : ''}`}
-                onClick={() => setMethod('card')} disabled={checkoutBusy}>Card</button>
+              {([
+                ['mpesa', 'M-Pesa'], ['card', 'Card'], ['airtel', 'Airtel Money'], ['pesalink', 'PesaLink'],
+              ] as const).map(([id, label]) => (
+                <button key={id} type="button"
+                  className={`upsell-pack-card is-blue${method === id ? ' active' : ''}`}
+                  onClick={() => { setMethod(id); setCheckoutNotice(''); }} disabled={checkoutBusy}>{label}</button>
+              ))}
             </div>
-            {method === 'mpesa' && (
-              <input
-                type="tel"
-                value={phoneNumber}
-                onChange={event => setPhoneNumber(event.target.value)}
-                placeholder="M-Pesa phone number (e.g. 0712345678)"
-                autoComplete="tel"
-                inputMode="tel"
-                disabled={checkoutBusy}
-              />
+            {method !== 'mpesa' && (
+              <input type="email" value={email} onChange={event => setEmail(event.target.value)}
+                placeholder="Email address for your receipt" autoComplete="email" disabled={checkoutBusy} />
             )}
+            {(method === 'mpesa' || method === 'airtel') && (
+              <input type="tel" value={phoneNumber} onChange={event => setPhoneNumber(event.target.value)}
+                placeholder={method === 'mpesa' ? 'M-Pesa phone number (e.g. 0712345678)' : 'Airtel Money number (e.g. 0733 123456)'}
+                autoComplete="tel" inputMode="tel" disabled={checkoutBusy} />
+            )}
+            {method === 'pesalink' && <p className="tier-secure-note">Paystack will provide temporary bank account details and a transfer reference.</p>}
+            {method === 'card' && <p className="tier-secure-note">You’ll be redirected to Paystack’s secure card checkout.</p>}
           </div>
-
-          <div className="upsell-or-divider" aria-hidden="true">
-            <span>or</span>
-          </div>
-
+          <div className="upsell-or-divider" aria-hidden="true"><span>or</span></div>
           <div className="upsell-alt-tier-card">
             <div className="upsell-alt-tier-left">
-              <span className="upsell-alt-tier-badge">
-                <VeloMark size={17} variant="gold" boxed={false} />
-                <strong>Get VELO Gold</strong>
-              </span>
+              <span className="upsell-alt-tier-badge"><VeloMark size={17} variant="gold" boxed={false} /><strong>Get VELO Gold</strong></span>
               <span>Includes 2 Free Super Likes Every Week</span>
             </div>
-            <button type="button" className="upsell-select-pill" onClick={() => {
-              onClose();
-              openGoldHandler?.();
-            }} disabled={checkoutBusy}>Select</button>
+            <button type="button" className="upsell-select-pill" onClick={() => { onClose(); openGoldHandler?.(); }} disabled={checkoutBusy}>Select</button>
           </div>
-
           {checkoutNotice && (
             <div className="upsell-inline-notice" role="status" aria-live="polite"
               style={{ borderColor: noticeKind === 'error' ? '#ef4444' : noticeKind === 'success' ? '#16a34a' : undefined }}>
               <p>{checkoutNotice}</p>
-              {noticeKind === 'error' && openGoldHandler && (
-                <button type="button" className="upsell-inline-notice-btn" onClick={() => {
-                  onClose();
-                  openGoldHandler();
-                }}>Open VELO Gold plans →</button>
-              )}
+              {noticeKind === 'error' && openGoldHandler && <button type="button" className="upsell-inline-notice-btn"
+                onClick={() => { onClose(); openGoldHandler(); }}>Open VELO Gold plans →</button>}
             </div>
           )}
         </div>
-
         <footer className="upsell-fs-footer">
           <button type="button" className="upsell-cta-dark tabular-nums" onClick={() => void startCheckout()} disabled={checkoutBusy}>
             {checkoutBusy ? 'Connecting securely…' : `Continue for ${activePack.total} total`}
