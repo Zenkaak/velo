@@ -5,10 +5,10 @@ import Image from 'next/image';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
-import { LocationPassportSheet, TierPerksSheet, type VeloTierId } from '@/components/SwipeExtrasModals';
+import { LocationPassportSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
 import { VeloInlineSpinner } from '@/components/VeloLoader';
 import { VeloMark } from '@/components/VeloLogo';
-import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, readLocalState, writeLocalState, type VeloPrefsState } from '@/lib/velo-local';
+import { type VeloPrefsState } from '@/lib/velo-local';
 
 type Props = {
   prefs: VeloPrefsState;
@@ -19,7 +19,6 @@ type Props = {
   onUpdateLocation?: () => Promise<void> | void;
   onChange: (next: VeloPrefsState) => void;
   onReset: () => void;
-  onUpgradeTier?: (tier: VeloTierId) => void;
   onClose: () => void;
 };
 
@@ -86,7 +85,6 @@ export default function PreferencesSheet({
   onUpdateLocation,
   onChange,
   onReset,
-  onUpgradeTier,
   onClose,
 }: Props) {
   const [activeChip, setActiveChip] = useState<string | null>(null);
@@ -548,14 +546,6 @@ export default function PreferencesSheet({
       {showTierSheet && (
         <TierPerksSheet
           initialTier="gold"
-          onConfirm={tier => {
-            if (onUpgradeTier) {
-              onUpgradeTier(tier);
-            } else {
-              const current = readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
-              writeLocalState(SETTINGS_STORAGE_KEY, { ...current, membershipTier: tier });
-            }
-          }}
           onClose={() => setShowTierSheet(false)}
         />
       )}
