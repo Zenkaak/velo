@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -99,6 +99,17 @@ export default function SettingsView({
   onAccountDeleted,
 }: Props) {
   void _onEditProfile;
+  const [verifiedTier, setVerifiedTier] = useState<'free' | 'gold' | 'platinum'>('free');
+  const [tierSyncing, setTierSyncing] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void createClient().rpc('get_my_membership_tier').then(({ data, error }) => {
+      if (!active || error) return;
+      setVerifiedTier(data === 'gold' || data === 'platinum' ? data : 'free');
+    });
+    return () => { active = false; };
+  }, []);
+
   const [modalTopic, setModalTopic] = useState<
     | 'username'
     | 'blockContacts'
@@ -750,8 +761,8 @@ export default function SettingsView({
           <div>
             <strong>Manage Payment Account</strong>
             <span>
-              {settings.membershipTier !== 'free'
-                ? `Active: VELO ${settings.membershipTier.toUpperCase()}`
+              {verifiedTier !== 'free'
+                ? `Active: VELO ${verifiedTier.toUpperCase()}`
                 : 'View active plan & payment method'}
             </span>
           </div>
@@ -761,16 +772,21 @@ export default function SettingsView({
           type="button"
           className="settings-menu-row"
           style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-          onClick={() =>
-            setFeedbackNotice(
-              settings.membershipTier !== 'free'
-                ? `Restored VELO ${settings.membershipTier.toUpperCase()} access.`
-                : 'No previous paid purchase found on this account.'
-            )
-          }
+          onClick={async () => {
+            setTierSyncing(true);
+            const { data, error } = await createClient().rpc('get_my_membership_tier');
+            setTierSyncing(false);
+            if (error) {
+              setFeedbackNotice('Could not verify purchases right now. Please try again.');
+              return;
+            }
+            const tier = data === 'gold' || data === 'platinum' ? data : 'free';
+            setVerifiedTier(tier);
+            setFeedbackNotice(tier === 'free' ? 'No verified paid purchase found on this account.' : `Restored verified VELO ${tier.toUpperCase()} access.`);
+          }}
         >
           <div>
-            <strong>Restore Purchase</strong>
+            <strong>{tierSyncing ? 'Checking purchases…' : 'Restore Purchase'}</strong>
             <span>Sync membership status across sessions</span>
           </div>
           <span className="settings-chevron">›</span>
@@ -931,10 +947,6 @@ export default function SettingsView({
         <TierPerksSheet
           initialTier={activeTierModal}
           promptReason={tierPromptReason}
-          onConfirm={tier => {
-            onSettingsChange({ ...settings, membershipTier: tier });
-            setFeedbackNotice(`VELO ${tier.toUpperCase()} unlocked!`);
-          }}
           onClose={() => {
             setActiveTierModal(null);
             setTierPromptReason(undefined);
@@ -1538,9 +1550,9 @@ export default function SettingsView({
                 <p className="report-lead">
                   Current plan:{' '}
                   <strong>
-                    {settings.membershipTier === 'free'
+                    {verifiedTier === 'free'
                       ? 'VELO Free'
-                      : `VELO ${settings.membershipTier.toUpperCase()}`}
+                      : `VELO ${verifiedTier.toUpperCase()}`}
                   </strong>
                 </p>
                 <div style={{ display: 'grid', gap: 8, marginBottom: 14 }}>
@@ -1573,20 +1585,7 @@ export default function SettingsView({
                     <span className="settings-chevron">›</span>
                   </button>
                 </div>
-                {settings.membershipTier !== 'free' && (
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{ width: '100%' }}
-                    onClick={() => {
-                      onSettingsChange({ ...settings, membershipTier: 'free' });
-                      setFeedbackNotice('Reverted to VELO Free plan.');
-                      setModalTopic(null);
-                    }}
-                  >
-                    Switch back to Free plan
-                  </button>
-                )}
+
               </>
             )}
 
