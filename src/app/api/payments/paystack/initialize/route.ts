@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   const { data: { user }, error: authError } = await authClient.auth.getUser(token);
   if (authError || !user) return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
 
-  let body: { tier?: string; durationDays?: number; email?: string; fullName?: string; phoneNumber?: string; paymentMethod?: 'card' | 'airtel' | 'pesalink' };
+  let body: { tier?: string; durationDays?: number; email?: string; fullName?: string; phoneNumber?: string; paymentMethod?: 'card' | 'airtel' | 'pesalink'; superLikesCount?: number };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid checkout request.' }, { status: 400 });
   }
@@ -39,6 +39,8 @@ export async function POST(request: NextRequest) {
   const tier = body.tier;
   const durationDays = body.durationDays;
   const isSuperLikes = tier === 'super_likes' && durationDays === 7;
+  const superLikesCount = body.superLikesCount ?? 3;
+  const superLikeAmounts: Record<number, number> = { 3: 130000, 15: 510000, 30: 780000 };
   const paymentMethod = body.paymentMethod || 'card';
   const customerEmail = String(body.email || user.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
@@ -53,7 +55,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Choose a valid VELO purchase.' }, { status: 400 });
   }
 
-  const amount = isSuperLikes ? 130000 : PLANS[tier as keyof typeof PLANS][String(durationDays) as '7' | '30' | '180'];
+  if (isSuperLikes && !superLikeAmounts[superLikesCount]) return NextResponse.json({ error: 'Choose a valid Super Likes pack.' }, { status: 400 });
+  const amount = isSuperLikes ? superLikeAmounts[superLikesCount] : PLANS[tier as keyof typeof PLANS][String(durationDays) as '7' | '30' | '180'];
   const reference = `VELO_${isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -64,7 +67,7 @@ export async function POST(request: NextRequest) {
 
   const { error: insertError } = isSuperLikes
     ? await admin.rpc('create_velo_super_like_payment_intent', {
-        p_user_id: user.id, p_reference: reference, p_provider: 'paystack',
+        p_user_id: user.id, p_reference: reference, p_provider: 'paystack', p_super_likes_count: superLikesCount,
       })
     : await admin.rpc('create_velo_payment_intent', {
         p_user_id: user.id, p_reference: reference, p_tier: tier,
@@ -92,6 +95,7 @@ export async function POST(request: NextRequest) {
       tier,
       durationDays,
       productType: isSuperLikes ? 'super_likes' : 'membership',
+      superLikesCount: isSuperLikes ? superLikesCount : undefined,
       paymentMethod,
       phoneNumber: String(body.phoneNumber || '').trim(),
     }),
