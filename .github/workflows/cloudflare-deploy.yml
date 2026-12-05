@@ -60,6 +60,27 @@ jobs:
             test -n "$value"
             printf '%s' "$value" | npx wrangler secret put "$key" --name velo
           done
+      - name: Configure optional VELO payment runtime secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DARAJA_CONSUMER_KEY: ${{ secrets.DARAJA_CONSUMER_KEY }}
+          DARAJA_CONSUMER_SECRET: ${{ secrets.DARAJA_CONSUMER_SECRET }}
+          DARAJA_PASSKEY: ${{ secrets.DARAJA_PASSKEY }}
+          DARAJA_BUSINESS_SHORTCODE: ${{ secrets.DARAJA_BUSINESS_SHORTCODE }}
+          DARAJA_TILL_NUMBER: ${{ secrets.DARAJA_TILL_NUMBER }}
+          DARAJA_ENVIRONMENT: ${{ secrets.DARAJA_ENVIRONMENT }}
+          DARAJA_CALLBACK_URL: ${{ secrets.DARAJA_CALLBACK_URL }}
+          NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+          VELO_PAYSTACK_ROUTER_SECRET: ${{ secrets.VELO_PAYSTACK_ROUTER_SECRET }}
+        run: |
+          set -euo pipefail
+          for key in SUPABASE_SERVICE_ROLE_KEY DARAJA_CONSUMER_KEY DARAJA_CONSUMER_SECRET DARAJA_PASSKEY DARAJA_BUSINESS_SHORTCODE DARAJA_TILL_NUMBER DARAJA_ENVIRONMENT DARAJA_CALLBACK_URL NEXT_PUBLIC_SITE_URL VELO_PAYSTACK_ROUTER_SECRET; do
+            value="${!key}"
+            if [ -n "$value" ]; then
+              printf '%s' "$value" | npx wrangler secret put "$key" --name velo
+            fi
+          done
       - name: Deploy VELO to Cloudflare Workers
         run: npm run deploy:vinext
         env:
