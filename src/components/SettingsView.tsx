@@ -150,6 +150,25 @@ export default function SettingsView({
 
   const boostActive = false;
 
+  function requirePaidFeature(feature: string) {
+    if (verifiedTier !== 'free') return true;
+    setTierPromptReason(`${feature} is included with VELO Plus, Gold, and Platinum memberships.`);
+    setActiveTierModal('plus');
+    return false;
+  }
+
+  function toggleIncognito() {
+    if (settings.visibility !== 'incognito' && !requirePaidFeature('Incognito Mode')) return;
+    const nextVis = settings.visibility === 'incognito' ? 'standard' : 'incognito';
+    onSettingsChange({ ...settings, visibility: nextVis });
+    setFeedbackNotice(nextVis === 'incognito' ? 'Incognito mode enabled.' : 'Standard visibility enabled.');
+  }
+
+  function openPassportMode() {
+    if (!requirePaidFeature('Passport Mode')) return;
+    setShowLocationSheet(true);
+  }
+
   async function shareVeloInvite() {
     const shareUrl = typeof window !== 'undefined' ? window.location.origin : 'https://velo.app';
     try {
@@ -254,11 +273,7 @@ export default function SettingsView({
         <button
           type="button"
           className="settings-quick-tile"
-          onClick={() => {
-            const nextVis = settings.visibility === 'incognito' ? 'standard' : 'incognito';
-            onSettingsChange({ ...settings, visibility: nextVis });
-            setFeedbackNotice(nextVis === 'incognito' ? 'Incognito mode enabled.' : 'Standard visibility enabled.');
-          }}
+          onClick={toggleIncognito}
         >
           <span className="settings-quick-tile-icon" aria-hidden="true">🕶️</span>
           <div>
@@ -266,7 +281,7 @@ export default function SettingsView({
             <span>{settings.visibility === 'incognito' ? 'Active ✓' : 'Browse privately'}</span>
           </div>
         </button>
-        <button type="button" className="settings-quick-tile" onClick={() => setShowLocationSheet(true)}>
+        <button type="button" className="settings-quick-tile" onClick={openPassportMode}>
           <span className="settings-quick-tile-icon" aria-hidden="true">✈️</span>
           <div>
             <strong>Passport Mode</strong>
@@ -504,7 +519,7 @@ export default function SettingsView({
           type="button"
           className="settings-menu-row"
           style={{ width: '100%', textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer' }}
-          onClick={() => onSettingsChange({ ...settings, visibility: 'incognito' })}
+          onClick={toggleIncognito}
         >
           <div>
             <strong>Incognito</strong>
@@ -974,6 +989,10 @@ export default function SettingsView({
           currentCity={city}
           selectedCityFilter={prefs.cityFilter}
           onSelectCity={nextCity => {
+            if (nextCity && !requirePaidFeature('Passport Mode')) {
+              setShowLocationSheet(false);
+              return;
+            }
             onPrefsChange({ ...prefs, cityFilter: nextCity });
             setFeedbackNotice(nextCity ? `Discovery location set to ${nextCity}.` : 'Using your current location.');
           }}
@@ -1502,12 +1521,7 @@ export default function SettingsView({
                       role="switch"
                       aria-checked={settings.visibility === 'incognito'}
                       className={`velo-switch${settings.visibility === 'incognito' ? ' on' : ''}`}
-                      onClick={() =>
-                        onSettingsChange({
-                          ...settings,
-                          visibility: settings.visibility === 'incognito' ? 'standard' : 'incognito',
-                        })
-                      }
+                      onClick={toggleIncognito}
                     />
                   </div>
                   <button
