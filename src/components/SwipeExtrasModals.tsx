@@ -1437,6 +1437,7 @@ export function TierPerksSheet({
         });
         setPaystackMessage('Use the temporary account details below to complete your PesaLink transfer.');
       }
+      setCheckoutBusy(false);
     } catch (error) {
       setCheckoutError(error instanceof Error ? error.message : 'Could not start Paystack checkout.');
       setCheckoutBusy(false);
