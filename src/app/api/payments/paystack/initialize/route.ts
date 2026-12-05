@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   const tier = body.tier;
   const durationDays = body.durationDays;
   const customerEmail = String(body.email || user.email || '').trim().toLowerCase();
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
     return NextResponse.json({ error: 'Enter a valid email address for your receipt.' }, { status: 400 });
   }
   if (
