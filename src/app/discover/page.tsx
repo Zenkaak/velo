@@ -220,7 +220,7 @@ function DiscoverContent() {
   const [loadingHangoutEvents, setLoadingHangoutEvents] = useState(false);
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [boostOpen, setBoostOpen] = useState(false);
-  const [boostActive, setBoostActive] = useState(false);
+  const boostActive = false;
   const [tierOpen, setTierOpen] = useState(false);
   const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
   const [impressionsLeft, setImpressionsLeft] = useState(5);
@@ -364,7 +364,6 @@ function DiscoverContent() {
           setFriends(initialFriends);
           writeLocalState(PREFS_STORAGE_KEY, initialPrefs);
           writeLocalState(SETTINGS_STORAGE_KEY, initialSettings);
-          setBoostActive(Boolean(initialSettings.boostExpiresAt && new Date(initialSettings.boostExpiresAt).getTime() > Date.now()));
           if (!memberSettings) {
             void saveMemberSettings(supabase, session.user.id, {
               preferences: initialPrefs,
@@ -2404,22 +2403,6 @@ function DiscoverContent() {
         {boostOpen && (
           <BoostSheet
             boostActive={boostActive}
-            onActivate={(mode = 'boost', durationMinutes = 30) => {
-              const userId = memberIdRef.current;
-              if (!userId) {
-                setError('Please sign in again to activate Boost.');
-                return;
-              }
-              const expiresAt = new Date(Date.now() + durationMinutes * 60 * 1000).toISOString();
-              const nextSettings = { ...settings, boostExpiresAt: expiresAt };
-              setSettings(nextSettings);
-              setBoostActive(true);
-              writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
-              const label = mode === 'super' ? 'Super Boost' : mode === 'primetime' ? 'Primetime Boost' : 'Boost';
-              void saveMemberSettings(createClient(), userId, { settings: nextSettings })
-                .then(() => fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: exploreTag?.dbId ?? '' }))
-                .catch(err => setError(err instanceof Error ? err.message : 'Could not activate your Boost.'));
-            }}
             onOpenGold={() => {
               setBoostOpen(false);
               setTierOpen(true);
