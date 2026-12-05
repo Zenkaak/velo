@@ -867,7 +867,6 @@ export function TierPerksSheet({
   };
 
   const current = tierDetails[tier];
-  const selectedPlan = current.plans.find(p => p.id === duration) ?? current.plans[0];
 
   return (
     <div
