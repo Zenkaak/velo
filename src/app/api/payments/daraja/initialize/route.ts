@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
         PhoneNumber: phone,
         CallBackURL: callbackUrl,
         AccountReference: `VELO${randomUUID().replace(/-/g, '').slice(0, 8)}`,
-        TransactionDesc: isSuperLikes ? 'VELO 3 Super Likes' : 'VELO membership',
+        TransactionDesc: isSuperLikes ? `VELO ${superLikesCount} Super Likes` : 'VELO membership',
       }),
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
