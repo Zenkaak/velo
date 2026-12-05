@@ -956,7 +956,6 @@ export default function SettingsView({
 
       {showSuperLikesSheet && (
         <SuperLikesSheet
-          onSelectPack={count => setFeedbackNotice(`${count} Super Likes added to your account.`)}
           onOpenPlatinum={() => setActiveTierModal('platinum')}
           onClose={() => setShowSuperLikesSheet(false)}
         />
@@ -965,14 +964,6 @@ export default function SettingsView({
       {showBoostSheet && (
         <BoostSheet
           boostActive={boostActive}
-          onActivate={(mode, durationMins) => {
-            const mins = durationMins ?? 30;
-            onSettingsChange({
-              ...settings,
-              boostExpiresAt: new Date(Date.now() + mins * 60 * 1000).toISOString(),
-            });
-            setFeedbackNotice(`${mode === 'super' ? 'Super Boost' : mode === 'primetime' ? 'Primetime Boost' : 'Profile Boost'} activated for ${mins} minutes!`);
-          }}
           onOpenGold={() => setActiveTierModal('gold')}
           onClose={() => setShowBoostSheet(false)}
         />
