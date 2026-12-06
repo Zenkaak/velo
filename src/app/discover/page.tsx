@@ -360,26 +360,20 @@ function DiscoverContent() {
             setImpressionsLeft(Number(impressionsResult?.data ?? 5));
           }
 
-          const initialPrefs = memberSettings?.preferences
-            ? normalizePrefs(memberSettings.preferences)
-            : normalizePrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
-          const initialSettings = memberSettings?.settings
-            ? normalizeSettings(memberSettings.settings)
-            : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
-          const initialExtras = memberSettings?.profile_extras
-            ? normalizeProfileExtras(memberSettings.profile_extras)
-            : normalizeProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
+          // Supabase is the source of truth. Browser storage must never supply
+          // member preferences or settings because it is device-specific.
+          const initialPrefs = normalizePrefs(memberSettings?.preferences ?? DEFAULT_PREFS);
+          const initialSettings = normalizeSettings(memberSettings?.settings ?? DEFAULT_SETTINGS);
+          const initialExtras = normalizeProfileExtras(memberSettings?.profile_extras ?? DEFAULT_PROFILE_EXTRAS);
           const initialFriends = Array.isArray(memberSettings?.double_date_friends)
             ? memberSettings.double_date_friends
-            : readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []);
+            : [];
 
           lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
           setPrefs(initialPrefs);
           setSettings(initialSettings);
           setProfileExtras(initialExtras);
           setFriends(initialFriends);
-          writeLocalState(PREFS_STORAGE_KEY, initialPrefs);
-          writeLocalState(SETTINGS_STORAGE_KEY, initialSettings);
           if (!memberSettings) {
             void saveMemberSettings(supabase, session.user.id, {
               preferences: initialPrefs,
@@ -1158,7 +1152,6 @@ function DiscoverContent() {
 
   function updatePrefs(next: VeloPrefsState, immediate = false) {
     setPrefs(next);
-    writeLocalState(PREFS_STORAGE_KEY, next);
     pendingPrefsRef.current = next;
     if (prefsSaveTimer.current) {
       clearTimeout(prefsSaveTimer.current);
@@ -2381,7 +2374,6 @@ function DiscoverContent() {
             onAddFriend={friend => {
               const next = [...friends, friend].slice(0, 3);
               setFriends(next);
-              writeLocalState(FRIENDS_STORAGE_KEY, next);
               if (memberIdRef.current) {
                 void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next })
                   .catch(err => setError(err instanceof Error ? err.message : 'Could not save Double Date friends.'));
@@ -2453,8 +2445,7 @@ function DiscoverContent() {
               void saveMemberSettings(createClient(), userId, { profile_extras: cleanProfileExtras(next) })
                 .then(() => {
                   setProfileExtras(next);
-                  writeLocalState(PROFILE_EXTRAS_KEY, next);
-                  setPhotoPromptOpen(false);
+                      setPhotoPromptOpen(false);
                 })
                 .catch(error => setError(error instanceof Error ? error.message : 'Could not save profile prompt.'));
             }}
