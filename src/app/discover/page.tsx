@@ -331,7 +331,7 @@ function DiscoverContent() {
         if (initial) {
           const [fRes, memberSettings, impressionsResult, goldEntitlementResult, tierResult] = await Promise.all([
             rpcPromise,
-            loadMemberSettings(supabase, session.user.id).catch(() => null),
+            loadMemberSettings(supabase, session.user.id),
             Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
             Promise.resolve(supabase.rpc('has_gold_access')).catch(() => ({ data: false, error: true })),
             Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
