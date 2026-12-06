@@ -40,6 +40,16 @@ function GlobeWalletIcon() {
   );
 }
 
+function getSafeNextPath(search: string): string | null {
+  const rawNext = new URLSearchParams(search).get('next');
+  if (!rawNext) return null;
+  const trimmed = rawNext.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return null;
+  }
+  return trimmed;
+}
+
 export default function AuthPage() {
   const router = useRouter();
   const { isStandalone } = useIsStandalonePWA();
@@ -64,6 +74,8 @@ export default function AuthPage() {
       setMode('signup');
     }
 
+    const safeNext = getSafeNextPath(window.location.search);
+
     let active = true;
     (async () => {
       try {
@@ -72,7 +84,7 @@ export default function AuthPage() {
           data: { session },
         } = await supabase.auth.getSession();
         if (active && session?.user) {
-          router.replace('/discover');
+          router.replace(safeNext || '/discover');
           return;
         }
       } catch {
@@ -117,7 +129,8 @@ export default function AuthPage() {
         return;
       }
 
-      router.replace('/discover');
+      const safeNext = getSafeNextPath(window.location.search);
+      router.replace(safeNext || '/discover');
     } catch (error) {
       setMessageTone('error');
       setMessage(error instanceof Error ? error.message : 'Something went wrong.');

@@ -26,6 +26,7 @@ type Message = {
   match_id: string;
   sender_id: string;
   body: string;
+  reply_to_id?: string | null;
   created_at: string;
   liked_by_me?: boolean;
   liked_by_them?: boolean;
@@ -36,6 +37,37 @@ type MessageReactionRow = {
   reaction?: string;
   created_at?: string;
 };
+type DateInviteStatus = 'pending' | 'accepted' | 'declined' | 'rescheduled' | 'cancelled';
+type DateInvite = {
+  id: string;
+  match_id: string;
+  sender_id: string;
+  activity: string;
+  place: string;
+  proposed_at: string;
+  note?: string | null;
+  status: DateInviteStatus;
+  responder_id?: string | null;
+  created_at: string;
+  updated_at?: string;
+};
+type ConversationReadRow = {
+  match_id: string;
+  user_id: string;
+  last_read_at: string;
+};
+type VibeCallType = 'audio' | 'video';
+type VibeCallState = 'idle' | 'ringing-out' | 'ringing-in' | 'connecting' | 'connected';
+type IncomingVibeCall = {
+  callId: string;
+  dbCallId?: string | null;
+  callerId: string;
+  callType: VibeCallType;
+  sdp: RTCSessionDescriptionInit;
+};
+type TimelineItem =
+  | { kind: 'message'; id: string; created_at: string; message: Message }
+  | { kind: 'invite'; id: string; created_at: string; invite: DateInvite };
 type PersonExtras = {
   zodiac?: string;
   lookingForGoal?: string;
@@ -46,7 +78,21 @@ type Person = MemberProfileModalData & {
   interests?: string[];
   profile_extras?: PersonExtras;
 };
-type QuickOpenerCategory = 'Vibes' | 'Dates' | 'Flirty' | 'Music';
+
+const DATE_ACTIVITIES = [
+  'Coffee',
+  'Dinner',
+  'Drinks',
+  'Gallery / Walk',
+  'Live Music',
+  'Game Night',
+] as const;
+
+const VIBE_CHECK_MAX_SECONDS = 300;
+const RTC_CONFIG: RTCConfiguration = {
+  iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }],
+};
+
 const ZODIAC_GLYPHS: Record<string, string> = {
   Aries: '♈',
   Taurus: '♉',
@@ -61,6 +107,32 @@ const ZODIAC_GLYPHS: Record<string, string> = {
   Aquarius: '♒',
   Pisces: '♓',
 };
+
+function defaultDateTimeValue(): string {
+  const target = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  target.setHours(19, 0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
+}
+
+function formatCallTimer(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+function formatDateInviteTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Date TBD';
+  return date.toLocaleString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
 
 function formatDayAndTime(iso: string): { day: string; time: string } {
   const date = new Date(iso);
@@ -128,11 +200,23 @@ export default function ConversationPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [dateInvites, setDateInvites] = useState<DateInvite[]>([]);
   const [matchedAt, setMatchedAt] = useState<string | null>(null);
+  const [partnerLastReadAt, setPartnerLastReadAt] = useState<string | null>(null);
+  const [partnerTyping, setPartnerTyping] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+  const [unsendingId, setUnsendingId] = useState<string | null>(null);
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
   const [likedByThemIds, setLikedByThemIds] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [dateSheetOpen, setDateSheetOpen] = useState(false);
+  const [dateActivity, setDateActivity] = useState<string>('Coffee');
+  const [datePlace, setDatePlace] = useState('');
+  const [dateWhen, setDateWhen] = useState(defaultDateTimeValue);
+  const [dateNote, setDateNote] = useState('');
+  const [busyDate, setBusyDate] = useState(false);
+  const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const [unmatchOpen, setUnmatchOpen] = useState(false);
@@ -142,14 +226,419 @@ export default function ConversationPage() {
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // 5-minute Audio / Video Vibe Check WebRTC state
+  const [callState, setCallState] = useState<VibeCallState>('idle');
+  const [callType, setCallType] = useState<VibeCallType>('audio');
+  const [incomingCall, setIncomingCall] = useState<IncomingVibeCall | null>(null);
+  const [callMuted, setCallMuted] = useState(false);
+  const [callCameraOff, setCallCameraOff] = useState(false);
+  const [callSecondsLeft, setCallSecondsLeft] = useState(VIBE_CHECK_MAX_SECONDS);
+  const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+
   const accessTokenRef = useRef<string | null>(null);
   const messageIdsRef = useRef<Set<string>>(new Set());
   const bottomRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null);
+  const typingExpireRef = useRef<number | null>(null);
+  const lastTypingSentAtRef = useRef(0);
+
+  const callStateRef = useRef<VibeCallState>('idle');
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const ringTimeoutRef = useRef<number | null>(null);
+  const callCountdownRef = useRef<number | null>(null);
+  const activeCallIdRef = useRef<string | null>(null);
+  const callDbIdRef = useRef<string | null>(null);
+  const callConnectedAtRef = useRef<number | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
+
+  useEffect(() => {
+    callStateRef.current = callState;
+  }, [callState]);
 
   useEffect(() => {
     messageIdsRef.current = new Set(messages.map(m => m.id));
   }, [messages]);
+
+  const updateCallSessionStatus = useCallback(
+    async (status: 'connected' | 'ended' | 'declined' | 'missed') => {
+      const dbCallId = callDbIdRef.current;
+      if (!dbCallId) return;
+      const nowMs = Date.now();
+      const durationSeconds =
+        callConnectedAtRef.current && (status === 'ended' || status === 'missed')
+          ? Math.max(0, Math.round((nowMs - callConnectedAtRef.current) / 1000))
+          : 0;
+      const patch: Record<string, unknown> = { status };
+      if (status === 'ended' || status === 'declined' || status === 'missed') {
+        patch.ended_at = new Date(nowMs).toISOString();
+        patch.duration_seconds = durationSeconds;
+      }
+      try {
+        await createClient().from('call_sessions').update(patch).eq('id', dbCallId);
+      } catch {
+        // Non-blocking audit update
+      }
+    },
+    []
+  );
+
+  const attachMediaElements = useCallback(() => {
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+    }
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = remoteStreamRef.current;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = remoteStreamRef.current;
+      if (remoteStreamRef.current) {
+        void remoteAudioRef.current.play().catch(() => undefined);
+      }
+    }
+  }, []);
+
+  const cleanupCallResources = useCallback(() => {
+    if (ringTimeoutRef.current !== null) {
+      window.clearTimeout(ringTimeoutRef.current);
+      ringTimeoutRef.current = null;
+    }
+    if (callCountdownRef.current !== null) {
+      window.clearInterval(callCountdownRef.current);
+      callCountdownRef.current = null;
+    }
+    if (pcRef.current) {
+      pcRef.current.ontrack = null;
+      pcRef.current.onicecandidate = null;
+      pcRef.current.onconnectionstatechange = null;
+      pcRef.current.close();
+      pcRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach(track => track.stop());
+      localStreamRef.current = null;
+    }
+    if (remoteStreamRef.current) {
+      remoteStreamRef.current.getTracks().forEach(track => track.stop());
+      remoteStreamRef.current = null;
+    }
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
+
+    pendingIceCandidatesRef.current = [];
+    activeCallIdRef.current = null;
+    callDbIdRef.current = null;
+    callConnectedAtRef.current = null;
+    callStateRef.current = 'idle';
+    setCallState('idle');
+    setIncomingCall(null);
+    setCallMuted(false);
+    setCallCameraOff(false);
+    setHasRemoteVideo(false);
+    setCallSecondsLeft(VIBE_CHECK_MAX_SECONDS);
+  }, []);
+
+  useEffect(() => {
+    attachMediaElements();
+  }, [attachMediaElements, callState, callType, hasRemoteVideo]);
+
+  useEffect(() => {
+    return () => {
+      cleanupCallResources();
+      if (typingExpireRef.current !== null) {
+        window.clearTimeout(typingExpireRef.current);
+      }
+    };
+  }, [cleanupCallResources]);
+
+  const flushPendingIceCandidates = useCallback(async (pc: RTCPeerConnection) => {
+    const queued = [...pendingIceCandidatesRef.current];
+    pendingIceCandidatesRef.current = [];
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch {
+        // Ignore stale ICE candidates
+      }
+    }
+  }, []);
+
+  const createPeerConnection = useCallback(
+    (callId: string, stream: MediaStream) => {
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      const remoteStream = new MediaStream();
+      remoteStreamRef.current = remoteStream;
+      pcRef.current = pc;
+
+      stream.getTracks().forEach(track => {
+        pc.addTrack(track, stream);
+      });
+
+      pc.ontrack = event => {
+        const incomingTracks =
+          event.streams && event.streams[0] ? event.streams[0].getTracks() : [event.track];
+        incomingTracks.forEach(track => {
+          if (!remoteStream.getTracks().some(existing => existing.id === track.id)) {
+            remoteStream.addTrack(track);
+          }
+          if (track.kind === 'video') {
+            setHasRemoteVideo(true);
+          }
+        });
+        attachMediaElements();
+      };
+
+      pc.onicecandidate = event => {
+        if (!event.candidate || !channelRef.current || !userId) return;
+        void channelRef.current.send({
+          type: 'broadcast',
+          event: 'call:ice',
+          payload: {
+            callId,
+            senderId: userId,
+            candidate: event.candidate.toJSON(),
+          },
+        });
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (activeCallIdRef.current !== callId) return;
+        if (pc.connectionState === 'connected') {
+          if (ringTimeoutRef.current !== null) {
+            window.clearTimeout(ringTimeoutRef.current);
+            ringTimeoutRef.current = null;
+          }
+          if (!callConnectedAtRef.current) {
+            callConnectedAtRef.current = Date.now();
+            void updateCallSessionStatus('connected');
+          }
+          callStateRef.current = 'connected';
+          setCallState('connected');
+        } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          void updateCallSessionStatus('ended');
+          cleanupCallResources();
+          setNotice('Vibe Check call ended.');
+        }
+      };
+
+      attachMediaElements();
+      return pc;
+    },
+    [attachMediaElements, cleanupCallResources, updateCallSessionStatus, userId]
+  );
+
+  const endCall = useCallback(
+    (customNotice?: string) => {
+      const callId = activeCallIdRef.current;
+      const hadConnected = Boolean(callConnectedAtRef.current);
+      if (callId && channelRef.current && userId) {
+        void channelRef.current.send({
+          type: 'broadcast',
+          event: 'call:hangup',
+          payload: { callId, senderId: userId },
+        });
+      }
+      void updateCallSessionStatus(hadConnected ? 'ended' : 'missed');
+      cleanupCallResources();
+      if (customNotice) setNotice(customNotice);
+    },
+    [cleanupCallResources, updateCallSessionStatus, userId]
+  );
+
+  useEffect(() => {
+    if (callState !== 'connected') {
+      if (callCountdownRef.current !== null) {
+        window.clearInterval(callCountdownRef.current);
+        callCountdownRef.current = null;
+      }
+      return;
+    }
+    setCallSecondsLeft(VIBE_CHECK_MAX_SECONDS);
+    callCountdownRef.current = window.setInterval(() => {
+      setCallSecondsLeft(prev => {
+        if (prev <= 1) {
+          window.clearInterval(callCountdownRef.current ?? undefined);
+          callCountdownRef.current = null;
+          endCall('5-minute Vibe Check complete. Feel free to plan a date!');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => {
+      if (callCountdownRef.current !== null) {
+        window.clearInterval(callCountdownRef.current);
+        callCountdownRef.current = null;
+      }
+    };
+  }, [callState, endCall]);
+
+  async function startVibeCall(nextType: VibeCallType) {
+    if (!userId || !person || !channelRef.current || callStateRef.current !== 'idle') return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setError('Audio and video Vibe Check calls require a browser with microphone/camera access.');
+      return;
+    }
+    setError('');
+    setNotice('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: nextType === 'video' ? { facingMode: 'user' } : false,
+      });
+      const callId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `call-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+      localStreamRef.current = stream;
+      activeCallIdRef.current = callId;
+      callConnectedAtRef.current = null;
+      setCallType(nextType);
+      setCallMuted(false);
+      setCallCameraOff(false);
+      callStateRef.current = 'ringing-out';
+      setCallState('ringing-out');
+
+      let dbCallId: string | null = null;
+      const { data: sessionRow } = await createClient()
+        .from('call_sessions')
+        .insert({
+          match_id: matchId,
+          caller_id: userId,
+          call_type: nextType,
+          status: 'ringing',
+        })
+        .select('id')
+        .maybeSingle();
+      if (sessionRow?.id) {
+        dbCallId = sessionRow.id as string;
+        callDbIdRef.current = dbCallId;
+      }
+
+      const pc = createPeerConnection(callId, stream);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      await channelRef.current.send({
+        type: 'broadcast',
+        event: 'call:offer',
+        payload: {
+          callId,
+          dbCallId,
+          callerId: userId,
+          callType: nextType,
+          sdp: offer,
+        },
+      });
+
+      ringTimeoutRef.current = window.setTimeout(() => {
+        if (callStateRef.current === 'ringing-out' && activeCallIdRef.current === callId) {
+          endCall(`No answer from ${person.display_name.split(' ')[0]}.`);
+        }
+      }, 35000);
+    } catch (e) {
+      cleanupCallResources();
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Microphone or camera permission is needed to start a Vibe Check call.'
+      );
+    }
+  }
+
+  async function acceptIncomingCall() {
+    const invite = incomingCall;
+    if (!invite || !userId || !channelRef.current) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setError('Your browser does not support in-chat audio or video calls.');
+      return;
+    }
+    setError('');
+    setNotice('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: invite.callType === 'video' ? { facingMode: 'user' } : false,
+      });
+      localStreamRef.current = stream;
+      activeCallIdRef.current = invite.callId;
+      callDbIdRef.current = invite.dbCallId ?? null;
+      callConnectedAtRef.current = null;
+      setIncomingCall(null);
+      setCallType(invite.callType);
+      setCallMuted(false);
+      setCallCameraOff(false);
+      callStateRef.current = 'connecting';
+      setCallState('connecting');
+
+      const pc = createPeerConnection(invite.callId, stream);
+      await pc.setRemoteDescription(new RTCSessionDescription(invite.sdp));
+      await flushPendingIceCandidates(pc);
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      await channelRef.current.send({
+        type: 'broadcast',
+        event: 'call:answer',
+        payload: {
+          callId: invite.callId,
+          responderId: userId,
+          sdp: answer,
+        },
+      });
+    } catch (e) {
+      cleanupCallResources();
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Could not access microphone or camera for this Vibe Check.'
+      );
+    }
+  }
+
+  function declineIncomingCall() {
+    const invite = incomingCall;
+    if (!invite) return;
+    if (channelRef.current && userId) {
+      void channelRef.current.send({
+        type: 'broadcast',
+        event: 'call:decline',
+        payload: { callId: invite.callId, senderId: userId },
+      });
+    }
+    callDbIdRef.current = invite.dbCallId ?? null;
+    void updateCallSessionStatus('declined');
+    cleanupCallResources();
+  }
+
+  function toggleCallMute() {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    const nextMuted = !callMuted;
+    stream.getAudioTracks().forEach(track => {
+      track.enabled = !nextMuted;
+    });
+    setCallMuted(nextMuted);
+  }
+
+  function toggleCallCamera() {
+    const stream = localStreamRef.current;
+    if (!stream || callType !== 'video') return;
+    const nextOff = !callCameraOff;
+    stream.getVideoTracks().forEach(track => {
+      track.enabled = !nextOff;
+    });
+    setCallCameraOff(nextOff);
+  }
 
   async function toggleMessageLike(messageId: string) {
     if (!userId || messageId.startsWith('temp-')) return;
@@ -192,6 +681,24 @@ export default function ConversationPage() {
     }
   }
 
+  async function unsendMessage(messageId: string) {
+    if (!userId || messageId.startsWith('temp-') || unsendingId) return;
+    setUnsendingId(messageId);
+    setError('');
+    try {
+      const { error: delError } = await createClient().rpc('delete_chat_message', {
+        p_message_id: messageId,
+      });
+      if (delError) throw delError;
+      setMessages(current => current.filter(m => m.id !== messageId));
+      setReplyingTo(curr => (curr?.id === messageId ? null : curr));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not unsend this message.');
+    } finally {
+      setUnsendingId(null);
+    }
+  }
+
   const loadConversation = useCallback(async () => {
     if (!matchId || matchId === 'team-velo') {
       setLoading(false);
@@ -227,17 +734,21 @@ export default function ConversationPage() {
 
       const payload = bundleRes.data as {
         matched_at?: string | null;
+        partner_last_read_at?: string | null;
         person?: Person;
         messages?: Message[];
         reactions?: MessageReactionRow[];
+        date_invites?: DateInvite[];
       };
       if (!payload.person) throw new Error('This member profile is unavailable.');
 
       setPerson(payload.person);
       setMatchedAt(payload.matched_at ?? null);
+      setPartnerLastReadAt(payload.partner_last_read_at ?? null);
       setAvatarBroken(false);
       const msgs = payload.messages ?? [];
       setMessages(msgs);
+      setDateInvites(payload.date_invites ?? []);
 
       const nextMine: Record<string, boolean> = {};
       const nextTheirs: Record<string, boolean> = {};
@@ -310,6 +821,7 @@ export default function ConversationPage() {
             current.some(message => message.id === incoming.id) ? current : [...current, incoming]
           );
           if (incoming.sender_id !== userId) {
+            setPartnerTyping(false);
             void supabase.from('conversation_reads').upsert(
               {
                 match_id: matchId,
@@ -319,6 +831,21 @@ export default function ConversationPage() {
               { onConflict: 'match_id,user_id' }
             );
           }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'messages',
+          filter: `match_id=eq.${matchId}`,
+        },
+        payload => {
+          const deleted = payload.old as Partial<Message>;
+          if (!deleted?.id) return;
+          setMessages(current => current.filter(m => m.id !== deleted.id));
+          setReplyingTo(curr => (curr?.id === deleted.id ? null : curr));
         }
       )
       .on(
@@ -365,37 +892,180 @@ export default function ConversationPage() {
           }
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'conversation_reads',
+          filter: `match_id=eq.${matchId}`,
+        },
+        payload => {
+          const readRow = payload.new as Partial<ConversationReadRow>;
+          if (!readRow?.user_id || readRow.user_id === userId || !readRow.last_read_at) return;
+          setPartnerLastReadAt(readRow.last_read_at);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'date_invites',
+          filter: `match_id=eq.${matchId}`,
+        },
+        payload => {
+          if (payload.eventType === 'INSERT') {
+            const created = payload.new as DateInvite;
+            setDateInvites(curr => (curr.some(i => i.id === created.id) ? curr : [...curr, created]));
+          } else if (payload.eventType === 'UPDATE') {
+            const updated = payload.new as DateInvite;
+            setDateInvites(curr => curr.map(i => (i.id === updated.id ? updated : i)));
+          } else if (payload.eventType === 'DELETE') {
+            const oldInvite = payload.old as Partial<DateInvite>;
+            if (oldInvite?.id) {
+              setDateInvites(curr => curr.filter(i => i.id !== oldInvite.id));
+            }
+          }
+        }
+      )
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        const signal = payload as { senderId?: string; isTyping?: boolean } | null;
+        if (!signal || signal.senderId === userId) return;
+        setPartnerTyping(Boolean(signal.isTyping));
+        if (typingExpireRef.current !== null) {
+          window.clearTimeout(typingExpireRef.current);
+        }
+        if (signal.isTyping) {
+          typingExpireRef.current = window.setTimeout(() => {
+            setPartnerTyping(false);
+          }, 3500);
+        }
+      })
+      .on('broadcast', { event: 'call:offer' }, ({ payload }) => {
+        const signal = payload as IncomingVibeCall | null;
+        if (!signal || signal.callerId === userId) return;
+        if (callStateRef.current !== 'idle') {
+          void channel.send({
+            type: 'broadcast',
+            event: 'call:decline',
+            payload: { callId: signal.callId, senderId: userId },
+          });
+          return;
+        }
+        activeCallIdRef.current = signal.callId;
+        callDbIdRef.current = signal.dbCallId ?? null;
+        setIncomingCall(signal);
+        setCallType(signal.callType);
+        callStateRef.current = 'ringing-in';
+        setCallState('ringing-in');
+      })
+      .on('broadcast', { event: 'call:answer' }, async ({ payload }) => {
+        const signal = payload as { callId?: string; responderId?: string; sdp?: RTCSessionDescriptionInit } | null;
+        if (!signal || signal.responderId === userId) return;
+        if (!signal.callId || signal.callId !== activeCallIdRef.current || !signal.sdp || !pcRef.current) {
+          return;
+        }
+        try {
+          callStateRef.current = 'connecting';
+          setCallState('connecting');
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+          await flushPendingIceCandidates(pcRef.current);
+        } catch {
+          cleanupCallResources();
+          setError('Could not connect the Vibe Check call.');
+        }
+      })
+      .on('broadcast', { event: 'call:ice' }, async ({ payload }) => {
+        const signal = payload as { callId?: string; senderId?: string; candidate?: RTCIceCandidateInit } | null;
+        if (!signal || signal.senderId === userId || !signal.candidate) return;
+        if (!signal.callId || signal.callId !== activeCallIdRef.current) return;
+        const pc = pcRef.current;
+        if (pc && pc.remoteDescription) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+          } catch {
+            // Ignore late ICE candidates
+          }
+        } else {
+          pendingIceCandidatesRef.current.push(signal.candidate);
+        }
+      })
+      .on('broadcast', { event: 'call:decline' }, ({ payload }) => {
+        const signal = payload as { callId?: string; senderId?: string } | null;
+        if (!signal || signal.senderId === userId) return;
+        if (signal.callId && signal.callId === activeCallIdRef.current) {
+          void updateCallSessionStatus('declined');
+          cleanupCallResources();
+          setNotice('Vibe Check call declined.');
+        }
+      })
+      .on('broadcast', { event: 'call:hangup' }, ({ payload }) => {
+        const signal = payload as { callId?: string; senderId?: string } | null;
+        if (!signal || signal.senderId === userId) return;
+        if (signal.callId && signal.callId === activeCallIdRef.current) {
+          void updateCallSessionStatus('ended');
+          cleanupCallResources();
+          setNotice('Vibe Check call ended.');
+        }
+      })
       .subscribe();
+
+    channelRef.current = channel;
     return () => {
+      channelRef.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [matchId, userId]);
+  }, [cleanupCallResources, flushPendingIceCandidates, matchId, updateCallSessionStatus, userId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, dateInvites, partnerTyping]);
+
+  function broadcastTyping(isTyping: boolean) {
+    if (!channelRef.current || !userId) return;
+    const now = Date.now();
+    if (isTyping && now - lastTypingSentAtRef.current < 1800) return;
+    lastTypingSentAtRef.current = now;
+    void channelRef.current.send({
+      type: 'broadcast',
+      event: 'typing',
+      payload: { senderId: userId, isTyping },
+    });
+  }
 
   async function deliverMessage(rawText: string, clearComposer = false) {
     const body = rawText.trim();
     if (!body || !userId) return;
+    const replyTarget = replyingTo;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const optimistic: Message = {
       id: tempId,
       match_id: matchId,
       sender_id: userId,
       body,
+      reply_to_id: replyTarget?.id ?? null,
       created_at: new Date().toISOString(),
     };
 
     setError('');
-    if (clearComposer) setDraft('');
+    if (clearComposer) {
+      setDraft('');
+      setReplyingTo(null);
+      broadcastTyping(false);
+    }
     setMessages(current => [...current, optimistic]);
 
     try {
       const { data, error: sendError } = await createClient()
         .from('messages')
-        .insert({ match_id: matchId, sender_id: userId, body })
-        .select('id, match_id, sender_id, body, created_at')
+        .insert({
+          match_id: matchId,
+          sender_id: userId,
+          body,
+          reply_to_id: replyTarget && !replyTarget.id.startsWith('temp-') ? replyTarget.id : null,
+        })
+        .select('id, match_id, sender_id, body, reply_to_id, created_at')
         .single();
       if (sendError) throw sendError;
       const sent = data as Message;
@@ -420,7 +1090,10 @@ export default function ConversationPage() {
       }
     } catch (e) {
       setMessages(current => current.filter(m => m.id !== tempId));
-      if (clearComposer) setDraft(body);
+      if (clearComposer) {
+        setDraft(body);
+        if (replyTarget) setReplyingTo(replyTarget);
+      }
       setError(e instanceof Error ? e.message : 'Your message could not be sent.');
     }
   }
@@ -428,6 +1101,71 @@ export default function ConversationPage() {
   function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void deliverMessage(draft, true);
+  }
+
+  async function proposeDateInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!userId || !matchId || busyDate) return;
+    const cleanPlace = datePlace.trim();
+    const parsedWhen = new Date(dateWhen);
+    if (cleanPlace.length < 2) {
+      setError('Enter a spot or neighborhood (at least 2 characters).');
+      return;
+    }
+    if (Number.isNaN(parsedWhen.getTime())) {
+      setError('Choose a valid date and time.');
+      return;
+    }
+
+    setBusyDate(true);
+    setError('');
+    try {
+      const { data, error: inviteError } = await createClient()
+        .from('date_invites')
+        .insert({
+          match_id: matchId,
+          sender_id: userId,
+          activity: dateActivity,
+          place: cleanPlace,
+          proposed_at: parsedWhen.toISOString(),
+          note: dateNote.trim().slice(0, 240) || null,
+        })
+        .select('*')
+        .single();
+      if (inviteError) throw inviteError;
+      const created = data as DateInvite;
+      setDateInvites(curr => (curr.some(i => i.id === created.id) ? curr : [...curr, created]));
+      setDatePlace('');
+      setDateNote('');
+      setDateWhen(defaultDateTimeValue());
+      setDateSheetOpen(false);
+      setNotice('Date invite sent!');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not send date invite.');
+    } finally {
+      setBusyDate(false);
+    }
+  }
+
+  async function respondToDateInvite(inviteId: string, nextStatus: 'accepted' | 'declined' | 'cancelled') {
+    if (!userId || busyInviteId) return;
+    setBusyInviteId(inviteId);
+    setError('');
+    try {
+      const { data, error: rpcError } = await createClient().rpc('respond_date_invite', {
+        p_invite_id: inviteId,
+        p_status: nextStatus,
+      });
+      if (rpcError) throw rpcError;
+      if (data) {
+        const updated = data as DateInvite;
+        setDateInvites(curr => curr.map(i => (i.id === updated.id ? updated : i)));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update this date invite.');
+    } finally {
+      setBusyInviteId(null);
+    }
   }
 
   const isMuted = Boolean(
@@ -598,6 +1336,37 @@ export default function ConversationPage() {
       ]
     : [];
 
+  const messagesById = new Map(messages.map(m => [m.id, m]));
+  const partnerReadMs = partnerLastReadAt ? new Date(partnerLastReadAt).getTime() : 0;
+  let lastSeenOwnMessageId: string | null = null;
+  if (partnerReadMs > 0) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.sender_id === userId && !m.id.startsWith('temp-')) {
+        const msgMs = new Date(m.created_at).getTime();
+        if (msgMs <= partnerReadMs) {
+          lastSeenOwnMessageId = m.id;
+          break;
+        }
+      }
+    }
+  }
+
+  const timelineItems: TimelineItem[] = [
+    ...messages.map(message => ({
+      kind: 'message' as const,
+      id: `msg-${message.id}`,
+      created_at: message.created_at,
+      message,
+    })),
+    ...dateInvites.map(invite => ({
+      kind: 'invite' as const,
+      id: `invite-${invite.id}`,
+      created_at: invite.created_at,
+      invite,
+    })),
+  ].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
   if (loading) {
     return (
       <div className="member-shell">
@@ -628,6 +1397,8 @@ export default function ConversationPage() {
 
   return (
     <div className="dm-screen">
+      <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
+
       <header className="dm-header">
         <Link href="/matches" className="dm-back-btn" aria-label="Back to messages">
           <svg
@@ -674,77 +1445,141 @@ export default function ConversationPage() {
         )}
 
         {person && (
-          <div className="inbox-menu-wrap dm-menu-wrap">
+          <div className="dm-header-actions">
             <button
               type="button"
-              className="dm-dots-btn"
-              aria-label={`Chat actions for ${person.display_name}`}
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen(open => !open)}
+              className="dm-call-btn"
+              disabled={callState !== 'idle'}
+              onClick={() => void startVibeCall('audio')}
+              aria-label={`Start 5-minute audio Vibe Check with ${firstName}`}
+              title="5-min audio Vibe Check"
             >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <circle cx="5" cy="12" r="1.9" />
-                <circle cx="12" cy="12" r="1.9" />
-                <circle cx="19" cy="12" r="1.9" />
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
               </svg>
             </button>
-            {menuOpen && (
-              <div className="inbox-popover" role="menu" aria-label="Chat safety options">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setDetailOpen(true);
-                  }}
-                >
-                  View profile
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    toggleMute();
-                  }}
-                >
-                  {isMuted ? 'Unmute' : 'Mute'}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setUnmatchOpen(true);
-                  }}
-                >
-                  Unmatch
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setBlockOpen(true);
-                  }}
-                >
-                  Block
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setReportOpen(true);
-                  }}
-                >
-                  Report
-                </button>
-              </div>
-            )}
+
+            <button
+              type="button"
+              className="dm-call-btn"
+              disabled={callState !== 'idle'}
+              onClick={() => void startVibeCall('video')}
+              aria-label={`Start 5-minute video Vibe Check with ${firstName}`}
+              title="5-min video Vibe Check"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="23 7 16 12 23 17 23 7" />
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              className="dm-date-trigger-btn"
+              onClick={() => setDateSheetOpen(true)}
+              aria-label={`Plan a date with ${firstName}`}
+              title="Plan a date"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
+              <span>Plan date</span>
+            </button>
+
+            <div className="inbox-menu-wrap dm-menu-wrap">
+              <button
+                type="button"
+                className="dm-dots-btn"
+                aria-label={`Chat actions for ${person.display_name}`}
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen(open => !open)}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <circle cx="5" cy="12" r="1.9" />
+                  <circle cx="12" cy="12" r="1.9" />
+                  <circle cx="19" cy="12" r="1.9" />
+                </svg>
+              </button>
+              {menuOpen && (
+                <div className="inbox-popover" role="menu" aria-label="Chat safety options">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setDetailOpen(true);
+                    }}
+                  >
+                    View profile
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      toggleMute();
+                    }}
+                  >
+                    {isMuted ? 'Unmute' : 'Mute'}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setUnmatchOpen(true);
+                    }}
+                  >
+                    Unmatch
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setBlockOpen(true);
+                    }}
+                  >
+                    Block
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setReportOpen(true);
+                    }}
+                  >
+                    Report
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </header>
+
+      {incomingCall && callState === 'ringing-in' && person && (
+        <div className="dm-call-ring-bar" role="status" aria-live="assertive">
+          <div className="dm-call-ring-info">
+            <strong>
+              Incoming {incomingCall.callType === 'video' ? 'video' : 'audio'} Vibe Check from {firstName}
+            </strong>
+            <span>5-minute timer · Stay inside VELO without sharing your phone number</span>
+          </div>
+          <div className="dm-call-ring-actions">
+            <button type="button" className="dm-call-decline-btn" onClick={declineIncomingCall}>
+              Decline
+            </button>
+            <button type="button" className="dm-call-accept-btn" onClick={() => void acceptIncomingCall()}>
+              Accept
+            </button>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <p className="banner-notice dm-notice-banner" role="status">
@@ -797,24 +1632,87 @@ export default function ConversationPage() {
             </button>
           )}
 
-          {messages.length ? (
+          {timelineItems.length ? (
             <div className="dm-thread-list">
-              {messages.map((message, index) => {
-                const isOwn = message.sender_id === userId;
-                const prev = index > 0 ? messages[index - 1] : null;
-                const next = index < messages.length - 1 ? messages[index + 1] : null;
-                const currTs = new Date(message.created_at).getTime();
-                const prevTs = prev ? new Date(prev.created_at).getTime() : 0;
-                const nextTs = next ? new Date(next.created_at).getTime() : 0;
+              {timelineItems.map((item, index) => {
+                if (item.kind === 'invite') {
+                  const invite = item.invite;
+                  const isSender = invite.sender_id === userId;
+                  const canRespond = !isSender && invite.status === 'pending';
+                  const canCancel = isSender && invite.status === 'pending';
 
-                const showTimestamp = index === 0 || currTs - prevTs > 20 * 60 * 1000;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`dm-date-card is-${invite.status}`}
+                      aria-label={`Date invite: ${invite.activity} at ${invite.place}`}
+                    >
+                      <div className="dm-date-card-head">
+                        <span>{invite.activity}</span>
+                        <span className={`dm-date-status is-${invite.status}`}>{invite.status}</span>
+                      </div>
+                      <p className="dm-date-place">{invite.place}</p>
+                      <p className="dm-date-when">{formatDateInviteTime(invite.proposed_at)}</p>
+                      {invite.note && <p className="dm-date-note">{invite.note}</p>}
+
+                      {(canRespond || canCancel) && (
+                        <div className="dm-date-actions">
+                          {canRespond && (
+                            <>
+                              <button
+                                type="button"
+                                className="dm-date-btn is-accept"
+                                disabled={busyInviteId === invite.id}
+                                onClick={() => void respondToDateInvite(invite.id, 'accepted')}
+                              >
+                                {busyInviteId === invite.id ? 'Saving…' : 'Accept'}
+                              </button>
+                              <button
+                                type="button"
+                                className="dm-date-btn"
+                                disabled={busyInviteId === invite.id}
+                                onClick={() => void respondToDateInvite(invite.id, 'declined')}
+                              >
+                                Decline
+                              </button>
+                            </>
+                          )}
+                          {canCancel && (
+                            <button
+                              type="button"
+                              className="dm-date-btn"
+                              disabled={busyInviteId === invite.id}
+                              onClick={() => void respondToDateInvite(invite.id, 'cancelled')}
+                            >
+                              {busyInviteId === invite.id ? 'Cancelling…' : 'Cancel invite'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
+                const message = item.message;
+                const isOwn = message.sender_id === userId;
+                const prevItem = index > 0 ? timelineItems[index - 1] : null;
+                const nextItem = index < timelineItems.length - 1 ? timelineItems[index + 1] : null;
+                const prevMsg = prevItem?.kind === 'message' ? prevItem.message : null;
+                const nextMsg = nextItem?.kind === 'message' ? nextItem.message : null;
+                const currTs = new Date(message.created_at).getTime();
+                const prevTs = prevItem ? new Date(prevItem.created_at).getTime() : 0;
+                const nextTs = nextMsg ? new Date(nextMsg.created_at).getTime() : 0;
+
+                const showTimestamp = index === 0 || currTs - prevTs > 20 * 60 * 1000 || !prevMsg;
                 const nextStartsNewGroup =
-                  !next || next.sender_id !== message.sender_id || nextTs - currTs > 20 * 60 * 1000;
+                  !nextMsg || nextMsg.sender_id !== message.sender_id || nextTs - currTs > 20 * 60 * 1000;
                 const showTail = nextStartsNewGroup;
                 const showAvatar = !isOwn && nextStartsNewGroup;
                 const stamp = formatDayAndTime(message.created_at);
                 const isLiked = Boolean(likedIds[message.id]);
                 const likedByThem = Boolean(likedByThemIds[message.id]);
+                const quotedMsg = message.reply_to_id ? messagesById.get(message.reply_to_id) : undefined;
+                const canUseTools = !message.id.startsWith('temp-');
 
                 return (
                   <div key={message.id} className="dm-msg-block">
@@ -852,8 +1750,41 @@ export default function ConversationPage() {
                         </div>
                       )}
 
+                      {isOwn && canUseTools && (
+                        <div className="dm-msg-tools">
+                          <button
+                            type="button"
+                            className="dm-tool-btn"
+                            aria-label="Reply to message"
+                            title="Reply"
+                            onClick={() => {
+                              setReplyingTo(message);
+                              composerRef.current?.focus();
+                            }}
+                          >
+                            ↩
+                          </button>
+                          <button
+                            type="button"
+                            className="dm-tool-btn is-unsend"
+                            aria-label="Unsend message"
+                            title="Unsend"
+                            disabled={unsendingId === message.id}
+                            onClick={() => void unsendMessage(message.id)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )}
+
                       <div className={`dm-bubble-wrap ${isOwn ? 'is-own' : 'is-them'}`}>
                         <div className={`dm-bubble ${isOwn ? 'is-own' : 'is-them'}`}>
+                          {quotedMsg && (
+                            <div className={`dm-reply-quote ${isOwn ? 'is-own' : 'is-them'}`}>
+                              <small>{quotedMsg.sender_id === userId ? 'You' : firstName}</small>
+                              <span>{quotedMsg.body}</span>
+                            </div>
+                          )}
                           <p>{message.body}</p>
                         </div>
                         {isOwn && likedByThem && (
@@ -883,35 +1814,57 @@ export default function ConversationPage() {
                       </div>
 
                       {!isOwn && (
-                        <button
-                          type="button"
-                          className={`dm-heart-btn${isLiked ? ' is-liked' : ''}`}
-                          onClick={() => void toggleMessageLike(message.id)}
-                          aria-label={isLiked ? 'Unlike message' : 'Like message'}
-                          aria-pressed={isLiked}
-                        >
-                          {isLiked ? (
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="#dc1e0e" aria-hidden="true">
-                              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                            </svg>
-                          ) : (
-                            <svg
-                              width="16"
-                              height="16"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.7"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
-                            >
-                              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-                            </svg>
+                        <>
+                          <button
+                            type="button"
+                            className={`dm-heart-btn${isLiked ? ' is-liked' : ''}`}
+                            onClick={() => void toggleMessageLike(message.id)}
+                            aria-label={isLiked ? 'Unlike message' : 'Like message'}
+                            aria-pressed={isLiked}
+                          >
+                            {isLiked ? (
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="#dc1e0e" aria-hidden="true">
+                                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                              </svg>
+                            ) : (
+                              <svg
+                                width="16"
+                                height="16"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.7"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                              </svg>
+                            )}
+                          </button>
+                          {canUseTools && (
+                            <div className="dm-msg-tools">
+                              <button
+                                type="button"
+                                className="dm-tool-btn"
+                                aria-label="Reply to message"
+                                title="Reply"
+                                onClick={() => {
+                                  setReplyingTo(message);
+                                  composerRef.current?.focus();
+                                }}
+                              >
+                                ↩
+                              </button>
+                            </div>
                           )}
-                        </button>
+                        </>
                       )}
                     </div>
+
+                    {lastSeenOwnMessageId === message.id && (
+                      <p className="dm-seen-receipt">Seen</p>
+                    )}
                   </div>
                 );
               })}
@@ -937,6 +1890,12 @@ export default function ConversationPage() {
               </div>
             </div>
           )}
+
+          {partnerTyping && (
+            <p className="dm-typing-indicator" aria-live="polite">
+              {firstName} is typing…
+            </p>
+          )}
           <div ref={bottomRef} />
         </main>
       )}
@@ -947,12 +1906,33 @@ export default function ConversationPage() {
         </p>
       )}
 
+      {replyingTo && (
+        <div className="dm-pending-bar">
+          <div className="dm-pending-copy">
+            <small>Replying to {replyingTo.sender_id === userId ? 'yourself' : firstName}</small>
+            <span>{replyingTo.body}</span>
+          </div>
+          <button
+            type="button"
+            className="dm-pending-close"
+            onClick={() => setReplyingTo(null)}
+            aria-label="Cancel reply"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       <form className="dm-composer-bar" onSubmit={sendMessage}>
         <div className="dm-input-pill">
           <textarea
             ref={composerRef}
             value={draft}
-            onChange={event => setDraft(event.target.value)}
+            onChange={event => {
+              const value = event.target.value;
+              setDraft(value);
+              broadcastTyping(value.trim().length > 0);
+            }}
             onKeyDown={event => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
@@ -973,6 +1953,184 @@ export default function ConversationPage() {
           )}
         </div>
       </form>
+
+      {callState !== 'idle' && callState !== 'ringing-in' && person && (
+        <div className="dm-call-overlay" role="dialog" aria-modal="true" aria-label="Vibe Check call">
+          <div className="dm-call-topbar">
+            <div>
+              <strong>
+                {callType === 'video' ? 'Video Vibe Check' : 'Audio Vibe Check'} · {firstName}
+              </strong>
+              <span>
+                {callState === 'ringing-out'
+                  ? `Ringing ${firstName}…`
+                  : callState === 'connecting'
+                    ? 'Connecting encrypted media…'
+                    : 'Connected · Protected inside VELO'}
+              </span>
+            </div>
+            <span className={`dm-call-timer${callSecondsLeft <= 45 ? ' is-ending' : ''}`}>
+              {formatCallTimer(callSecondsLeft)}
+            </span>
+          </div>
+
+          <div className="dm-call-stage">
+            {callType === 'video' && (
+              <video
+                ref={remoteVideoRef}
+                className="dm-remote-video"
+                autoPlay
+                playsInline
+                style={{ opacity: hasRemoteVideo ? 1 : 0 }}
+              />
+            )}
+
+            {(callType === 'audio' || !hasRemoteVideo) && (
+              <div className="dm-call-waiting-card">
+                <div className={`dm-call-avatar-lg${callState === 'connected' ? ' is-live' : ''}`}>
+                  {person.avatar_url && !avatarBroken ? (
+                    <Image
+                      unoptimized={!isOptimizableImageUrl(person.avatar_url)}
+                      width={160}
+                      height={160}
+                      src={person.avatar_url}
+                      alt={person.display_name}
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span>{firstName.slice(0, 1).toUpperCase()}</span>
+                  )}
+                </div>
+                <h2>{person.display_name}</h2>
+                <p>
+                  {callState === 'ringing-out'
+                    ? 'Waiting for answer (auto-ends after 5 min max)'
+                    : callState === 'connecting'
+                      ? 'Securing peer connection…'
+                      : 'Voice connected — see if the vibe clicks.'}
+                </p>
+              </div>
+            )}
+
+            {callType === 'video' && (
+              <video ref={localVideoRef} className="dm-local-video" autoPlay muted playsInline />
+            )}
+          </div>
+
+          <div className="dm-call-controls">
+            <button
+              type="button"
+              className={`dm-call-ctrl-btn${callMuted ? ' is-off' : ''}`}
+              onClick={toggleCallMute}
+            >
+              {callMuted ? 'Unmute' : 'Mute'}
+            </button>
+            {callType === 'video' && (
+              <button
+                type="button"
+                className={`dm-call-ctrl-btn${callCameraOff ? ' is-off' : ''}`}
+                onClick={toggleCallCamera}
+              >
+                {callCameraOff ? 'Cam on' : 'Cam off'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="dm-call-ctrl-btn is-end"
+              onClick={() => endCall('Vibe Check call ended.')}
+            >
+              End call
+            </button>
+          </div>
+        </div>
+      )}
+
+      {dateSheetOpen && person && (
+        <div
+          className="report-backdrop is-sheet"
+          role="presentation"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget && !busyDate) setDateSheetOpen(false);
+          }}
+        >
+          <section className="report-dialog is-sheet" role="dialog" aria-modal="true" aria-labelledby="chat-date-title">
+            <span className="settings-modal-handle" aria-hidden="true" />
+            <div className="settings-modal-head">
+              <h2 id="chat-date-title">Plan a date with {firstName}</h2>
+              <button
+                className="report-close"
+                type="button"
+                onClick={() => setDateSheetOpen(false)}
+                disabled={busyDate}
+                aria-label="Close date planner"
+              >
+                ×
+              </button>
+            </div>
+            <p className="report-lead">
+              Send a low-pressure invite right inside your thread so both of you can confirm the plan.
+            </p>
+            <form className="dm-date-form" onSubmit={proposeDateInvite}>
+              <div className="dm-date-activity-row" role="group" aria-label="Activity">
+                {DATE_ACTIVITIES.map(act => (
+                  <button
+                    key={act}
+                    type="button"
+                    className={`dm-date-activity-btn${dateActivity === act ? ' active' : ''}`}
+                    onClick={() => setDateActivity(act)}
+                  >
+                    {act}
+                  </button>
+                ))}
+              </div>
+              <label className="field">
+                <span>Spot or neighborhood</span>
+                <input
+                  type="text"
+                  value={datePlace}
+                  onChange={e => setDatePlace(e.target.value)}
+                  placeholder={`e.g. Spring Valley Coffee, ${person.city}`}
+                  minLength={2}
+                  maxLength={120}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>When</span>
+                <input
+                  type="datetime-local"
+                  value={dateWhen}
+                  onChange={e => setDateWhen(e.target.value)}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Note (optional)</span>
+                <input
+                  type="text"
+                  value={dateNote}
+                  onChange={e => setDateNote(e.target.value)}
+                  placeholder="First round is on me"
+                  maxLength={240}
+                />
+              </label>
+              <div className="report-dialog-buttons is-full">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setDateSheetOpen(false)}
+                  disabled={busyDate}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn-dark-pill" disabled={busyDate}>
+                  {busyDate ? 'Sending…' : 'Send invite'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
 
       {detailOpen && person && (
         <MemberProfileModal
