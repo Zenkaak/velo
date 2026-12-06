@@ -880,16 +880,6 @@ export default function SettingsView({
           />
         </div>
         <div className="settings-menu-row is-compact">
-          <span className="settings-row-label">Push Alerts</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.pushAlerts}
-            className={`velo-switch${settings.pushAlerts ? ' on' : ''}`}
-            onClick={() => onSettingsChange({ ...settings, pushAlerts: !settings.pushAlerts })}
-          />
-        </div>
-        <div className="settings-menu-row is-compact">
           <span className="settings-row-label">SMS</span>
           <button
             type="button"
