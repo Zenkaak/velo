@@ -11,6 +11,7 @@ import ReportDialog from '@/components/ReportDialog';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
 import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 import { ChatThreadSkeleton } from '@/components/VeloLoader';
+import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
@@ -20,7 +21,21 @@ import {
   type VeloSettingsState,
 } from '@/lib/velo-local';
 
-type Message = { id: string; match_id: string; sender_id: string; body: string; created_at: string };
+type Message = {
+  id: string;
+  match_id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+  liked_by_me?: boolean;
+  liked_by_them?: boolean;
+};
+type MessageReactionRow = {
+  message_id: string;
+  user_id: string;
+  reaction?: string;
+  created_at?: string;
+};
 type PersonExtras = {
   zodiac?: string;
   lookingForGoal?: string;
@@ -31,15 +46,43 @@ type Person = MemberProfileModalData & {
   interests?: string[];
   profile_extras?: PersonExtras;
 };
+type QuickOpenerCategory = 'Vibes' | 'Dates' | 'Flirty' | 'Music';
+type GiphyGif = { id: string; title: string; url: string };
 
-const QUICK_GIFS = [
-  { label: '☕ Coffee walk?', sub: 'Casual first meet', text: '☕ Coffee walk this week? I know a great sunny spot.' },
-  { label: '✨ Instant vibe', sub: 'Warm hello', text: '✨ Hey! Instant good energy from your profile.' },
-  { label: '🥂 Weekend drinks?', sub: 'Date night', text: '🥂 Down for rooftop drinks or dinner this weekend?' },
-  { label: '🎵 Top track', sub: 'Music opener', text: '🎵 Send me the track you currently have on repeat!' },
-  { label: '😂 Made me laugh', sub: 'Reaction', text: '😂 Okay your prompt legitimately made me laugh.' },
-  { label: '🔥 10/10 energy', sub: 'Compliment', text: '🔥 10/10 energy—so glad we matched!' },
+const QUICK_GIFS: Array<{
+  label: string;
+  sub: string;
+  category: QuickOpenerCategory;
+  text: string;
+}> = [
+  { label: '☕ Coffee walk?', sub: 'Casual first meet', category: 'Dates', text: '☕ Coffee walk this week? I know a great sunny spot.' },
+  { label: '✨ Instant vibe', sub: 'Warm hello', category: 'Vibes', text: '✨ Hey! Instant good energy from your profile.' },
+  { label: '🥂 Weekend drinks?', sub: 'Date night', category: 'Dates', text: '🥂 Down for rooftop drinks or dinner this weekend?' },
+  { label: '🎵 Top track', sub: 'Music opener', category: 'Music', text: '🎵 Send me the track you currently have on repeat!' },
+  { label: '😂 Made me laugh', sub: 'Reaction', category: 'Vibes', text: '😂 Okay your prompt legitimately made me laugh.' },
+  { label: '🔥 10/10 energy', sub: 'Compliment', category: 'Flirty', text: '🔥 10/10 energy—so glad we matched!' },
+  { label: '🎧 Live music?', sub: 'Acoustic set', category: 'Music', text: '🎧 Favorite live gig or album you’ve played lately?' },
+  { label: '💘 Bold move', sub: 'Playful spark', category: 'Flirty', text: '💘 Not to rush things, but our vibe check already passed.' },
+  { label: '🌮 Street food', sub: 'Foodie plan', category: 'Dates', text: '🌮 Best tacos or brunch spot in town — your pick?' },
+  { label: '🙌 Say less', sub: 'Hyped reaction', category: 'Vibes', text: '🙌 Say less — I’m already smiling at that.' },
 ];
+
+const GIF_CATEGORIES: Array<'All' | 'GIFs' | QuickOpenerCategory> = ['All', 'GIFs', 'Vibes', 'Dates', 'Flirty', 'Music'];
+
+function parseGifMessage(body: string): string | null {
+  const match = /^\[gif:(https:\/\/[^\s\]]+)\]$/i.exec(body.trim());
+  if (!match) return null;
+  try {
+    const parsed = new URL(match[1]);
+    return parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatMessagePreview(body: string): string {
+  return parseGifMessage(body) ? 'Sent a GIF' : body;
+}
 
 const ZODIAC_GLYPHS: Record<string, string> = {
   Aries: '♈',
@@ -122,47 +165,74 @@ export default function ConversationPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [matchedAt, setMatchedAt] = useState<string | null>(null);
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
+  const [likedByThemIds, setLikedByThemIds] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState('');
   const [gifTrayOpen, setGifTrayOpen] = useState(false);
+  const [gifQuery, setGifQuery] = useState('');
+  const [gifCategory, setGifCategory] = useState<'All' | 'GIFs' | QuickOpenerCategory>('All');
+  const [giphyEnabled, setGiphyEnabled] = useState(false);
+  const [giphyResults, setGiphyResults] = useState<GiphyGif[]>([]);
+  const [giphyLoading, setGiphyLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
+  const [unmatchOpen, setUnmatchOpen] = useState(false);
   const [busyBlock, setBusyBlock] = useState(false);
+  const [busyUnmatch, setBusyUnmatch] = useState(false);
   const [notice, setNotice] = useState('');
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const accessTokenRef = useRef<string | null>(null);
+  const messageIdsRef = useRef<Set<string>>(new Set());
   const bottomRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (!matchId || typeof window === 'undefined') return;
-    try {
-      const raw = window.localStorage.getItem(`velo_msg_likes_${matchId}`);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Record<string, boolean>;
-        if (parsed && typeof parsed === 'object') setLikedIds(parsed);
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }, [matchId]);
+    messageIdsRef.current = new Set(messages.map(m => m.id));
+  }, [messages]);
 
-  function toggleMessageLike(messageId: string) {
+  async function toggleMessageLike(messageId: string) {
+    if (!userId || messageId.startsWith('temp-')) return;
+    const prevLiked = Boolean(likedIds[messageId]);
+    const nextLiked = !prevLiked;
+
     setLikedIds(curr => {
-      const next = { ...curr, [messageId]: !curr[messageId] };
-      if (!next[messageId]) delete next[messageId];
-      if (matchId && typeof window !== 'undefined') {
-        try {
-          window.localStorage.setItem(`velo_msg_likes_${matchId}`, JSON.stringify(next));
-        } catch {
-          // Ignore storage errors
-        }
-      }
-      return next;
+      const copy = { ...curr };
+      if (nextLiked) copy[messageId] = true;
+      else delete copy[messageId];
+      return copy;
     });
+
+    try {
+      const supabase = createClient();
+      if (nextLiked) {
+        const { error: upsertError } = await supabase
+          .from('message_reactions')
+          .upsert(
+            { message_id: messageId, user_id: userId, reaction: 'heart' },
+            { onConflict: 'message_id,user_id' }
+          );
+        if (upsertError) throw upsertError;
+      } else {
+        const { error: deleteError } = await supabase
+          .from('message_reactions')
+          .delete()
+          .eq('message_id', messageId)
+          .eq('user_id', userId);
+        if (deleteError) throw deleteError;
+      }
+    } catch (e) {
+      setLikedIds(curr => {
+        const rollback = { ...curr };
+        if (prevLiked) rollback[messageId] = true;
+        else delete rollback[messageId];
+        return rollback;
+      });
+      setError(e instanceof Error ? e.message : 'Could not update your message reaction.');
+    }
   }
 
   const loadConversation = useCallback(async () => {
@@ -198,12 +268,32 @@ export default function ConversationPage() {
         : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
       setSettings(loadedSettings);
 
-      const payload = bundleRes.data as { person?: Person; messages?: Message[] };
+      const payload = bundleRes.data as {
+        matched_at?: string | null;
+        person?: Person;
+        messages?: Message[];
+        reactions?: MessageReactionRow[];
+      };
       if (!payload.person) throw new Error('This member profile is unavailable.');
 
       setPerson(payload.person);
+      setMatchedAt(payload.matched_at ?? null);
       setAvatarBroken(false);
-      setMessages(payload.messages ?? []);
+      const msgs = payload.messages ?? [];
+      setMessages(msgs);
+
+      const nextMine: Record<string, boolean> = {};
+      const nextTheirs: Record<string, boolean> = {};
+      for (const msg of msgs) {
+        if (msg.liked_by_me) nextMine[msg.id] = true;
+        if (msg.liked_by_them) nextTheirs[msg.id] = true;
+      }
+      for (const reaction of payload.reactions ?? []) {
+        if (reaction.user_id === user.id) nextMine[reaction.message_id] = true;
+        else nextTheirs[reaction.message_id] = true;
+      }
+      setLikedIds(nextMine);
+      setLikedByThemIds(nextTheirs);
 
       const { error: readError } = await supabase.from('conversation_reads').upsert(
         {
@@ -245,6 +335,36 @@ export default function ConversationPage() {
   }, [loadConversation]);
 
   useEffect(() => {
+    if (!gifTrayOpen || !accessTokenRef.current) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const token = accessTokenRef.current;
+      if (!token || cancelled) return;
+      setGiphyLoading(true);
+      const q = gifQuery.trim();
+      fetch(`/api/gifs${q ? `?q=${encodeURIComponent(q)}` : ''}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then(res => (res.ok ? res.json() : { enabled: false, results: [] }))
+        .then((data: { enabled?: boolean; results?: GiphyGif[] }) => {
+          if (cancelled) return;
+          setGiphyEnabled(Boolean(data.enabled));
+          setGiphyResults(Array.isArray(data.results) ? data.results : []);
+        })
+        .catch(() => {
+          if (!cancelled) setGiphyResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setGiphyLoading(false);
+        });
+    }, gifQuery.trim() ? 260 : 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [gifTrayOpen, gifQuery]);
+
+  useEffect(() => {
     if (!matchId || matchId === 'team-velo' || !userId) return;
     const supabase = createClient();
     const channel = supabase
@@ -271,6 +391,50 @@ export default function ConversationPage() {
               },
               { onConflict: 'match_id,user_id' }
             );
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'message_reactions',
+        },
+        payload => {
+          const row = payload.new as MessageReactionRow;
+          if (!row?.message_id || !messageIdsRef.current.has(row.message_id)) return;
+          if (row.user_id === userId) {
+            setLikedIds(curr => (curr[row.message_id] ? curr : { ...curr, [row.message_id]: true }));
+          } else {
+            setLikedByThemIds(curr => (curr[row.message_id] ? curr : { ...curr, [row.message_id]: true }));
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'message_reactions',
+        },
+        payload => {
+          const oldRow = payload.old as Partial<MessageReactionRow>;
+          if (!oldRow?.message_id || !messageIdsRef.current.has(oldRow.message_id)) return;
+          if (oldRow.user_id === userId) {
+            setLikedIds(curr => {
+              if (!curr[oldRow.message_id!]) return curr;
+              const copy = { ...curr };
+              delete copy[oldRow.message_id!];
+              return copy;
+            });
+          } else {
+            setLikedByThemIds(curr => {
+              if (!curr[oldRow.message_id!]) return curr;
+              const copy = { ...curr };
+              delete copy[oldRow.message_id!];
+              return copy;
+            });
           }
         }
       )
@@ -321,9 +485,10 @@ export default function ConversationPage() {
             Authorization: `Bearer ${accessTokenRef.current}`,
           },
           body: JSON.stringify({
+            type: 'new_message',
             match_id: matchId,
             message_id: sent.id,
-            preview: sent.body,
+            preview: formatMessagePreview(sent.body),
           }),
         }).catch(() => undefined);
       }
@@ -364,6 +529,24 @@ export default function ConversationPage() {
         ? `Notifications unmuted for ${person.display_name.split(' ')[0]}.`
         : `${person.display_name.split(' ')[0]} is muted. You can still message anytime.`
     );
+  }
+
+  async function confirmUnmatch() {
+    if (!matchId || !userId) return;
+    setBusyUnmatch(true);
+    setError('');
+    try {
+      const { error: unmatchError } = await createClient().rpc('unmatch_member', {
+        p_match_id: matchId,
+      });
+      if (unmatchError) throw unmatchError;
+      setUnmatchOpen(false);
+      router.replace('/matches');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not unmatch right now.');
+    } finally {
+      setBusyUnmatch(false);
+    }
   }
 
   async function confirmBlock() {
@@ -479,7 +662,19 @@ export default function ConversationPage() {
   const personLookingFor =
     typeof person?.profile_extras?.lookingForGoal === 'string' ? person.profile_extras.lookingForGoal.trim() : '';
   const personInterests = Array.isArray(person?.interests) ? person.interests.filter(Boolean).slice(0, 3) : [];
-  const matchedDateStr = formatShortDate(messages[0]?.created_at);
+  const matchedDateStr = formatShortDate(matchedAt || messages[0]?.created_at);
+
+  const normalizedGifQuery = gifQuery.trim().toLowerCase();
+  const filteredQuickOpeners = QUICK_GIFS.filter(item => {
+    if (gifCategory === 'GIFs') return false;
+    if (gifCategory !== 'All' && item.category !== gifCategory) return false;
+    if (!normalizedGifQuery) return true;
+    return (
+      item.label.toLowerCase().includes(normalizedGifQuery) ||
+      item.sub.toLowerCase().includes(normalizedGifQuery) ||
+      item.text.toLowerCase().includes(normalizedGifQuery)
+    );
+  });
 
   const starters = person
     ? [
@@ -547,7 +742,7 @@ export default function ConversationPage() {
             <span className="dm-header-avatar">
               {person.avatar_url && !avatarBroken ? (
                 <Image
-                  unoptimized
+                  unoptimized={!isOptimizableImageUrl(person.avatar_url)}
                   width={120}
                   height={120}
                   src={person.avatar_url}
@@ -600,6 +795,16 @@ export default function ConversationPage() {
                   }}
                 >
                   {isMuted ? 'Unmute' : 'Mute'}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setUnmatchOpen(true);
+                  }}
+                >
+                  Unmatch
                 </button>
                 <button
                   type="button"
@@ -695,6 +900,8 @@ export default function ConversationPage() {
                 const showAvatar = !isOwn && nextStartsNewGroup;
                 const stamp = formatDayAndTime(message.created_at);
                 const isLiked = Boolean(likedIds[message.id]);
+                const likedByThem = Boolean(likedByThemIds[message.id]);
+                const gifUrl = parseGifMessage(message.body);
 
                 return (
                   <div key={message.id} className="dm-msg-block">
@@ -716,7 +923,7 @@ export default function ConversationPage() {
                             >
                               {person.avatar_url && !avatarBroken ? (
                                 <Image
-                                  unoptimized
+                                  unoptimized={!isOptimizableImageUrl(person.avatar_url)}
                                   width={64}
                                   height={64}
                                   src={person.avatar_url}
@@ -733,10 +940,29 @@ export default function ConversationPage() {
                       )}
 
                       <div className={`dm-bubble-wrap ${isOwn ? 'is-own' : 'is-them'}`}>
-                        <div className={`dm-bubble ${isOwn ? 'is-own' : 'is-them'}`}>
-                          <p>{message.body}</p>
+                        <div className={`dm-bubble ${isOwn ? 'is-own' : 'is-them'}${gifUrl ? ' is-gif' : ''}`}>
+                          {gifUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              className="dm-bubble-gif"
+                              src={gifUrl}
+                              alt="GIF reaction"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <p>{message.body}</p>
+                          )}
                         </div>
-                        {showTail && (
+                        {isOwn && likedByThem && (
+                          <span
+                            className="dm-sent-liked-badge"
+                            aria-label={`${firstName} liked your message`}
+                            title={`${firstName} liked this`}
+                          >
+                            ♥
+                          </span>
+                        )}
+                        {showTail && !gifUrl && (
                           <svg
                             className={`dm-bubble-tail ${isOwn ? 'is-own' : 'is-them'}`}
                             width="13"
@@ -757,7 +983,7 @@ export default function ConversationPage() {
                         <button
                           type="button"
                           className={`dm-heart-btn${isLiked ? ' is-liked' : ''}`}
-                          onClick={() => toggleMessageLike(message.id)}
+                          onClick={() => void toggleMessageLike(message.id)}
                           aria-label={isLiked ? 'Unlike message' : 'Like message'}
                           aria-pressed={isLiked}
                         >
@@ -819,18 +1045,74 @@ export default function ConversationPage() {
       )}
 
       {gifTrayOpen && (
-        <div className="dm-gif-tray" aria-label="Quick Openers and GIF Reactions">
-          {QUICK_GIFS.map(item => (
-            <button
-              key={item.label}
-              type="button"
-              className="chat-gif-tile"
-              onClick={() => void deliverMessage(item.text)}
-            >
-              <strong>{item.label}</strong>
-              <span>{item.sub}</span>
-            </button>
-          ))}
+        <div className="dm-gif-tray-panel" aria-label="Quick Openers and GIF Reactions">
+          <div className="dm-gif-tray-controls">
+            <input
+              type="search"
+              className="dm-gif-search"
+              value={gifQuery}
+              onChange={e => setGifQuery(e.target.value)}
+              placeholder={giphyEnabled ? 'Search GIFs or openers...' : 'Search quick openers...'}
+              aria-label="Search GIFs or quick openers"
+            />
+            <div className="dm-gif-cats" role="tablist" aria-label="Opener categories">
+              {GIF_CATEGORIES.filter(cat => cat !== 'GIFs' || giphyEnabled).map(cat => (
+                <button
+                  key={cat}
+                  type="button"
+                  role="tab"
+                  aria-selected={gifCategory === cat}
+                  className={`dm-gif-cat-btn${gifCategory === cat ? ' active' : ''}`}
+                  onClick={() => setGifCategory(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {giphyEnabled && (gifCategory === 'All' || gifCategory === 'GIFs') && (
+            <div className="dm-giphy-strip" aria-label="Animated GIFs">
+              {giphyLoading ? (
+                <span className="dm-gif-hint">Loading GIFs…</span>
+              ) : giphyResults.length ? (
+                giphyResults.map(gif => (
+                  <button
+                    key={gif.id}
+                    type="button"
+                    className="dm-giphy-tile"
+                    onClick={() => void deliverMessage(`[gif:${gif.url}]`)}
+                    aria-label={`Send ${gif.title}`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={gif.url} alt={gif.title} loading="lazy" />
+                  </button>
+                ))
+              ) : gifCategory === 'GIFs' ? (
+                <span className="dm-gif-hint">No matching GIFs right now.</span>
+              ) : null}
+            </div>
+          )}
+
+          {gifCategory !== 'GIFs' && (
+            <div className="dm-gif-tray">
+              {filteredQuickOpeners.length ? (
+                filteredQuickOpeners.map(item => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="chat-gif-tile"
+                    onClick={() => void deliverMessage(item.text)}
+                  >
+                    <strong>{item.label}</strong>
+                    <span>{item.sub}</span>
+                  </button>
+                ))
+              ) : (
+                <p className="dm-gif-hint">No matching quick openers.</p>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -874,6 +1156,10 @@ export default function ConversationPage() {
         <MemberProfileModal
           member={person}
           onClose={() => setDetailOpen(false)}
+          onUnmatch={() => {
+            setDetailOpen(false);
+            setUnmatchOpen(true);
+          }}
           onReport={() => {
             setDetailOpen(false);
             setReportOpen(true);
@@ -891,6 +1177,55 @@ export default function ConversationPage() {
           onClose={() => setReportOpen(false)}
           onSubmit={submitReport}
         />
+      )}
+
+      {unmatchOpen && person && (
+        <div
+          className="report-backdrop is-sheet"
+          role="presentation"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget && !busyUnmatch) setUnmatchOpen(false);
+          }}
+        >
+          <section className="report-dialog is-sheet" role="dialog" aria-modal="true" aria-labelledby="chat-unmatch-title">
+            <span className="settings-modal-handle" aria-hidden="true" />
+            <div className="settings-modal-head">
+              <h2 id="chat-unmatch-title">Unmatch {firstName}?</h2>
+              <button
+                className="report-close"
+                type="button"
+                onClick={() => setUnmatchOpen(false)}
+                disabled={busyUnmatch}
+                aria-label="Close unmatch confirmation"
+              >
+                ×
+              </button>
+            </div>
+            <p className="report-lead">
+              This will permanently remove your match and conversation history with {firstName}. They will not be blocked.
+            </p>
+            <div className="report-dialog-foot">
+              <div className="report-dialog-buttons is-full">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setUnmatchOpen(false)}
+                  disabled={busyUnmatch}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-dark-pill"
+                  onClick={() => void confirmUnmatch()}
+                  disabled={busyUnmatch}
+                >
+                  {busyUnmatch ? 'Unmatching…' : `Unmatch ${firstName}`}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
       )}
 
       {blockOpen && person && (

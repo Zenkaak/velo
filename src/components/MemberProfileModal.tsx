@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import { isSafeImageUrl } from '@/lib/velo-local';
+import { isOptimizableImageUrl } from '@/lib/image-optimize';
 
 export type MemberProfileExtrasData = {
   height?: string | null;
@@ -86,6 +87,7 @@ export default function MemberProfileModal({
   onPass,
   onFirstImpression,
   onMessage,
+  onUnmatch,
   onReport,
   onBlock,
 }: {
@@ -99,6 +101,7 @@ export default function MemberProfileModal({
   onPass?: () => void;
   onFirstImpression?: () => void;
   onMessage?: () => void;
+  onUnmatch?: () => void;
   onReport?: () => void;
   onBlock?: () => void;
 }) {
@@ -221,7 +224,10 @@ export default function MemberProfileModal({
         <div className="member-detail-scroll">
           <div className="member-detail-gallery">
             {activePhoto && !brokenUrls[activePhoto] ? (
-              <Image unoptimized width={1200} height={1200}
+              <Image
+                unoptimized={!isOptimizableImageUrl(activePhoto)}
+                width={1200}
+                height={1200}
                 src={activePhoto}
                 alt={`${member.display_name} photo ${photoIndex + 1}`}
                 referrerPolicy="no-referrer"
@@ -275,7 +281,14 @@ export default function MemberProfileModal({
                   className={`member-detail-thumb${idx === photoIndex ? ' active' : ''}`}
                   onClick={() => setPhotoIndex(idx)}
                 >
-                  <Image unoptimized width={1200} height={1200} src={url} alt="" referrerPolicy="no-referrer" />
+                  <Image
+                    unoptimized={!isOptimizableImageUrl(url)}
+                    width={160}
+                    height={160}
+                    src={url}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                  />
                 </button>
               ))}
             </div>
@@ -377,8 +390,13 @@ export default function MemberProfileModal({
             </div>
           )}
 
-          {(onReport || onBlock) && (
+          {(onUnmatch || onReport || onBlock) && (
             <div className="member-detail-safety">
+              {onUnmatch && (
+                <button type="button" className="btn-text-action" onClick={onUnmatch}>
+                  Unmatch {member.display_name.split(' ')[0]}
+                </button>
+              )}
               {onReport && (
                 <button type="button" className="btn-text-action" onClick={onReport}>
                   Report {member.display_name.split(' ')[0]}

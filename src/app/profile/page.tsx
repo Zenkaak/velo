@@ -17,6 +17,7 @@ import {
 } from '@/lib/member-settings';
 import { ProfilePageSkeleton, SettingsSkeleton } from '@/components/VeloLoader';
 import MyPhotosEditor from '@/components/MyPhotosEditor';
+import { isOptimizableImageUrl, optimizePhotoFile } from '@/lib/image-optimize';
 import type { HighlightPickerKey, InterestTabKey } from '@/components/InterestTabsSheet';
 import {
   DEFAULT_PREFS,
@@ -192,15 +193,16 @@ export default function ProfilePage() {
     if (!PHOTO_TYPES.includes(file.type) || file.size > MAX_PHOTO_SIZE) {
       throw new Error('Choose a JPG, PNG, or WebP photo up to 5 MB.');
     }
+    const prepared = await optimizePhotoFile(file, { maxDimension: 1280, quality: 0.82 });
     const supabase = createClient();
-    const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const extension = prepared.type === 'image/png' ? 'png' : prepared.type === 'image/webp' ? 'webp' : 'jpg';
     const path =
       folder === 'main'
         ? `${profile.id}/${safeRandomId()}.${extension}`
         : `${profile.id}/extras/${safeRandomId()}.${extension}`;
     const { data: uploaded, error: uploadError } = await supabase.storage
       .from('profile-photos')
-      .upload(path, file, { cacheControl: '3600', contentType: file.type, upsert: false });
+      .upload(path, prepared, { cacheControl: '3600', contentType: prepared.type, upsert: false });
     if (uploadError) throw uploadError;
     const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
     return publicData.publicUrl;
@@ -488,14 +490,15 @@ export default function ProfilePage() {
     setPreviewError(false);
 
     if (!profile?.id) return;
-    setMessage('Saving your main profile photo…');
+    setMessage('Optimizing & saving your main profile photo…');
     try {
+      const prepared = await optimizePhotoFile(file, { maxDimension: 1280, quality: 0.82 });
       const supabase = createClient();
-      const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+      const extension = prepared.type === 'image/png' ? 'png' : prepared.type === 'image/webp' ? 'webp' : 'jpg';
       const path = `${profile.id}/${safeRandomId()}.${extension}`;
       const { data: uploaded, error: uploadError } = await supabase.storage
         .from('profile-photos')
-        .upload(path, file, { cacheControl: '3600', contentType: file.type, upsert: false });
+        .upload(path, prepared, { cacheControl: '3600', contentType: prepared.type, upsert: false });
       if (uploadError) throw uploadError;
       const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
       const avatarUrl = publicData.publicUrl;
@@ -537,11 +540,12 @@ export default function ProfilePage() {
       const supabase = createClient();
       let avatarUrl = profile.avatar_url ?? '';
       if (photo) {
-        const extension = photo.type === 'image/png' ? 'png' : photo.type === 'image/webp' ? 'webp' : 'jpg';
+        const prepared = await optimizePhotoFile(photo, { maxDimension: 1280, quality: 0.82 });
+        const extension = prepared.type === 'image/png' ? 'png' : prepared.type === 'image/webp' ? 'webp' : 'jpg';
         const path = `${profile.id}/${safeRandomId()}.${extension}`;
         const { data: uploaded, error: uploadError } = await supabase.storage
           .from('profile-photos')
-          .upload(path, photo, { cacheControl: '3600', contentType: photo.type, upsert: false });
+          .upload(path, prepared, { cacheControl: '3600', contentType: prepared.type, upsert: false });
         if (uploadError) throw uploadError;
         const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
         avatarUrl = publicData.publicUrl;
@@ -777,7 +781,7 @@ export default function ProfilePage() {
                     alt="Live preview of your discovery card"
                     fill
                     sizes="390px"
-                    unoptimized
+                    unoptimized={!isOptimizableImageUrl(preview)}
                     referrerPolicy="no-referrer"
                     style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                     onError={() => setPreviewError(true)}
@@ -841,7 +845,7 @@ export default function ProfilePage() {
                       alt={name.trim() || 'Your avatar'}
                       fill
                       sizes="48px"
-                      unoptimized
+                      unoptimized={!isOptimizableImageUrl(preview)}
                       referrerPolicy="no-referrer"
                       style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                       onError={() => setPreviewError(true)}
@@ -1025,7 +1029,7 @@ export default function ProfilePage() {
                       alt="Primary profile photo"
                       fill
                       sizes="140px"
-                      unoptimized
+                      unoptimized={!isOptimizableImageUrl(preview)}
                       referrerPolicy="no-referrer"
                       style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                       onError={() => setPreviewError(true)}
@@ -1058,7 +1062,7 @@ export default function ProfilePage() {
                       >
                         {!isBroken ? (
                           <Image
-                            unoptimized
+                            unoptimized={!isOptimizableImageUrl(extraUrl)}
                             fill
                             sizes="140px"
                             src={extraUrl}

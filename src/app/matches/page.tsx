@@ -22,6 +22,7 @@ import {
 } from '@/lib/velo-local';
 import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 import { VeloMark } from '@/components/VeloLogo';
+import { isOptimizableImageUrl } from '@/lib/image-optimize';
 
 type MatchRow = { id: string; user_one: string; user_two: string; created_at: string };
 type Person = MemberProfileModalData & {
@@ -29,7 +30,17 @@ type Person = MemberProfileModalData & {
   city: string;
 };
 type MessageSummary = { match_id: string; sender_id: string; body: string; created_at: string };
-type MatchCard = MatchRow & { person: Person; latestMessage: MessageSummary | null; unreadCount: number };
+type ReactionSummary = { message_id: string; user_id: string; reaction: string; created_at: string };
+type MatchCard = MatchRow & {
+  person: Person;
+  latestMessage: MessageSummary | null;
+  latestReaction?: ReactionSummary | null;
+  unreadCount: number;
+};
+
+function formatInboxMessageBody(body: string): string {
+  return /^\[gif:https:\/\/[^\s\]]+\]$/i.test(body.trim()) ? 'Sent a GIF' : body;
+}
 
 export default function MatchesPage() {
   const router = useRouter();
@@ -37,6 +48,7 @@ export default function MatchesPage() {
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [busyBlock, setBusyBlock] = useState(false);
+  const [busyUnmatch, setBusyUnmatch] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -49,6 +61,7 @@ export default function MatchesPage() {
   const [detailMatch, setDetailMatch] = useState<MatchCard | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
+  const [unmatchingMatch, setUnmatchingMatch] = useState<MatchCard | null>(null);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
   const [upgradeTierOpen, setUpgradeTierOpen] = useState(false);
@@ -142,6 +155,12 @@ export default function MatchesPage() {
           .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => {
             void load(false);
           })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, () => {
+            void load(false);
+          })
+          .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'matches' }, () => {
+            void load(false);
+          })
           .subscribe();
       });
     } catch {
@@ -152,6 +171,26 @@ export default function MatchesPage() {
       if (supabase && channel) void supabase.removeChannel(channel);
     };
   }, [load]);
+
+  async function confirmUnmatch(match: MatchCard) {
+    setBusyUnmatch(true);
+    setError('');
+    try {
+      const supabase = createClient();
+      const { error: unmatchError } = await supabase.rpc('unmatch_member', {
+        p_match_id: match.id,
+      });
+      if (unmatchError) throw unmatchError;
+      setMatches(current => current.filter(item => item.id !== match.id));
+      setDetailMatch(curr => (curr?.id === match.id ? null : curr));
+      setNotice(`Unmatched ${match.person.display_name.split(' ')[0]}.`);
+      setUnmatchingMatch(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not unmatch this member.');
+    } finally {
+      setBusyUnmatch(false);
+    }
+  }
 
   async function confirmBlock(person: Person) {
     setBusyBlock(true);
@@ -361,7 +400,7 @@ export default function MatchesPage() {
                       <Link href={`/messages/${match.id}`} className="chat-match-frame">
                         {match.person.avatar_url && !brokenImages[match.person.id] ? (
                           <Image
-                            unoptimized
+                            unoptimized={!isOptimizableImageUrl(match.person.avatar_url)}
                             width={360}
                             height={480}
                             src={match.person.avatar_url}
@@ -452,6 +491,22 @@ export default function MatchesPage() {
                   match.latestMessage && match.latestMessage.sender_id !== match.person.id
                 );
                 const firstName = match.person.display_name.split(' ')[0] || match.person.display_name;
+                const reactionTs = match.latestReaction?.created_at
+                  ? new Date(match.latestReaction.created_at).getTime()
+                  : 0;
+                const msgTs = match.latestMessage?.created_at
+                  ? new Date(match.latestMessage.created_at).getTime()
+                  : 0;
+                const showReactionPreview = Boolean(match.latestReaction && reactionTs >= msgTs);
+                const reactionPreviewText =
+                  match.latestReaction?.user_id === memberIdRef.current
+                    ? 'You liked a message'
+                    : `${firstName} liked your message`;
+                const previewText = showReactionPreview
+                  ? reactionPreviewText
+                  : match.latestMessage?.body
+                    ? formatInboxMessageBody(match.latestMessage.body)
+                    : 'Say hello';
                 return (
                   <article
                     className={`chat-thread-row${match.unreadCount > 0 ? ' is-unread' : ''}`}
@@ -461,7 +516,7 @@ export default function MatchesPage() {
                       <span className="chat-thread-avatar">
                         {match.person.avatar_url && !brokenImages[match.person.id] ? (
                           <Image
-                            unoptimized
+                            unoptimized={!isOptimizableImageUrl(match.person.avatar_url)}
                             width={240}
                             height={240}
                             src={match.person.avatar_url}
@@ -493,7 +548,7 @@ export default function MatchesPage() {
                         )}
                       </div>
                       <Link href={`/messages/${match.id}`} className="chat-thread-preview">
-                        {sentByMe && (
+                        {sentByMe && !showReactionPreview && (
                           <svg
                             className="chat-reply-arrow"
                             width="14"
@@ -510,7 +565,7 @@ export default function MatchesPage() {
                             <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
                           </svg>
                         )}
-                        <span>{match.latestMessage?.body || 'Say hello'}</span>
+                        <span>{previewText}</span>
                       </Link>
                     </div>
 
@@ -554,6 +609,15 @@ export default function MatchesPage() {
                               }}
                             >
                               View profile
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setUnmatchingMatch(match);
+                              }}
+                            >
+                              Unmatch
                             </button>
                             <button
                               type="button"
@@ -656,6 +720,11 @@ export default function MatchesPage() {
               setDetailMatch(null);
               router.push(`/messages/${id}`);
             }}
+            onUnmatch={() => {
+              const target = detailMatch;
+              setDetailMatch(null);
+              setUnmatchingMatch(target);
+            }}
             onReport={() => {
               const p = detailMatch.person;
               setDetailMatch(null);
@@ -675,6 +744,59 @@ export default function MatchesPage() {
             onClose={() => setReportingPerson(null)}
             onSubmit={submitReport}
           />
+        )}
+
+        {unmatchingMatch && (
+          <div
+            className="report-backdrop"
+            role="presentation"
+            onMouseDown={event => {
+              if (event.target === event.currentTarget && !busyUnmatch) setUnmatchingMatch(null);
+            }}
+          >
+            <section
+              className="report-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="match-unmatch-title"
+            >
+              <button
+                className="report-close"
+                type="button"
+                onClick={() => setUnmatchingMatch(null)}
+                disabled={busyUnmatch}
+                aria-label="Close unmatch confirmation"
+              >
+                ×
+              </button>
+              <span className="eyebrow-line">Manage Match</span>
+              <h2 id="match-unmatch-title">Unmatch {unmatchingMatch.person.display_name.split(' ')[0]}?</h2>
+              <p className="report-lead">
+                This will remove your match and conversation history. They will not be blocked.
+              </p>
+              <div className="report-dialog-foot">
+                <span />
+                <div className="report-dialog-buttons">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setUnmatchingMatch(null)}
+                    disabled={busyUnmatch}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => void confirmUnmatch(unmatchingMatch)}
+                    disabled={busyUnmatch}
+                  >
+                    {busyUnmatch ? 'Unmatching…' : 'Unmatch'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
         )}
 
         {blockingPerson && (

@@ -15287,3 +15287,231 @@ h2 em {
   }
 }
 
+/* ==========================================================================
+   Chat Reactions Badge, Upgraded GIF Tray & Daily Likes / Profile CTA
+   ========================================================================== */
+.dm-bubble.is-gif {
+  padding: 4px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.dm-bubble-gif {
+  display: block;
+  width: min(230px, 60vw);
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 16px;
+}
+
+.dm-sent-liked-badge {
+  position: absolute;
+  left: -8px;
+  bottom: -6px;
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #dc1e0e;
+  font-size: 12px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+
+.dm-gif-tray-panel {
+  flex-shrink: 0;
+  border-top: 1px solid #e4e4e0;
+  background: #ebebea;
+  max-height: min(44vh, 320px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dm-gif-tray-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 6px;
+}
+
+.dm-gif-search {
+  width: 100%;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid #d4d4d0;
+  background: #ffffff;
+  color: #18181b;
+  padding: 0 14px;
+  font-size: 13.5px;
+  outline: none;
+}
+
+.dm-gif-search:focus {
+  border-color: #18181b;
+}
+
+.dm-gif-cats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dm-gif-cats::-webkit-scrollbar {
+  display: none;
+}
+
+.dm-gif-cat-btn {
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: #dfdfdb;
+  color: #3f3f46;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dm-gif-cat-btn.active {
+  background: #18181b;
+  color: #ffffff;
+}
+
+.dm-giphy-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 6px 12px 4px;
+  scrollbar-width: none;
+}
+
+.dm-giphy-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.dm-giphy-tile {
+  flex-shrink: 0;
+  width: 96px;
+  height: 76px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #d4d4d0;
+  cursor: pointer;
+}
+
+.dm-giphy-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dm-gif-hint {
+  margin: 4px 0;
+  font-size: 12.5px;
+  color: #71717a;
+  grid-column: 1 / -1;
+}
+
+.dm-gif-tray-panel .dm-gif-tray {
+  border-top: 0;
+  overflow-y: auto;
+  padding-top: 6px;
+}
+
+.swipe-like-quota-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 6px;
+}
+
+.swipe-like-quota-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f4f4f5;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.swipe-like-quota-upgrade {
+  border: 0;
+  background: #f5c443;
+  color: #14110a;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.swipe-like-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+  transform: translateX(-50%);
+  z-index: 1000;
+  max-width: min(92vw, 440px);
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #18181b;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  text-align: center;
+}
+
+.swipe-toast-cta {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f5c443;
+  color: #14110a;
+  font-size: 12px;
+  font-weight: 750;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.banner-error-flex {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.banner-cta-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+

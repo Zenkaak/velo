@@ -4,6 +4,16 @@ import webpush from 'web-push';
 
 export const runtime = 'nodejs';
 
+type PushEventType = 'new_message' | 'new_match' | 'new_like';
+
+type PushSubscriptionRow = {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  actor_name?: string;
+  recipient_has_gold?: boolean;
+};
+
 export async function POST(request: NextRequest) {
   const authorization = request.headers.get('authorization') ?? '';
   const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
@@ -18,29 +28,122 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Push notifications are not configured.' }, { status: 503 });
   }
 
-  const supabase = createClient(url, key, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } });
+  const supabase = createClient(url, key, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return NextResponse.json({ error: 'Invalid session.' }, { status: 401 });
 
-  let body: { match_id?: string; message_id?: string; preview?: string };
-  try { body = await request.json(); } catch { return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 }); }
-  if (!body.match_id || !body.message_id) return NextResponse.json({ error: 'Missing message details.' }, { status: 400 });
+  let body: {
+    type?: PushEventType;
+    match_id?: string;
+    message_id?: string;
+    target_user_id?: string;
+    preview?: string;
+  };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+  }
 
-  const { data: subscriptions, error: lookupError } = await supabase.rpc('get_match_push_subscriptions', {
-    target_match_id: body.match_id,
-    target_message_id: body.message_id
-  });
-  if (lookupError) return NextResponse.json({ error: 'Could not verify notification recipient.' }, { status: 403 });
+  const eventType: PushEventType =
+    body.type === 'new_match' || body.type === 'new_like' || body.type === 'new_message'
+      ? body.type
+      : 'new_message';
 
   webpush.setVapidDetails(subject, publicKey, privateKey);
-  const payload = JSON.stringify({
-    title: 'New message on VELO',
-    body: (body.preview ?? 'You have a new message.').slice(0, 120),
-    url: `/messages/${body.match_id}`
+
+  if (eventType === 'new_message') {
+    if (!body.match_id || !body.message_id) {
+      return NextResponse.json({ error: 'Missing message details.' }, { status: 400 });
+    }
+    const { data: subscriptions, error: lookupError } = await supabase.rpc('get_match_push_subscriptions', {
+      target_match_id: body.match_id,
+      target_message_id: body.message_id,
+    });
+    if (lookupError) {
+      return NextResponse.json({ error: 'Could not verify notification recipient.' }, { status: 403 });
+    }
+
+    const payload = JSON.stringify({
+      title: 'New message on VELO',
+      body: (body.preview ?? 'You have a new message.').slice(0, 120),
+      url: `/messages/${body.match_id}`,
+    });
+    const rows = (subscriptions ?? []) as PushSubscriptionRow[];
+    const results = await Promise.allSettled(
+      rows.map(sub =>
+        webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
+      )
+    );
+    const delivered = results.filter(result => result.status === 'fulfilled').length;
+    return NextResponse.json({ delivered, attempted: results.length });
+  }
+
+  if (eventType === 'new_match') {
+    if (!body.match_id) {
+      return NextResponse.json({ error: 'Missing match details.' }, { status: 400 });
+    }
+    const { data: subscriptions, error: lookupError } = await supabase.rpc('get_match_event_push_subscriptions', {
+      target_match_id: body.match_id,
+    });
+    if (lookupError) {
+      return NextResponse.json({ error: 'Could not verify match notification recipient.' }, { status: 403 });
+    }
+
+    const rows = (subscriptions ?? []) as PushSubscriptionRow[];
+    const actor = rows[0]?.actor_name || 'Someone';
+    const payload = JSON.stringify({
+      title: "It's a match on VELO!",
+      body: `${actor} liked you back — say hello.`,
+      url: `/messages/${body.match_id}`,
+    });
+    const results = await Promise.allSettled(
+      rows.map(sub =>
+        webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
+      )
+    );
+    const delivered = results.filter(result => result.status === 'fulfilled').length;
+    return NextResponse.json({ delivered, attempted: results.length });
+  }
+
+  // new_like
+  if (!body.target_user_id) {
+    return NextResponse.json({ error: 'Missing recipient details.' }, { status: 400 });
+  }
+  const { data: subscriptions, error: lookupError } = await supabase.rpc('get_like_event_push_subscriptions', {
+    target_user_id: body.target_user_id,
   });
-  const results = await Promise.allSettled((subscriptions ?? []).map((subscription: { endpoint: string; p256dh: string; auth: string }) =>
-    webpush.sendNotification({ endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } }, payload)
-  ));
+  if (lookupError) {
+    return NextResponse.json({ error: 'Could not verify like notification recipient.' }, { status: 403 });
+  }
+
+  const rows = (subscriptions ?? []) as PushSubscriptionRow[];
+  const results = await Promise.allSettled(
+    rows.map(sub => {
+      const hasGold = Boolean(sub.recipient_has_gold);
+      const actor = sub.actor_name || 'Someone';
+      const payload = JSON.stringify(
+        hasGold
+          ? {
+              title: 'Someone new likes you',
+              body: `${actor} liked your profile on VELO.`,
+              url: '/notifications',
+            }
+          : {
+              title: 'Someone new likes you on VELO',
+              body: 'Open Likes to see your new admirer.',
+              url: '/notifications',
+            }
+      );
+      return webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        payload
+      );
+    })
+  );
   const delivered = results.filter(result => result.status === 'fulfilled').length;
   return NextResponse.json({ delivered, attempted: results.length });
 }

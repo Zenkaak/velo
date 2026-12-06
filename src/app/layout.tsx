@@ -6,14 +6,12 @@ import './globals.css';
 
 const figtree = Figtree({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800', '900'],
   variable: '--font-velo-sans',
   display: 'swap',
 });
 
 const lora = Lora({
   subsets: ['latin'],
-  weight: ['600', '700'],
   style: ['normal', 'italic'],
   variable: '--font-velo-serif',
   display: 'swap',

@@ -14,6 +14,7 @@ import MemberProfileModal, {
 import { TierPerksSheet } from '@/components/SwipeExtrasModals';
 import { loadMemberSettings } from '@/lib/member-settings';
 import { AlertsListSkeleton, LikesGridSkeleton } from '@/components/VeloLoader';
+import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import {
   DEFAULT_PREFS,
   DEFAULT_SETTINGS,
@@ -53,6 +54,7 @@ type LikedByMember = MemberProfileModalData & {
 type MyProfile = {
   gender: string | null;
   interested_in: string[] | null;
+  is_complete?: boolean | null;
 };
 
 type LikesTab = 'type' | 'all' | 'recent' | 'distance' | 'online' | 'alerts';
@@ -87,6 +89,7 @@ export default function NotificationsPage() {
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [detailMember, setDetailMember] = useState<LikedByMember | null>(null);
   const memberIdRef = useRef<string | null>(null);
+  const accessTokenRef = useRef<string | null>(null);
   const pendingActionIds = useRef<Set<string>>(new Set());
   const [likesFilterOpen, setLikesFilterOpen] = useState(false);
   const [likesFilterActive, setLikesFilterActive] = useState(false);
@@ -97,6 +100,7 @@ export default function NotificationsPage() {
   const [upgradeTierOpen, setUpgradeTierOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [matchedBanner, setMatchedBanner] = useState<{ matchId: string; name: string } | null>(null);
+  const [needsProfileComplete, setNeedsProfileComplete] = useState(false);
   const [error, setError] = useState('');
 
   const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
@@ -116,6 +120,7 @@ export default function NotificationsPage() {
         return;
       }
       memberIdRef.current = user.id;
+      accessTokenRef.current = session.access_token ?? null;
 
       const [feedResult, memberSettings, tierResult] = await Promise.all([
         supabase.rpc('get_likes_alerts_feed'),
@@ -201,23 +206,30 @@ export default function NotificationsPage() {
 
   async function matchBack(person: LikedByMember) {
     if (pendingActionIds.current.has(person.id)) return;
+    if (myProfile && myProfile.is_complete === false) {
+      setNeedsProfileComplete(true);
+      setError('Complete your profile before matching back with admirers.');
+      return;
+    }
     pendingActionIds.current.add(person.id);
 
     // Instant 0ms optimistic transition
     setError('');
+    setNeedsProfileComplete(false);
     setMatchedBanner(null);
     setPendingLikes(current => current.filter(item => item.id !== person.id));
     setDetailMember(curr => (curr?.id === person.id ? null : curr));
 
     try {
       const supabase = createClient();
-      if (!memberIdRef.current) {
+      if (!memberIdRef.current || !accessTokenRef.current) {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.user) {
           router.replace('/auth');
           return;
         }
         memberIdRef.current = session.user.id;
+        accessTokenRef.current = session.access_token ?? null;
       }
 
       const { data, error: swipeError } = await supabase.rpc('swipe_decision', {
@@ -228,10 +240,31 @@ export default function NotificationsPage() {
       const res = data as { matched?: boolean; match_id?: string | null } | null;
       if (res?.match_id) {
         setMatchedBanner({ matchId: String(res.match_id), name: person.display_name });
+        if (accessTokenRef.current) {
+          void fetch('/api/push/send', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${accessTokenRef.current}`,
+            },
+            body: JSON.stringify({
+              type: 'new_match',
+              match_id: String(res.match_id),
+            }),
+          }).catch(() => undefined);
+        }
       }
     } catch (e) {
       setPendingLikes(current => (current.some(item => item.id === person.id) ? current : [person, ...current]));
-      setError(e instanceof Error ? e.message : 'Could not confirm this match.');
+      const msg = e instanceof Error ? e.message : 'Could not confirm this match.';
+      if (/daily like limit|velo gold/i.test(msg)) {
+        setUpgradeTierOpen(true);
+      } else if (/complete your profile/i.test(msg)) {
+        setNeedsProfileComplete(true);
+        setError('Complete your profile before matching back with admirers.');
+      } else {
+        setError(msg);
+      }
     } finally {
       pendingActionIds.current.delete(person.id);
     }
@@ -304,7 +337,7 @@ export default function NotificationsPage() {
         }
         const photos = [person.avatar_url, ...(person.extra_photos ?? [])].filter(Boolean);
         if (likesPrefs.minPhotos > 1 && photos.length < likesPrefs.minPhotos) return false;
-        if (likesPrefs.hasBioOnly && (person.bio ?? '').trim().length < 20) return false;
+        if (likesPrefs.hasBioOnly && (person.bio ?? '').trim().length < 35) return false;
         if (
           likesPrefs.lookingForGoal &&
           !(person.profile_extras?.relationshipGoal ?? '').toLowerCase().includes(likesPrefs.lookingForGoal.toLowerCase())
@@ -463,9 +496,14 @@ export default function NotificationsPage() {
         )}
 
         {error && (
-          <p className="banner-error" role="alert">
-            {error}
-          </p>
+          <div className="banner-error banner-error-flex" role="alert">
+            <span>{error}</span>
+            {needsProfileComplete && (
+              <Link href="/profile" className="banner-cta-link">
+                Complete profile ↗
+              </Link>
+            )}
+          </div>
         )}
 
         {loading ? (
@@ -494,7 +532,7 @@ export default function NotificationsPage() {
                   >
                     <div className="notification-avatar">
                       {actor?.avatar_url && item.actor_id && !brokenImages[item.actor_id] ? (
-                        <Image unoptimized width={800} height={1000}
+                        <Image unoptimized={!isOptimizableImageUrl(actor.avatar_url)} width={800} height={1000}
                           src={actor.avatar_url}
                           alt=""
                           loading="lazy"
@@ -555,7 +593,7 @@ export default function NotificationsPage() {
                   onClick={!likesUnlocked ? () => setUpgradeTierOpen(true) : undefined}
                 >
                   {person.avatar_url && !brokenImages[person.id] ? (
-                    <Image unoptimized width={800} height={1000}
+                    <Image unoptimized={!isOptimizableImageUrl(person.avatar_url)} width={800} height={1000}
                       src={person.avatar_url}
                       alt={likesUnlocked ? `${person.display_name}, ${person.age}` : 'Blurred admirer portrait'}
                       loading="lazy"

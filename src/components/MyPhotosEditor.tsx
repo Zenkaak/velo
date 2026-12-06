@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { isSafeImageUrl } from '@/lib/velo-local';
+import { isOptimizableImageUrl } from '@/lib/image-optimize';
 
 export type MyPhotosEditorProps = {
   open: boolean;
@@ -263,7 +264,7 @@ export default function MyPhotosEditor({
                         alt={`Profile photo ${index + 1}`}
                         fill
                         sizes="(max-width: 600px) 32vw, 170px"
-                        unoptimized
+                        unoptimized={!isOptimizableImageUrl(url)}
                         referrerPolicy="no-referrer"
                         style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                         onError={() => setBrokenUrls(curr => ({ ...curr, [url]: true }))}

@@ -20,6 +20,7 @@ import {
   syncAudienceToProfile,
   syncMemberLocation,
 } from '@/lib/member-settings';
+import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet, SuperLikesSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
 import { SwipeDeckSkeleton, VeloInlineSpinner, VeloSyncPill } from '@/components/VeloLoader';
 import {
@@ -38,6 +39,10 @@ import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
   DEFAULT_SETTINGS,
+  FRIENDS_STORAGE_KEY,
+  PREFS_STORAGE_KEY,
+  PROFILE_EXTRAS_KEY,
+  SETTINGS_STORAGE_KEY,
   audienceToInterestedIn,
   interestedInToAudience,
   isSafeImageUrl,
@@ -45,6 +50,9 @@ import {
   normalizePrefs,
   normalizeProfileExtras,
   normalizeSettings,
+  readLocalArray,
+  readLocalState,
+  writeLocalState,
   type VeloFriend,
   type VeloPrefsState,
   type VeloProfileExtras,
@@ -193,6 +201,7 @@ function DiscoverContent() {
   const [friendsOpen, setFriendsOpen] = useState(false);
 
   const memberIdRef = useRef<string | null>(null);
+  const accessTokenRef = useRef<string | null>(null);
   const prefsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPrefsRef = useRef<VeloPrefsState | null>(null);
   const lastSavedAudienceRef = useRef<string>(DEFAULT_PREFS.lookingForAudience);
@@ -219,6 +228,8 @@ function DiscoverContent() {
   const [tierOpen, setTierOpen] = useState(false);
   const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
   const [impressionsLeft, setImpressionsLeft] = useState(5);
+  const [dailyLikesRemaining, setDailyLikesRemaining] = useState<number | null>(null);
+  const [dailyLikesLimit, setDailyLikesLimit] = useState<number | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailMember, setDetailMember] = useState<Member | null>(null);
   const [cardSlide, setCardSlide] = useState(0);
@@ -233,7 +244,8 @@ function DiscoverContent() {
   const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string } | null>(null);
   const [error, setError] = useState('');
   const [likeToast, setLikeToast] = useState('');
-  const likeToastTimer = useRef<number | null>(null);
+  const [incompleteToast, setIncompleteToast] = useState(false);
+  const likeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Member | null>(null);
 
@@ -272,7 +284,7 @@ function DiscoverContent() {
   useEffect(() => {
     return () => {
       if (swipeExitTimerRef.current) window.clearTimeout(swipeExitTimerRef.current);
-      if (likeToastTimer.current) window.clearTimeout(likeToastTimer.current);
+      if (likeToastTimer.current) clearTimeout(likeToastTimer.current);
     };
   }, []);
 
@@ -318,6 +330,7 @@ function DiscoverContent() {
           return;
         }
         memberIdRef.current = session.user.id;
+        accessTokenRef.current = session.access_token ?? null;
 
         const rpcPromise = supabase.rpc('get_discovery_feed', {
           p_limit: PAGE_SIZE,
@@ -331,7 +344,7 @@ function DiscoverContent() {
         if (initial) {
           const [fRes, memberSettings, impressionsResult, goldEntitlementResult, tierResult] = await Promise.all([
             rpcPromise,
-            loadMemberSettings(supabase, session.user.id),
+            loadMemberSettings(supabase, session.user.id).catch(() => null),
             Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
             Promise.resolve(supabase.rpc('has_gold_access')).catch(() => ({ data: false, error: true })),
             Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
@@ -353,20 +366,26 @@ function DiscoverContent() {
             setImpressionsLeft(Number(impressionsResult?.data ?? 5));
           }
 
-          // Supabase is the source of truth. Browser storage must never supply
-          // member preferences or settings because it is device-specific.
-          const initialPrefs = normalizePrefs(memberSettings?.preferences ?? DEFAULT_PREFS);
-          const initialSettings = normalizeSettings(memberSettings?.settings ?? DEFAULT_SETTINGS);
-          const initialExtras = normalizeProfileExtras(memberSettings?.profile_extras ?? DEFAULT_PROFILE_EXTRAS);
+          const initialPrefs = memberSettings?.preferences
+            ? normalizePrefs(memberSettings.preferences)
+            : normalizePrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
+          const initialSettings = memberSettings?.settings
+            ? normalizeSettings(memberSettings.settings)
+            : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
+          const initialExtras = memberSettings?.profile_extras
+            ? normalizeProfileExtras(memberSettings.profile_extras)
+            : normalizeProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
           const initialFriends = Array.isArray(memberSettings?.double_date_friends)
             ? memberSettings.double_date_friends
-            : [];
+            : readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []);
 
           lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
           setPrefs(initialPrefs);
           setSettings(initialSettings);
           setProfileExtras(initialExtras);
           setFriends(initialFriends);
+          writeLocalState(PREFS_STORAGE_KEY, initialPrefs);
+          writeLocalState(SETTINGS_STORAGE_KEY, initialSettings);
           if (!memberSettings) {
             void saveMemberSettings(supabase, session.user.id, {
               preferences: initialPrefs,
@@ -384,6 +403,10 @@ function DiscoverContent() {
 
         const feed = feedRes.data as {
           profile: MyProfile | null;
+          has_gold?: boolean;
+          daily_likes_used?: number;
+          daily_likes_limit?: number | null;
+          daily_likes_remaining?: number | null;
           total_available?: number;
           explore_counts?: ExploreCounts;
           people: Member[];
@@ -409,6 +432,13 @@ function DiscoverContent() {
         if (reqId !== feedRequestSeq.current && !initial) return;
         setMyProfile(me);
         setTotalAvailable(Number(feed.total_available ?? feed.people?.length ?? 0));
+        if (typeof feed.daily_likes_remaining === 'number') {
+          setDailyLikesRemaining(feed.daily_likes_remaining);
+          setDailyLikesLimit(typeof feed.daily_likes_limit === 'number' ? feed.daily_likes_limit : 35);
+        } else if (feed.daily_likes_remaining === null || feed.has_gold) {
+          setDailyLikesRemaining(null);
+          setDailyLikesLimit(null);
+        }
         if (feed.explore_counts) setExploreCounts(feed.explore_counts);
         setLikedIds(feed.liked_ids ?? []);
         setBlockedIds(feed.blocked_ids ?? []);
@@ -733,9 +763,13 @@ function DiscoverContent() {
     async (person: Member, openerMessage?: string, priorityLabel?: string) => {
       if (!myProfile || pendingSwipeIds.current.has(person.id)) return;
       if (!myProfile.is_complete) {
-        setLikeToast('Complete your profile to like.');
-        if (likeToastTimer.current) window.clearTimeout(likeToastTimer.current);
-        likeToastTimer.current = window.setTimeout(() => setLikeToast(''), 2800);
+        setIncompleteToast(true);
+        setLikeToast('Complete your profile to send likes.');
+        if (likeToastTimer.current) clearTimeout(likeToastTimer.current);
+        likeToastTimer.current = setTimeout(() => {
+          setLikeToast('');
+          setIncompleteToast(false);
+        }, 4200);
         return;
       }
       const isSuperLike = Boolean(priorityLabel && /super|priority/i.test(priorityLabel));
@@ -750,25 +784,25 @@ function DiscoverContent() {
 
       // Instant 0ms optimistic UI transition
       setError('');
+      setIncompleteToast(false);
+      setLikeToast('');
       setMatchedChat(null);
       setDetailsOpen(false);
       setDragOffset(0);
       setLikedIds(current => (current.includes(person.id) ? current : [...current, person.id]));
       if (pinnedId === person.id) setPinnedId(null);
       setDetailMember(curr => (curr?.id === person.id ? null : curr));
-      if (priorityLabel) {
-      } else {
-      }
 
       try {
         const supabase = createClient();
-        if (!memberIdRef.current) {
+        if (!memberIdRef.current || !accessTokenRef.current) {
           const { data: { session } } = await supabase.auth.getSession();
           if (!session?.user) {
             router.replace('/auth');
             return;
           }
           memberIdRef.current = session.user.id;
+          accessTokenRef.current = session.access_token ?? null;
         }
 
         const openerVal = openerMessage?.trim() ? openerMessage.trim().slice(0, 2000) : null;
@@ -780,12 +814,35 @@ function DiscoverContent() {
         });
         if (rpcResult.error) throw rpcResult.error;
 
-        const res = rpcResult.data as { matched?: boolean; match_id?: string | null } | null;
-        if (res?.matched) {
-          if (res.match_id) {
-            setMatchedChat({ matchId: String(res.match_id), name: person.display_name });
-          } else {
-          }
+        const res = rpcResult.data as {
+          matched?: boolean;
+          match_id?: string | null;
+          daily_likes_remaining?: number | null;
+          daily_likes_limit?: number | null;
+        } | null;
+
+        if (typeof res?.daily_likes_remaining === 'number') {
+          setDailyLikesRemaining(res.daily_likes_remaining);
+          setDailyLikesLimit(typeof res.daily_likes_limit === 'number' ? res.daily_likes_limit : 35);
+        }
+
+        if (res?.matched && res.match_id) {
+          setMatchedChat({ matchId: String(res.match_id), name: person.display_name });
+        }
+
+        if (accessTokenRef.current) {
+          const pushBody =
+            res?.matched && res.match_id
+              ? { type: 'new_match', match_id: String(res.match_id) }
+              : { type: 'new_like', target_user_id: person.id };
+          void fetch('/api/push/send', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${accessTokenRef.current}`,
+            },
+            body: JSON.stringify(pushBody),
+          }).catch(() => undefined);
         }
       } catch (e) {
         // Roll back on persistence error
@@ -796,8 +853,17 @@ function DiscoverContent() {
           .join(' — ') || (e instanceof Error ? e.message : 'Could not send your like. Please try again.');
         if (/super like credit/i.test(msg)) {
           setSuperLikesOpen(true);
-        } else if (/velo gold/i.test(msg)) {
+        } else if (/daily like limit|velo gold/i.test(msg)) {
+          if (/daily like limit/i.test(msg)) setDailyLikesRemaining(0);
           openGoldPrompt(msg);
+        } else if (/complete your profile/i.test(msg)) {
+          setIncompleteToast(true);
+          setLikeToast('Complete your profile to send likes.');
+          if (likeToastTimer.current) clearTimeout(likeToastTimer.current);
+          likeToastTimer.current = setTimeout(() => {
+            setLikeToast('');
+            setIncompleteToast(false);
+          }, 4200);
         } else {
           setError(msg);
         }
@@ -1145,6 +1211,7 @@ function DiscoverContent() {
 
   function updatePrefs(next: VeloPrefsState, immediate = false) {
     setPrefs(next);
+    writeLocalState(PREFS_STORAGE_KEY, next);
     pendingPrefsRef.current = next;
     if (prefsSaveTimer.current) {
       clearTimeout(prefsSaveTimer.current);
@@ -1352,7 +1419,7 @@ function DiscoverContent() {
                     className={`swipe-mode-pill${viewMode === 'grid' ? ' active' : ''}`}
                     onClick={() => setViewMode('grid')}
                   >
-                    Grid · {totalAvailable || visibleMembers.length}
+                    Grid · {hasFilters || zodiacFilter !== 'All Signs' || feedRefreshing || prefsSaving ? visibleMembers.length : (totalAvailable || visibleMembers.length)}
                   </button>
                 </div>
                 {isDarkStage && (
@@ -1491,28 +1558,36 @@ function DiscoverContent() {
         )}
 
         {likeToast && (
-          <div
-            role="status"
-            aria-live="polite"
-            style={{
-              position: 'fixed',
-              left: '50%',
-              bottom: 'calc(env(safe-area-inset-bottom, 0px) + 92px)',
-              transform: 'translateX(-50%)',
-              zIndex: 1000,
-              maxWidth: 'min(92vw, 420px)',
-              padding: '12px 18px',
-              borderRadius: 999,
-              background: '#18181b',
-              color: '#fff',
-              boxShadow: '0 8px 28px rgba(0,0,0,.28)',
-              fontSize: 14,
-              fontWeight: 600,
-              textAlign: 'center',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {likeToast}
+          <div className="swipe-like-toast" role="status" aria-live="polite">
+            <span>{likeToast}</span>
+            {incompleteToast && (
+              <Link href="/profile" className="swipe-toast-cta">
+                Complete profile ↗
+              </Link>
+            )}
+          </div>
+        )}
+
+        {viewMode === 'deck' && !exploreTag && !goldUnlocked && dailyLikesRemaining !== null && dailyLikesRemaining <= 15 && (
+          <div className="swipe-like-quota-wrap">
+            <div className="swipe-like-quota-pill tabular-nums">
+              <span>
+                {dailyLikesRemaining === 0
+                  ? 'Daily limit reached (0/35 likes left today)'
+                  : `${dailyLikesRemaining} of ${dailyLikesLimit ?? 35} daily likes left`}
+              </span>
+              {dailyLikesRemaining <= 3 && (
+                <button
+                  type="button"
+                  className="swipe-like-quota-upgrade"
+                  onClick={() =>
+                    openGoldPrompt('Free members can send 35 regular likes per day. Upgrade to VELO Gold for unlimited likes.')
+                  }
+                >
+                  Unlock unlimited ★
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -1626,7 +1701,7 @@ function DiscoverContent() {
                         : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease',
                     }}
                   >
-                    <Image unoptimized width={1200} height={1200} src={nextCard.avatar_url} alt="" referrerPolicy="no-referrer" />
+                    <Image unoptimized={!isOptimizableImageUrl(nextCard.avatar_url)} width={1200} height={1200} src={nextCard.avatar_url} alt="" referrerPolicy="no-referrer" />
                   </div>
                 )}
 
@@ -1655,7 +1730,7 @@ function DiscoverContent() {
                     <div className="double-date-split">
                       <div className="double-date-pane">
                         {topCard.avatar_url && !brokenImages[topCard.id] ? (
-                          <Image unoptimized width={1200} height={1200}
+                          <Image unoptimized={!isOptimizableImageUrl(topCard.avatar_url)} width={1200} height={1200}
                             src={topCard.avatar_url}
                             alt={`${topCard.display_name} portrait`}
                             draggable={false}
@@ -1669,7 +1744,7 @@ function DiscoverContent() {
                       </div>
                       <div className="double-date-pane">
                         {nextCard.avatar_url && !brokenImages[nextCard.id] ? (
-                          <Image unoptimized width={1200} height={1200}
+                          <Image unoptimized={!isOptimizableImageUrl(nextCard.avatar_url)} width={1200} height={1200}
                             src={nextCard.avatar_url}
                             alt={`${nextCard.display_name} portrait`}
                             draggable={false}
@@ -1683,7 +1758,7 @@ function DiscoverContent() {
                       </div>
                     </div>
                   ) : currentCardPhoto && !brokenImages[`${topCard.id}-${cardSlide}`] ? (
-                    <Image unoptimized width={1200} height={1200}
+                    <Image unoptimized={!isOptimizableImageUrl(currentCardPhoto)} width={1200} height={1200}
                       src={currentCardPhoto}
                       alt={`${topCard.display_name} photo ${cardSlide + 1}`}
                       draggable={false}
@@ -2273,7 +2348,7 @@ function DiscoverContent() {
 
               <div className="impression-photo">
                 {impressionPerson.avatar_url && !brokenImages[impressionPerson.id] ? (
-                  <Image unoptimized width={1200} height={1200}
+                  <Image unoptimized={!isOptimizableImageUrl(impressionPerson.avatar_url)} width={1200} height={1200}
                     src={impressionPerson.avatar_url}
                     alt={`${impressionPerson.display_name} portrait`}
                     referrerPolicy="no-referrer"
@@ -2367,6 +2442,7 @@ function DiscoverContent() {
             onAddFriend={friend => {
               const next = [...friends, friend].slice(0, 3);
               setFriends(next);
+              writeLocalState(FRIENDS_STORAGE_KEY, next);
               if (memberIdRef.current) {
                 void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next })
                   .catch(err => setError(err instanceof Error ? err.message : 'Could not save Double Date friends.'));
@@ -2375,6 +2451,7 @@ function DiscoverContent() {
             onRemoveFriend={id => {
               const next = friends.filter(item => item.id !== id);
               setFriends(next);
+              writeLocalState(FRIENDS_STORAGE_KEY, next);
               if (memberIdRef.current) {
                 void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next })
                   .catch(err => setError(err instanceof Error ? err.message : 'Could not save Double Date friends.'));
@@ -2437,7 +2514,8 @@ function DiscoverContent() {
               void saveMemberSettings(createClient(), userId, { profile_extras: cleanProfileExtras(next) })
                 .then(() => {
                   setProfileExtras(next);
-                      setPhotoPromptOpen(false);
+                  writeLocalState(PROFILE_EXTRAS_KEY, next);
+                  setPhotoPromptOpen(false);
                 })
                 .catch(error => setError(error instanceof Error ? error.message : 'Could not save profile prompt.'));
             }}
