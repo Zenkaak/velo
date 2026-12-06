@@ -31,7 +31,6 @@ import {
   normalizeProfileExtras,
   normalizeSettings,
   safeRandomId,
-  writeLocalState,
   type VeloPrefsState,
   type VeloProfileExtras,
   type VeloSettingsState,
@@ -177,13 +176,11 @@ export default function ProfilePage() {
     }
     const previous = extras;
     setExtras(next);
-    writeLocalState(PROFILE_EXTRAS_KEY, next);
     try {
       await saveMemberSettings(createClient(), profile.id, { profile_extras: cleanProfileExtras(next) });
       return true;
     } catch (error) {
       setExtras(previous);
-      writeLocalState(PROFILE_EXTRAS_KEY, previous);
       setMessage(error instanceof Error ? error.message : 'Could not save profile details. Please try again.');
       return false;
     }
