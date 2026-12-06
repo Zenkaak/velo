@@ -27,9 +27,11 @@ export function cleanProfileExtras(extras: Partial<VeloProfileExtras> | VeloProf
   }
   return {
     ...safe,
-    // Data URLs and blob URLs are device-local photo payloads, not durable profile assets.
+    // Data URLs and blob URLs are device-local payloads, not durable profile assets.
     extraPhotos: safe.extraPhotos.filter(url => /^(\/[^/]|https?:\/\/)/i.test(url)),
     photoCaptions: durableCaptions,
+    voicePromptTitle: (safe.voicePromptTitle ?? '').trim().slice(0, 80) || 'A quick voice intro from me',
+    voiceAudioUrl: /^https?:\/\//i.test(safe.voiceAudioUrl ?? '') ? safe.voiceAudioUrl.trim() : '',
   };
 }
 

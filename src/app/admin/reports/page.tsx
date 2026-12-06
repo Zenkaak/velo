@@ -20,6 +20,7 @@ type Profile = {
   display_name: string | null;
   city: string | null;
   avatar_url: string | null;
+  moderation_status?: 'active' | 'warned' | 'suspended' | null;
 };
 
 export default function AdminReportsPage() {
@@ -85,7 +86,7 @@ export default function AdminReportsPage() {
       if (ids.length) {
         const { data: people } = await supabase
           .from('profiles')
-          .select('id, display_name, city, avatar_url')
+          .select('id, display_name, city, avatar_url, moderation_status')
           .in('id', ids);
         setProfiles(Object.fromEntries((people ?? []).map(person => [person.id, person as Profile])));
       } else {
@@ -124,6 +125,46 @@ export default function AdminReportsPage() {
             [status]: (curr[status] ?? 0) + 1,
           }));
         }
+      }
+    } finally {
+      setSaving('');
+    }
+  }
+
+  async function moderateMember(reportId: string, reportedId: string, action: 'warn' | 'suspend' | 'unsuspend') {
+    const previousStatus = reports.find(r => r.id === reportId)?.status;
+    setSaving(reportId);
+    setError('');
+    try {
+      const supabase = createClient();
+      const { error: modError } = await supabase.rpc('admin_moderate_member', {
+        p_report_id: reportId,
+        p_action: action,
+        p_report_status: 'resolved',
+        p_note: null,
+      });
+      if (modError) {
+        setError(modError.message);
+        return;
+      }
+      const nextModStatus: Profile['moderation_status'] =
+        action === 'suspend' ? 'suspended' : action === 'warn' ? 'warned' : 'active';
+      setProfiles(curr => {
+        const existing = curr[reportedId];
+        if (!existing) return curr;
+        return { ...curr, [reportedId]: { ...existing, moderation_status: nextModStatus } };
+      });
+      setReports(current =>
+        filter === 'all'
+          ? current.map(report => (report.id === reportId ? { ...report, status: 'resolved' } : report))
+          : current.filter(report => report.id !== reportId)
+      );
+      if (previousStatus && previousStatus !== 'resolved') {
+        setStatusCounts(curr => ({
+          ...curr,
+          [previousStatus]: Math.max(0, (curr[previousStatus] ?? 0) - 1),
+          resolved: (curr.resolved ?? 0) + 1,
+        }));
       }
     } finally {
       setSaving('');
@@ -215,7 +256,14 @@ export default function AdminReportsPage() {
                   <div className="admin-report-people">
                     <div>
                       <small>Reported member</small>
-                      <strong>{reported?.display_name ?? 'Profile unavailable'}</strong>
+                      <strong>
+                        {reported?.display_name ?? 'Profile unavailable'}{' '}
+                        {reported?.moderation_status && reported.moderation_status !== 'active' && (
+                          <span className={`admin-mod-pill is-${reported.moderation_status}`}>
+                            {reported.moderation_status === 'suspended' ? 'Suspended' : 'Warned'}
+                          </span>
+                        )}
+                      </strong>
                       <span>{reported?.city ?? 'Location not set'}</span>
                     </div>
                     <div>
@@ -250,6 +298,35 @@ export default function AdminReportsPage() {
                     >
                       Resolve
                     </button>
+                  </div>
+                  <div className="admin-mod-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={saving === report.id}
+                      onClick={() => void moderateMember(report.id, report.reported_id, 'warn')}
+                    >
+                      Warn member
+                    </button>
+                    {reported?.moderation_status === 'suspended' ? (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={saving === report.id}
+                        onClick={() => void moderateMember(report.id, report.reported_id, 'unsuspend')}
+                      >
+                        Restore account
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-danger"
+                        disabled={saving === report.id}
+                        onClick={() => void moderateMember(report.id, report.reported_id, 'suspend')}
+                      >
+                        Suspend from discovery
+                      </button>
+                    )}
                   </div>
                 </article>
               );

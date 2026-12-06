@@ -8,18 +8,14 @@ import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
-import { FriendsSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
+import { FriendsSheet, TierPerksSheet, type DoubleDateCrewData } from '@/components/SwipeExtrasModals';
 import {
   DEFAULT_SETTINGS,
-  FRIENDS_STORAGE_KEY,
-  SETTINGS_STORAGE_KEY,
   normalizeSettings,
-  readLocalArray,
-  readLocalState,
-  writeLocalState,
   type VeloFriend,
   type VeloSettingsState,
 } from '@/lib/velo-local';
+import { formatChatMessagePreview } from '@/lib/chat-media';
 import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 import { VeloMark } from '@/components/VeloLogo';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
@@ -39,7 +35,7 @@ type MatchCard = MatchRow & {
 };
 
 function formatInboxMessageBody(body: string): string {
-  return /^\[gif:https:\/\/[^\s\]]+\]$/i.test(body.trim()) ? 'Sent a GIF' : body;
+  return formatChatMessagePreview(body);
 }
 
 export default function MatchesPage() {
@@ -57,7 +53,9 @@ export default function MatchesPage() {
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [friends, setFriends] = useState<VeloFriend[]>([]);
+  const [doubleDateCrew, setDoubleDateCrew] = useState<DoubleDateCrewData | null>(null);
   const memberIdRef = useRef<string | null>(null);
+  const crewInviteProcessedRef = useRef(false);
   const [detailMatch, setDetailMatch] = useState<MatchCard | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Person | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Person | null>(null);
@@ -68,32 +66,78 @@ export default function MatchesPage() {
 
   const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
 
+  const refreshCrew = useCallback(async () => {
+    try {
+      const supabase = createClient();
+      const { data, error: crewErr } = await supabase.rpc('get_my_double_date_crew');
+      if (!crewErr) {
+        setDoubleDateCrew((data ?? null) as DoubleDateCrewData | null);
+      }
+    } catch {
+      // Non-critical crew refresh failure
+    }
+  }, []);
+
   const load = useCallback(
     async (showLoading = true) => {
       if (showLoading) setLoading(true);
       setError('');
       try {
         const supabase = createClient();
+        const inviteToken =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('crewInvite')?.trim() || ''
+            : '';
+
         const { data: { session }, error: authError } = await supabase.auth.getSession();
         const user = session?.user;
         if (authError || !user) {
-          router.replace('/auth');
+          if (inviteToken) {
+            router.replace(`/auth?next=${encodeURIComponent(`/matches?crewInvite=${inviteToken}`)}`);
+          } else {
+            router.replace('/auth');
+          }
           return;
         }
         memberIdRef.current = user.id;
 
-        const [inboxRes, memberSettings, tierRes] = await Promise.all([
+        if (inviteToken && !crewInviteProcessedRef.current) {
+          crewInviteProcessedRef.current = true;
+          const { data: joinData, error: joinError } = await supabase.rpc('accept_double_date_invite', {
+            p_token: inviteToken,
+          });
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/matches');
+          }
+          if (joinError) {
+            setError(joinError.message || 'Could not join Double Date crew.');
+          } else {
+            const joined = joinData as { already_member?: boolean; owner_name?: string } | null;
+            setNotice(
+              joined?.already_member
+                ? 'You are already in this Double Date crew.'
+                : `Joined ${joined?.owner_name || 'your friend'}’s Double Date crew!`
+            );
+            setFriendsOpen(true);
+          }
+        }
+
+        const [inboxRes, memberSettings, tierRes, crewRes] = await Promise.all([
           supabase.rpc('get_matches_inbox'),
           loadMemberSettings(supabase, user.id).catch(() => null),
           supabase.rpc('get_my_membership_tier'),
+          Promise.resolve(supabase.rpc('get_my_double_date_crew')).catch(() => ({ data: null, error: true })),
         ]);
         if (inboxRes.error) throw inboxRes.error;
 
         const loadedSettings = memberSettings?.settings
           ? normalizeSettings(memberSettings.settings)
-          : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
+          : DEFAULT_SETTINGS;
         setSettings(loadedSettings);
         if (!tierRes.error) setVerifiedTier(tierRes.data === 'gold' || tierRes.data === 'platinum' ? tierRes.data : 'free');
+        if (!crewRes.error) {
+          setDoubleDateCrew((crewRes.data ?? null) as DoubleDateCrewData | null);
+        }
 
         const payload = (inboxRes.data ?? {}) as {
           friends?: VeloFriend[];
@@ -102,9 +146,11 @@ export default function MatchesPage() {
         };
 
         setFriends(
-          Array.isArray(payload.friends) && payload.friends.length
+          Array.isArray(payload.friends)
             ? payload.friends
-            : readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, [])
+            : Array.isArray(memberSettings?.double_date_friends)
+            ? memberSettings.double_date_friends
+            : []
         );
         setPendingLikesCount(Number(payload.pending_likes_count ?? 0));
         setMatches(payload.matches ?? []);
@@ -155,6 +201,9 @@ export default function MatchesPage() {
           .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => {
             void load(false);
           })
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'double_date_messages' }, () => {
+            void refreshCrew();
+          })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, () => {
             void load(false);
           })
@@ -170,7 +219,7 @@ export default function MatchesPage() {
       cancelled = true;
       if (supabase && channel) void supabase.removeChannel(channel);
     };
-  }, [load]);
+  }, [load, refreshCrew]);
 
   async function confirmUnmatch(match: MatchCard) {
     setBusyUnmatch(true);
@@ -226,12 +275,10 @@ export default function MatchesPage() {
       : [...settings.mutedMatchIds, match.id];
     const nextSettings = { ...settings, mutedMatchIds: nextIds };
     setSettings(nextSettings);
-    writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
     const prevSettings = settings;
     if (memberIdRef.current) {
       void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(err => {
         setSettings(prevSettings);
-        writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
         setError(err instanceof Error ? err.message : 'Could not update mute setting.');
       });
     }
@@ -462,6 +509,33 @@ export default function MatchesPage() {
             </div>
           ) : (
             <div className="chat-thread-list">
+              {doubleDateCrew && doubleDateCrew.members.length > 0 && !normalizedQuery && (
+                <button
+                  type="button"
+                  className="chat-thread-row is-button dd-inbox-row"
+                  onClick={() => setFriendsOpen(true)}
+                >
+                  <span className="chat-thread-avatar-wrap">
+                    <span className="chat-thread-avatar dd-crew-avatar-badge" aria-hidden="true">
+                      🥂
+                    </span>
+                  </span>
+                  <div className="chat-thread-body">
+                    <div className="chat-thread-title-line">
+                      <strong className="chat-thread-name">
+                        Double Date Crew · {doubleDateCrew.members.length}/4
+                      </strong>
+                      <span className="dd-crew-pill">{doubleDateCrew.vibe}</span>
+                    </div>
+                    <p className="chat-thread-preview">
+                      {doubleDateCrew.messages.length > 0
+                        ? `${doubleDateCrew.messages[doubleDateCrew.messages.length - 1].sender_name}: ${doubleDateCrew.messages[doubleDateCrew.messages.length - 1].body}`
+                        : 'Open group chat or share invite link with friends'}
+                    </p>
+                  </div>
+                </button>
+              )}
+
               {!likesUnlocked && pendingLikesCount > 0 && !normalizedQuery && (
                 <button
                   type="button"
@@ -904,19 +978,16 @@ export default function MatchesPage() {
         {friendsOpen && (
           <FriendsSheet
             friends={friends}
-            onAddFriend={friend => {
-              const next = [...friends, friend].slice(0, 3);
-              setFriends(next);
-              writeLocalState(FRIENDS_STORAGE_KEY, next);
-              if (memberIdRef.current) void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next }).catch(error => setError(error instanceof Error ? error.message : 'Could not save Double Date friends.'));
-            }}
             onRemoveFriend={id => {
               const next = friends.filter(item => item.id !== id);
               setFriends(next);
-              writeLocalState(FRIENDS_STORAGE_KEY, next);
               if (memberIdRef.current) void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next }).catch(error => setError(error instanceof Error ? error.message : 'Could not save Double Date friends.'));
             }}
-            onClose={() => setFriendsOpen(false)}
+            onCrewUpdated={() => void refreshCrew()}
+            onClose={() => {
+              setFriendsOpen(false);
+              void refreshCrew();
+            }}
           />
         )}
         {upgradeTierOpen && (

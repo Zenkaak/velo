@@ -67,9 +67,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not verify notification recipient.' }, { status: 403 });
     }
 
+    const rawPreview = (body.preview ?? '').trim();
+    const safePreview = rawPreview.startsWith('[img:')
+      ? 'Sent a photo'
+      : rawPreview.startsWith('[audio:')
+      ? 'Sent a voice note'
+      : rawPreview.startsWith('[gif:')
+      ? 'Sent a GIF'
+      : rawPreview || 'You have a new message.';
+
     const payload = JSON.stringify({
       title: 'New message on VELO',
-      body: (body.preview ?? 'You have a new message.').slice(0, 120),
+      body: safePreview.slice(0, 120),
       url: `/messages/${body.match_id}`,
     });
     const rows = (subscriptions ?? []) as PushSubscriptionRow[];

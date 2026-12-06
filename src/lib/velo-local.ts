@@ -10,6 +10,7 @@ export type VeloPrefsState = {
   ageOnlyInRange: boolean;
   minPhotos: number;
   hasBioOnly: boolean;
+  verifiedOnly: boolean;
   sortOrder: string;
   selectedInterests: string[];
   selectedLanguages: string[];
@@ -40,6 +41,8 @@ export type VeloProfileExtras = {
   prompt3Answer: string;
   photoPromptTitle: string;
   photoPromptCaption: string;
+  voicePromptTitle: string;
+  voiceAudioUrl: string;
   zodiac: string;
   education: string;
   familyPlans: string;
@@ -83,6 +86,8 @@ export type VeloSettingsState = {
   phoneNumber: string;
   phoneConnected: boolean;
   boostExpiresAt: string;
+  freeTonightUntil: string;
+  freeTonightVibe: string;
   membershipTier: 'free' | 'plus' | 'gold' | 'platinum';
   mutedMatchIds: string[];
 };
@@ -104,6 +109,7 @@ export const DEFAULT_PREFS: VeloPrefsState = {
   ageOnlyInRange: true,
   minPhotos: 1,
   hasBioOnly: false,
+  verifiedOnly: false,
   sortOrder: 'recommended',
   selectedInterests: [],
   selectedLanguages: [],
@@ -134,6 +140,8 @@ export const DEFAULT_PROFILE_EXTRAS: VeloProfileExtras = {
   prompt3Answer: '',
   photoPromptTitle: 'Me 80% of the time',
   photoPromptCaption: '',
+  voicePromptTitle: 'A quick voice intro from me',
+  voiceAudioUrl: '',
   zodiac: '',
   education: '',
   familyPlans: '',
@@ -177,6 +185,8 @@ export const DEFAULT_SETTINGS: VeloSettingsState = {
   phoneNumber: '',
   phoneConnected: false,
   boostExpiresAt: '',
+  freeTonightUntil: '',
+  freeTonightVibe: '',
   membershipTier: 'free',
   mutedMatchIds: [],
 };
@@ -270,6 +280,7 @@ export function normalizePrefs(input: unknown): VeloPrefsState {
     ageOnlyInRange: toBooleanValue(src.ageOnlyInRange, DEFAULT_PREFS.ageOnlyInRange),
     minPhotos: toNumberValue(src.minPhotos, DEFAULT_PREFS.minPhotos, 1, 6),
     hasBioOnly: toBooleanValue(src.hasBioOnly, DEFAULT_PREFS.hasBioOnly),
+    verifiedOnly: toBooleanValue(src.verifiedOnly, DEFAULT_PREFS.verifiedOnly),
     sortOrder: toStringValue(src.sortOrder, DEFAULT_PREFS.sortOrder),
     selectedInterests: toStringArray(src.selectedInterests, DEFAULT_PREFS.selectedInterests),
     selectedLanguages: toStringArray(src.selectedLanguages, DEFAULT_PREFS.selectedLanguages),
@@ -311,6 +322,8 @@ export function normalizeProfileExtras(input: unknown): VeloProfileExtras {
     prompt3Answer: toStringValue(src.prompt3Answer, DEFAULT_PROFILE_EXTRAS.prompt3Answer),
     photoPromptTitle: toStringValue(src.photoPromptTitle, DEFAULT_PROFILE_EXTRAS.photoPromptTitle) || DEFAULT_PROFILE_EXTRAS.photoPromptTitle,
     photoPromptCaption: toStringValue(src.photoPromptCaption, DEFAULT_PROFILE_EXTRAS.photoPromptCaption),
+    voicePromptTitle: toStringValue(src.voicePromptTitle, DEFAULT_PROFILE_EXTRAS.voicePromptTitle) || DEFAULT_PROFILE_EXTRAS.voicePromptTitle,
+    voiceAudioUrl: typeof src.voiceAudioUrl === 'string' && /^(https?:\/\/|blob:)/i.test(src.voiceAudioUrl.trim()) ? src.voiceAudioUrl.trim() : '',
     zodiac: toStringValue(src.zodiac, DEFAULT_PROFILE_EXTRAS.zodiac),
     education: toStringValue(src.education, DEFAULT_PROFILE_EXTRAS.education),
     familyPlans: toStringValue(src.familyPlans, DEFAULT_PROFILE_EXTRAS.familyPlans),
@@ -372,6 +385,8 @@ export function normalizeSettings(input: unknown): VeloSettingsState {
     phoneNumber: toStringValue(src.phoneNumber, DEFAULT_SETTINGS.phoneNumber),
     phoneConnected: toBooleanValue(src.phoneConnected, DEFAULT_SETTINGS.phoneConnected),
     boostExpiresAt: toStringValue(src.boostExpiresAt, DEFAULT_SETTINGS.boostExpiresAt),
+    freeTonightUntil: toStringValue(src.freeTonightUntil, DEFAULT_SETTINGS.freeTonightUntil),
+    freeTonightVibe: toStringValue(src.freeTonightVibe, DEFAULT_SETTINGS.freeTonightVibe),
     membershipTier: tier,
     mutedMatchIds: toStringArray(src.mutedMatchIds, DEFAULT_SETTINGS.mutedMatchIds),
   };

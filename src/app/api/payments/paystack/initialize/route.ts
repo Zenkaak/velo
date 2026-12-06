@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
   const { data: { user }, error: authError } = await authClient.auth.getUser(token);
   if (authError || !user) return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
 
-  let body: { tier?: string; durationDays?: number; email?: string; fullName?: string; phoneNumber?: string; paymentMethod?: PaymentMethod; superLikesCount?: number };
+  let body: { tier?: string; durationDays?: number; email?: string; fullName?: string; phoneNumber?: string; paymentMethod?: PaymentMethod; superLikesCount?: number; boostCount?: number };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid checkout request.' }, { status: 400 });
   }
@@ -41,8 +41,11 @@ export async function POST(request: NextRequest) {
   const tier = body.tier;
   const durationDays = body.durationDays;
   const isSuperLikes = tier === 'super_likes' && durationDays === 7;
+  const isBoosts = tier === 'boosts' && (durationDays === 7 || durationDays === 30);
   const superLikesCount = body.superLikesCount ?? 3;
+  const boostCount = body.boostCount ?? 1;
   const superLikeAmounts: Record<number, number> = { 3: 130000, 15: 510000, 30: 780000 };
+  const boostAmounts: Record<number, number> = { 1: 60000, 5: 260000, 10: 520000 };
   const paymentMethod: PaymentMethod = body.paymentMethod || 'card';
   const customerEmail = String(body.email || user.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
@@ -53,33 +56,42 @@ export async function POST(request: NextRequest) {
   }
   const isMembership = (tier === 'plus' || tier === 'gold' || tier === 'platinum')
     && (durationDays === 7 || durationDays === 30 || durationDays === 180);
-  if (!isSuperLikes && !isMembership) {
+  if (!isSuperLikes && !isBoosts && !isMembership) {
     return NextResponse.json({ error: 'Choose a valid VELO purchase.' }, { status: 400 });
   }
   if (isSuperLikes && !superLikeAmounts[superLikesCount]) {
     return NextResponse.json({ error: 'Choose a valid Super Likes pack.' }, { status: 400 });
   }
+  if (isBoosts && !boostAmounts[boostCount]) {
+    return NextResponse.json({ error: 'Choose a valid Boost pack.' }, { status: 400 });
+  }
   if (paymentMethod === 'airtel' && !/^\+?254[17][0-9]{8}$/.test(String(body.phoneNumber || '').replace(/[\s-]/g, ''))) {
     return NextResponse.json({ error: 'Enter a valid Kenyan Airtel Money phone number (2547… or 2541…).' }, { status: 400 });
   }
 
-  const amount = isSuperLikes
-    ? superLikeAmounts[superLikesCount]
-    : PLANS[tier as keyof typeof PLANS][String(durationDays) as '7' | '30' | '180'];
-  const reference = `VELO_${isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
+  const amount = isBoosts
+    ? boostAmounts[boostCount]
+    : isSuperLikes
+      ? superLikeAmounts[superLikesCount]
+      : PLANS[tier as keyof typeof PLANS][String(durationDays) as '7' | '30' | '180'];
+  const reference = `VELO_${isBoosts ? 'BOOST_' : isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: profile } = await admin.from('profiles').select('country_code').eq('id', user.id).maybeSingle();
   const countryCode = String(profile?.country_code || user.user_metadata?.country_code || 'KE').toUpperCase();
   const displayCurrency = COUNTRY_CURRENCY[countryCode] || 'USD';
 
-  const { error: insertError } = isSuperLikes
-    ? await admin.rpc('create_velo_super_like_payment_intent', {
-        p_user_id: user.id, p_reference: reference, p_provider: 'paystack', p_super_likes_count: superLikesCount,
+  const { error: insertError } = isBoosts
+    ? await admin.rpc('create_velo_boost_payment_intent', {
+        p_user_id: user.id, p_reference: reference, p_provider: 'paystack', p_boost_count: boostCount,
       })
-    : await admin.rpc('create_velo_payment_intent', {
-        p_user_id: user.id, p_reference: reference, p_tier: tier,
-        p_amount_minor: amount, p_duration_days: durationDays,
-      });
+    : isSuperLikes
+      ? await admin.rpc('create_velo_super_like_payment_intent', {
+          p_user_id: user.id, p_reference: reference, p_provider: 'paystack', p_super_likes_count: superLikesCount,
+        })
+      : await admin.rpc('create_velo_payment_intent', {
+          p_user_id: user.id, p_reference: reference, p_tier: tier,
+          p_amount_minor: amount, p_duration_days: durationDays,
+        });
   if (insertError) {
     console.error('VELO payment intent creation failed', insertError.message);
     return NextResponse.json({ error: 'Could not start checkout. Please try again.' }, { status: 500 });
@@ -92,13 +104,21 @@ export async function POST(request: NextRequest) {
   };
   const callbackUrl = new URL('/payments/return', request.nextUrl.origin).toString();
   const endpoint: 'transaction/initialize' | 'charge' = paymentMethod === 'card' ? 'transaction/initialize' : 'charge';
+  const productMetadata = {
+    velo_user_id: user.id,
+    tier,
+    duration_days: durationDays,
+    product_type: isBoosts ? 'boosts' : isSuperLikes ? 'super_likes' : 'membership',
+    super_likes_count: isSuperLikes ? superLikesCount : null,
+    boost_count: isBoosts ? boostCount : null,
+  };
   let paystackBody: Record<string, unknown>;
 
   if (paymentMethod === 'card') {
     paystackBody = {
       email: customerEmail, amount, currency: 'KES', reference, callback_url: callbackUrl,
       channels: ['card'],
-      metadata: { velo_user_id: user.id, tier, duration_days: durationDays, product_type: isSuperLikes ? 'super_likes' : 'membership', super_likes_count: isSuperLikes ? superLikesCount : null },
+      metadata: productMetadata,
     };
   } else if (paymentMethod === 'airtel') {
     const rawPhone = String(body.phoneNumber || '').replace(/[\s-]/g, '').replace(/^\+/, '');
@@ -106,14 +126,14 @@ export async function POST(request: NextRequest) {
     paystackBody = {
       email: customerEmail, amount, currency: 'KES', reference,
       mobile_money: { phone: airtelPhone, provider: 'atl' },
-      metadata: { velo_user_id: user.id, tier, duration_days: durationDays, product_type: isSuperLikes ? 'super_likes' : 'membership', super_likes_count: isSuperLikes ? superLikesCount : null },
+      metadata: productMetadata,
     };
   } else {
     const expiresAt = new Date(Date.now() + 25 * 60 * 1000).toISOString();
     paystackBody = {
       email: customerEmail, amount, currency: 'KES', reference,
       bank_transfer: { account_expires_at: expiresAt },
-      metadata: { velo_user_id: user.id, tier, duration_days: durationDays, product_type: isSuperLikes ? 'super_likes' : 'membership', super_likes_count: isSuperLikes ? superLikesCount : null },
+      metadata: productMetadata,
     };
   }
 

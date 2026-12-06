@@ -7,9 +7,43 @@ import Image from 'next/image';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
-import type { VeloFriend } from '@/lib/velo-local';
+import { isSafeImageUrl, type VeloFriend } from '@/lib/velo-local';
 import { HangoutsSkeleton } from '@/components/VeloLoader';
 import { VeloMark } from '@/components/VeloLogo';
+
+export type DoubleDateCrewMember = {
+  user_id: string;
+  display_name: string;
+  first_name: string;
+  avatar_url: string | null;
+  city: string | null;
+  is_owner: boolean;
+  joined_at: string;
+};
+
+export type DoubleDateCrewMessage = {
+  id: string;
+  crew_id: string;
+  sender_id: string;
+  sender_name: string;
+  body: string;
+  created_at: string;
+};
+
+export type DoubleDateCrewData = {
+  crew_id: string;
+  owner_id: string;
+  vibe: string;
+  invite_token: string | null;
+  members: DoubleDateCrewMember[];
+  messages: DoubleDateCrewMessage[];
+};
+
+export type HangoutAttendee = {
+  id: string;
+  first_name: string;
+  avatar_url: string | null;
+};
 
 export type HangoutEventCard = {
   id: string;
@@ -18,6 +52,10 @@ export type HangoutEventCard = {
   city: string;
   starts_at: string;
   details: string;
+  host_user_id?: string;
+  joined?: boolean;
+  attendee_count?: number;
+  attendees?: HangoutAttendee[];
 };
 
 export type VeloTierId = 'platinum' | 'gold' | 'plus';
@@ -42,6 +80,7 @@ export function GroupHangoutsSheet({
   onSelectTopic,
   onCreateEvent = async () => {},
   onJoinEvent = async () => {},
+  onLeaveEvent,
   onTryMode,
   onClose,
 }: {
@@ -52,6 +91,7 @@ export function GroupHangoutsSheet({
   onSelectTopic: (topic: string) => void;
   onCreateEvent?: (event: { title: string; topic: string; city: string; starts_at: string; details: string }) => Promise<void>;
   onJoinEvent?: (eventId: string) => Promise<void>;
+  onLeaveEvent?: (eventId: string) => Promise<void>;
   onTryMode: () => void;
   onClose: () => void;
 }) {
@@ -70,6 +110,7 @@ export function GroupHangoutsSheet({
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
   const [saving, setSaving] = useState(false);
+  const [busyEventId, setBusyEventId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
 
   return (
@@ -176,17 +217,71 @@ export function GroupHangoutsSheet({
             <p>No upcoming hangouts yet. Be the first to host one.</p>
           ) : (
             events.map(item => {
-              const joined = joinedEventIds.includes(item.id);
+              const joined = Boolean(item.joined) || joinedEventIds.includes(item.id);
+              const attendees = Array.isArray(item.attendees) ? item.attendees : [];
+              const attendeeCount = typeof item.attendee_count === 'number' ? item.attendee_count : attendees.length;
+              const isBusy = busyEventId === item.id;
               return (
-                <article key={item.id} className="hangouts-topic-card" style={{ display: 'grid', gap: 6 }}>
+                <article key={item.id} className="hangouts-topic-card" style={{ display: 'grid', gap: 8 }}>
                   <strong>{item.title}</strong>
                   <span>
                     {item.topic} · {item.city}
                   </span>
                   <span>{new Date(item.starts_at).toLocaleString()}</span>
                   {item.details && <span>{item.details}</span>}
-                  <button type="button" className="hangouts-cta-white" disabled={joined} onClick={() => void onJoinEvent(item.id)}>
-                    {joined ? 'Joined ✓' : 'Join hangout'}
+                  {attendeeCount > 0 && (
+                    <div className="hangouts-attendees-row">
+                      {attendees.slice(0, 4).map(person => (
+                        <span key={person.id} className="hangouts-attendee-chip">
+                          {isSafeImageUrl(person.avatar_url) ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={person.avatar_url}
+                              alt=""
+                              className="hangouts-attendee-avatar"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <span className="hangouts-attendee-avatar is-monogram" aria-hidden="true">
+                              {(person.first_name || 'M').slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          <span>{person.first_name}</span>
+                        </span>
+                      ))}
+                      <span className="hangouts-going-count tabular-nums">
+                        {attendeeCount} going
+                      </span>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="hangouts-cta-white"
+                    disabled={isBusy || (joined && !onLeaveEvent)}
+                    onClick={async () => {
+                      if (isBusy) return;
+                      setBusyEventId(item.id);
+                      setFormError('');
+                      try {
+                        if (joined && onLeaveEvent) {
+                          await onLeaveEvent(item.id);
+                        } else if (!joined) {
+                          await onJoinEvent(item.id);
+                        }
+                      } catch (err) {
+                        setFormError(err instanceof Error ? err.message : 'Could not update hangout attendance.');
+                      } finally {
+                        setBusyEventId(null);
+                      }
+                    }}
+                  >
+                    {isBusy
+                      ? 'Updating…'
+                      : joined
+                        ? onLeaveEvent
+                          ? 'Joined ✓ · Leave'
+                          : 'Joined ✓'
+                        : 'Join hangout'}
                   </button>
                 </article>
               );
@@ -202,36 +297,227 @@ export function GroupHangoutsSheet({
 }
 
 export function FriendsSheet({
-  friends,
-  onAddFriend,
+  friends = [],
   onRemoveFriend,
+  onCrewUpdated,
   onClose,
 }: {
-  friends: VeloFriend[];
-  onAddFriend: (friend: VeloFriend) => void;
-  onRemoveFriend: (id: string) => void;
+  friends?: VeloFriend[];
+  onAddFriend?: (friend: VeloFriend) => void;
+  onRemoveFriend?: (id: string) => void;
+  onCrewUpdated?: () => void;
   onClose: () => void;
 }) {
-  const [nameDraft, setNameDraft] = useState('');
+  const [myUserId, setMyUserId] = useState<string | null>(null);
+  const [crew, setCrew] = useState<DoubleDateCrewData | null>(null);
+  const [loadingCrew, setLoadingCrew] = useState(true);
   const [vibeDraft, setVibeDraft] = useState('Rooftop drinks & trivia');
+  const [inviteUrl, setInviteUrl] = useState('');
   const [copiedNotice, setCopiedNotice] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [chatDraft, setChatDraft] = useState('');
+  const [sendingChat, setSendingChat] = useState(false);
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
-  async function copyInvite() {
-    const shareUrl = typeof window !== 'undefined' ? window.location.origin : 'https://velo.app';
+  async function fetchCrew() {
+    const supabase = createClient();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) {
+      setLoadingCrew(false);
+      return;
+    }
+    setMyUserId(session.user.id);
+    const { data, error } = await supabase.rpc('get_my_double_date_crew');
+    if (error) {
+      setErrorMsg(error.message || 'Could not load Double Date crew.');
+      setLoadingCrew(false);
+      return;
+    }
+    const parsed = (data ?? null) as DoubleDateCrewData | null;
+    setCrew(parsed);
+    if (parsed?.vibe) setVibeDraft(parsed.vibe);
+    if (parsed?.invite_token && typeof window !== 'undefined') {
+      setInviteUrl(`${window.location.origin}/matches?crewInvite=${encodeURIComponent(parsed.invite_token)}`);
+    } else if (!parsed) {
+      setInviteUrl('');
+    }
+    setLoadingCrew(false);
+  }
+
+  useEffect(() => {
+    void fetchCrew();
+  }, []);
+
+  useEffect(() => {
+    const crewId = crew?.crew_id;
+    if (!crewId) return;
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`dd-crew-${crewId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'double_date_messages',
+          filter: `crew_id=eq.${crewId}`,
+        },
+        payload => {
+          const row = payload.new as { id?: string; crew_id?: string; sender_id?: string; body?: string; created_at?: string };
+          if (!row.id || !row.body) return;
+          const rowId = row.id;
+          const rowBody = row.body;
+          setCrew(curr => {
+            if (!curr || curr.crew_id !== crewId) return curr;
+            if (curr.messages.some(msg => msg.id === rowId)) return curr;
+            const sender = curr.members.find(m => m.user_id === row.sender_id);
+            const nextMsg: DoubleDateCrewMessage = {
+              id: rowId,
+              crew_id: crewId,
+              sender_id: row.sender_id || '',
+              sender_name: sender?.first_name || 'Member',
+              body: rowBody,
+              created_at: row.created_at || new Date().toISOString(),
+            };
+            return { ...curr, messages: [...curr.messages, nextMsg] };
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [crew?.crew_id]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [crew?.messages.length]);
+
+  async function createAndShareInvite() {
+    if (creatingInvite) return;
+    setCreatingInvite(true);
+    setErrorMsg('');
+    setCopiedNotice('');
     try {
-      if (navigator.share) {
-        await navigator.share({ title: 'Join me on VELO Double Date', url: shareUrl });
-      } else if (navigator.clipboard) {
-        await navigator.clipboard.writeText(shareUrl);
-        setCopiedNotice('Double Date invite link copied to clipboard!');
+      const supabase = createClient();
+      const { data, error } = await supabase.rpc('create_double_date_invite', {
+        p_vibe: vibeDraft.trim() || 'Rooftop drinks & trivia',
+      });
+      if (error) throw error;
+      const result = data as { ok?: boolean; token?: string } | null;
+      const token = result?.token;
+      if (!token) throw new Error('Could not generate Double Date invite link.');
+      const url = `${typeof window !== 'undefined' ? window.location.origin : 'https://velo.app'}/matches?crewInvite=${encodeURIComponent(token)}`;
+      setInviteUrl(url);
+      await fetchCrew();
+      onCrewUpdated?.();
+      try {
+        if (navigator.share) {
+          await navigator.share({
+            title: 'Join my VELO Double Date Crew',
+            text: `Join our Double Date crew (${vibeDraft.trim() || 'Rooftop drinks & trivia'}) on VELO.`,
+            url,
+          });
+          setCopiedNotice('Invite shared! Send it to up to 3 friends.');
+        } else if (navigator.clipboard) {
+          await navigator.clipboard.writeText(url);
+          setCopiedNotice('Double Date invite link copied to clipboard!');
+        }
+      } catch {
+        setCopiedNotice('Invite link ready below — copy and send it to your friend.');
       }
-    } catch {
-      // User dismissed share
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not create Double Date invite.');
+    } finally {
+      setCreatingInvite(false);
     }
   }
 
+  async function handleCopyExistingLink() {
+    if (!inviteUrl) return;
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(inviteUrl);
+        setCopiedNotice('Invite link copied!');
+      }
+    } catch {
+      setCopiedNotice('Copy the invite link shown below.');
+    }
+  }
+
+  async function handleRemoveOrLeave(targetUserId: string) {
+    if (removingId) return;
+    setRemovingId(targetUserId);
+    setErrorMsg('');
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.rpc('leave_double_date_crew', {
+        p_target_user_id: targetUserId === myUserId ? null : targetUserId,
+      });
+      if (error) throw error;
+      await fetchCrew();
+      onCrewUpdated?.();
+      setCopiedNotice(targetUserId === myUserId ? 'You left the Double Date crew.' : 'Member removed from crew.');
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not update crew roster.');
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
+  async function sendCrewMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!crew?.crew_id || !myUserId || sendingChat) return;
+    const text = chatDraft.trim();
+    if (!text) return;
+    setSendingChat(true);
+    setErrorMsg('');
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from('double_date_messages')
+        .insert({ crew_id: crew.crew_id, sender_id: myUserId, body: text })
+        .select('id, crew_id, sender_id, body, created_at')
+        .single();
+      if (error) throw error;
+      setChatDraft('');
+      if (data) {
+        const meMember = crew.members.find(m => m.user_id === myUserId);
+        setCrew(curr => {
+          if (!curr || curr.messages.some(m => m.id === data.id)) return curr;
+          return {
+            ...curr,
+            messages: [
+              ...curr.messages,
+              {
+                id: data.id,
+                crew_id: data.crew_id,
+                sender_id: data.sender_id,
+                sender_name: meMember?.first_name || 'You',
+                body: data.body,
+                created_at: data.created_at,
+              },
+            ],
+          };
+        });
+      }
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not send message.');
+    } finally {
+      setSendingChat(false);
+    }
+  }
+
+  const members = crew?.members ?? [];
+  const totalCrewCount = members.length;
+
   return (
-    <div className="friends-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Double Date Friends">
+    <div className="friends-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Double Date Crew">
       <div className="prefs-sheet-topbar">
         <button
           type="button"
@@ -239,141 +525,235 @@ export function FriendsSheet({
           onClick={onClose}
           style={{ color: 'var(--ink)', fontWeight: 700, fontSize: 15 }}
         >
-          ← Friends
+          ← Double Date
         </button>
         <button
           type="button"
           className="btn-text-action"
           style={{ color: '#e11d48', fontWeight: 700 }}
-          onClick={() => void copyInvite()}
+          disabled={creatingInvite || totalCrewCount >= 4}
+          onClick={() => void createAndShareInvite()}
         >
-          Invite a friend +
+          {creatingInvite ? 'Creating…' : totalCrewCount >= 4 ? 'Crew full (4/4)' : 'Invite link +'}
         </button>
       </div>
 
       <div className="friends-sheet-body">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <h2 style={{ margin: 0, fontSize: 20 }}>
-            Double Date Friends{' '}
+            Double Date Crew{' '}
             <span className="tabular-nums" style={{ color: 'var(--ink-muted)' }}>
-              {friends.length}/3
+              {totalCrewCount}/4
             </span>
           </h2>
+          {crew?.vibe && (
+            <span className="dd-vibe-tag" title={crew.vibe}>
+              {crew.vibe}
+            </span>
+          )}
         </div>
         <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-secondary)' }}>
-          You can pair up with max. 3 of your friends on Double Date.
+          Pair up with up to 3 real friends via invite link, browse together in Swipe, and coordinate plans in your crew chat.
         </p>
 
+        {errorMsg && (
+          <p className="banner-error" role="alert" style={{ margin: 0 }}>
+            {errorMsg}
+          </p>
+        )}
         {copiedNotice && (
           <p className="banner-notice" role="status" style={{ margin: 0 }}>
             {copiedNotice}
           </p>
         )}
 
-        <div className="friends-slots-row">
-          {[0, 1, 2].map(slotIdx => {
-            const friend = friends[slotIdx];
-            return friend ? (
-              <div key={friend.id} className="friends-slot-card filled">
-                <div
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: '50%',
-                    background: 'var(--brand-gradient)',
-                    color: '#fff',
-                    display: 'grid',
-                    placeItems: 'center',
-                    fontWeight: 800,
-                    fontSize: 16,
-                  }}
-                >
-                  {friend.name.slice(0, 1).toUpperCase()}
-                </div>
-                <strong style={{ fontSize: 13 }}>{friend.name}</strong>
-                <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>{friend.vibe}</span>
+        {loadingCrew ? (
+          <div className="friends-empty-card">
+            <p style={{ margin: 0, color: 'var(--ink-secondary)' }}>Loading your Double Date crew…</p>
+          </div>
+        ) : totalCrewCount === 0 ? (
+          <div className="friends-empty-card">
+            <div style={{ fontSize: 36 }} aria-hidden="true">
+              🥂
+            </div>
+            <h3 style={{ margin: 0, fontSize: 19 }}>Invite a friend to launch your Double Date crew.</h3>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-secondary)', maxWidth: 340 }}>
+              Generate a real invite link below. Once your friend signs in and opens it, your 4-person crew group chat opens automatically.
+            </p>
+            <div style={{ width: '100%', maxWidth: 340, display: 'grid', gap: 10 }}>
+              <input
+                value={vibeDraft}
+                onChange={e => setVibeDraft(e.target.value)}
+                placeholder="Crew vibe (e.g. Rooftop drinks & trivia)"
+                maxLength={60}
+              />
+              <button
+                type="button"
+                className="btn-dark-pill"
+                disabled={creatingInvite}
+                onClick={() => void createAndShareInvite()}
+              >
+                {creatingInvite ? 'Generating invite…' : 'Create & Share Invite Link'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="dd-crew-list">
+              {[0, 1, 2, 3].map(slotIdx => {
+                const member = members[slotIdx];
+                if (!member) {
+                  return (
+                    <div key={`empty-${slotIdx}`} className="dd-member-row is-empty">
+                      <span className="dd-member-avatar is-empty" aria-hidden="true">
+                        +
+                      </span>
+                      <div className="dd-member-info">
+                        <strong>Open crew spot</strong>
+                        <span>Share your invite link to add a friend</span>
+                      </div>
+                    </div>
+                  );
+                }
+                const canRemove = member.user_id === myUserId || crew?.owner_id === myUserId;
+                return (
+                  <div key={member.user_id} className="dd-member-row">
+                    {isSafeImageUrl(member.avatar_url) ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={member.avatar_url}
+                        alt=""
+                        className="dd-member-avatar"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <span className="dd-member-avatar is-monogram" aria-hidden="true">
+                        {(member.first_name || 'M').slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="dd-member-info">
+                      <strong>
+                        {member.first_name}
+                        {member.user_id === myUserId ? ' (You)' : ''}
+                        {member.is_owner ? ' · Host' : ''}
+                      </strong>
+                      <span>{member.city || 'VELO Member'}</span>
+                    </div>
+                    {canRemove && (
+                      <button
+                        type="button"
+                        className="btn-text-action"
+                        style={{ fontSize: 12, color: '#e11d48', fontWeight: 700, minHeight: 36 }}
+                        disabled={removingId === member.user_id}
+                        onClick={() => void handleRemoveOrLeave(member.user_id)}
+                      >
+                        {removingId === member.user_id
+                          ? 'Updating…'
+                          : member.user_id === myUserId
+                            ? member.is_owner
+                              ? 'End crew'
+                              : 'Leave'
+                            : 'Remove'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="pref-card dd-invite-panel">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <strong style={{ fontSize: 14 }}>Invite link ({totalCrewCount}/4 joined)</strong>
                 <button
                   type="button"
                   className="btn-text-action"
-                  style={{ fontSize: 11, color: '#e11d48' }}
-                  onClick={() => onRemoveFriend(friend.id)}
+                  style={{ fontSize: 12, fontWeight: 700, color: '#e11d48' }}
+                  disabled={creatingInvite || totalCrewCount >= 4}
+                  onClick={() => void createAndShareInvite()}
                 >
-                  Remove
+                  {creatingInvite ? 'Refreshing…' : 'New link'}
                 </button>
               </div>
-            ) : (
-              <div key={slotIdx} className="friends-slot-card">
-                <div
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: '50%',
-                    background: 'var(--surface)',
-                    border: '1px solid var(--border)',
-                    color: 'var(--ink-muted)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    fontWeight: 700,
-                    fontSize: 18,
-                  }}
-                >
-                  +
+              {inviteUrl ? (
+                <div className="dd-invite-copy-row">
+                  <input type="text" readOnly value={inviteUrl} aria-label="Double Date invite link" />
+                  <button type="button" className="btn-secondary" onClick={() => void handleCopyExistingLink()}>
+                    Copy
+                  </button>
                 </div>
-                <strong style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Empty slot</strong>
-                <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Add friend</span>
-              </div>
-            );
-          })}
-        </div>
-
-        {friends.length === 0 ? (
-          <div className="friends-empty-card">
-            <div style={{ fontSize: 38 }} aria-hidden="true">
-              🥂
+              ) : (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={creatingInvite || totalCrewCount >= 4}
+                  onClick={() => void createAndShareInvite()}
+                >
+                  Generate invite link
+                </button>
+              )}
             </div>
-            <h3 style={{ margin: 0, fontSize: 20 }}>Invite friends to match with Double Date.</h3>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-secondary)', maxWidth: 320 }}>
-              When your friend joins your pair, you’ll unlock paired profiles in Swipe and group chat together.
-            </p>
-            <button type="button" className="btn-dark-pill" style={{ maxWidth: 240 }} onClick={() => void copyInvite()}>
-              Invite friends
-            </button>
-          </div>
-        ) : null}
 
-        {friends.length < 3 && (
-          <form
-            className="pref-card"
-            style={{ display: 'grid', gap: 10 }}
-            onSubmit={e => {
-              e.preventDefault();
-              if (!nameDraft.trim()) return;
-              onAddFriend({
-                id: `${Date.now()}`,
-                name: nameDraft.trim(),
-                handle: `@${nameDraft.trim().toLowerCase().replace(/\s+/g, '')}`,
-                vibe: vibeDraft.trim() || 'Cocktail bar & trivia',
-              });
-              setNameDraft('');
-            }}
-          >
-            <strong style={{ fontSize: 14 }}>Pair a friend right now</strong>
-            <input
-              value={nameDraft}
-              onChange={e => setNameDraft(e.target.value)}
-              placeholder="Friend’s first name (e.g. Leo)"
-              maxLength={30}
-            />
-            <input
-              value={vibeDraft}
-              onChange={e => setVibeDraft(e.target.value)}
-              placeholder="Our vibe (e.g. Rooftop drinks, happy hour)"
-              maxLength={60}
-            />
-            <button type="submit" className="btn-primary">
-              Add to Double Date ({friends.length}/3)
-            </button>
-          </form>
+            {crew && (
+              <section className="dd-chat-box" aria-label="Double Date Crew Chat">
+                <header className="dd-chat-header">
+                  <strong>Crew Chat</strong>
+                  <span className="tabular-nums">{crew.messages.length} messages</span>
+                </header>
+                <div className="dd-chat-messages">
+                  {crew.messages.length === 0 ? (
+                    <p className="dd-chat-empty">Say hi to your crew and pick a plan for tonight.</p>
+                  ) : (
+                    crew.messages.map(msg => {
+                      const isMine = msg.sender_id === myUserId;
+                      return (
+                        <div key={msg.id} className={`dd-chat-msg${isMine ? ' is-mine' : ''}`}>
+                          <span className="dd-chat-meta">
+                            {isMine ? 'You' : msg.sender_name} ·{' '}
+                            {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                          <p>{msg.body}</p>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={chatEndRef} />
+                </div>
+                <form className="dd-chat-form" onSubmit={sendCrewMessage}>
+                  <input
+                    value={chatDraft}
+                    onChange={e => setChatDraft(e.target.value)}
+                    placeholder="Message your Double Date crew…"
+                    maxLength={500}
+                    disabled={sendingChat}
+                  />
+                  <button type="submit" className="btn-dark-pill" disabled={sendingChat || !chatDraft.trim()}>
+                    {sendingChat ? '…' : 'Send'}
+                  </button>
+                </form>
+              </section>
+            )}
+          </>
+        )}
+
+        {friends.length > 0 && onRemoveFriend && (
+          <div className="pref-card" style={{ display: 'grid', gap: 8 }}>
+            <strong style={{ fontSize: 13 }}>Saved quick notes</strong>
+            {friends.map(item => (
+              <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+                <span>
+                  {item.name} · <span style={{ color: 'var(--ink-muted)' }}>{item.vibe}</span>
+                </span>
+                <button
+                  type="button"
+                  className="btn-text-action"
+                  style={{ fontSize: 12, color: '#e11d48' }}
+                  onClick={() => onRemoveFriend(item.id)}
+                >
+                  Clear
+                </button>
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </div>
@@ -625,11 +1005,21 @@ export function MyBoostsSheet({
 
 export function BoostSheet({
   boostActive,
+  boostCredits = 0,
+  boostExpiresAt = null,
+  activating = false,
+  onActivateBoost,
+  onBoostCreditsChange,
   avatarUrl,
   onOpenGold,
   onClose,
 }: {
   boostActive: boolean;
+  boostCredits?: number;
+  boostExpiresAt?: string | null;
+  activating?: boolean;
+  onActivateBoost?: () => Promise<void>;
+  onBoostCreditsChange?: (credits: number) => void;
   avatarUrl?: string;
   onOpenGold?: () => void;
   onClose: () => void;
@@ -640,6 +1030,31 @@ export function BoostSheet({
   const [superPack, setSuperPack] = useState<12 | 6 | 3>(6);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [checkoutNotice, setCheckoutNotice] = useState('');
+
+  const [step, setStep] = useState<'plan' | 'checkout'>('plan');
+  const [method, setMethod] = useState<CheckoutMethod | null>(null);
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [billingPhone, setBillingPhone] = useState('');
+  const [airtelPhone, setAirtelPhone] = useState('');
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutMessage, setCheckoutMessage] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
+  const [mpesaCheckoutRequestId, setMpesaCheckoutRequestId] = useState('');
+  const [mpesaStatus, setMpesaStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [mpesaResultMessage, setMpesaResultMessage] = useState('');
+  const [paystackReference, setPaystackReference] = useState('');
+  const [paystackStatus, setPaystackStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [paystackMessage, setPaystackMessage] = useState('');
+  const [showPaymentBurst, setShowPaymentBurst] = useState(false);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+
+  const boostMinutesLeft =
+    boostActive && boostExpiresAt
+      ? Math.max(1, Math.ceil((new Date(boostExpiresAt).getTime() - Date.now()) / 60000))
+      : 0;
+  const canSpendBoostCredit = mode === 'boost' && !boostActive && boostCredits > 0 && Boolean(onActivateBoost);
 
   const boostPacks = [
     { count: 10 as const, tag: 'Best Value', save: 'Save 13%', title: '10 Boosts', unit: 'KES520.00/ea', total: 'KES5,200.00' },
@@ -663,24 +1078,252 @@ export function BoostSheet({
   const activePrimePack = primePacks.find(p => p.count === primePack) ?? primePacks[1];
   const activeSuperPack = superPacks.find(p => p.hours === superPack) ?? superPacks[1];
 
+  async function getSessionInfo() {
+    const supabase = createClient();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('Please sign in again before purchasing Boosts.');
+    return { supabase, token: session.access_token, userEmail: session.user.email || '' };
+  }
+
+  async function startMpesaCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (checkoutBusy) return;
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setCheckoutBusy(true);
+    try {
+      const { token } = await getSessionInfo();
+      const response = await fetch('/api/payments/daraja/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          tier: 'boosts',
+          durationDays: 30,
+          boostCount: boostPack,
+          phoneNumber: phoneNumber.trim(),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not start M-Pesa checkout.');
+      if (!data.checkoutRequestId) throw new Error('Safaricom did not return a transaction tracking ID.');
+      setMpesaCheckoutRequestId(String(data.checkoutRequestId));
+      setMpesaStatus('pending');
+      setMpesaResultMessage(
+        data.message || 'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete your request.'
+      );
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start M-Pesa checkout.');
+    } finally {
+      setCheckoutBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!mpesaCheckoutRequestId || mpesaStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const { supabase, token } = await getSessionInfo();
+        const response = await fetch(
+          '/api/payments/daraja/status?checkoutRequestId=' + encodeURIComponent(mpesaCheckoutRequestId),
+          {
+            headers: { Authorization: 'Bearer ' + token },
+            cache: 'no-store',
+          }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Could not check payment status.');
+        if (stopped) return;
+        if (data.status === 'succeeded') {
+          const { data: balance } = await supabase.rpc('get_velo_boost_wallet');
+          const resolvedBalance = Number(balance ?? boostPack);
+          setWalletBalance(resolvedBalance);
+          onBoostCreditsChange?.(resolvedBalance);
+          setMpesaStatus('succeeded');
+          setMpesaResultMessage('Transaction successfully completed.');
+          setShowPaymentBurst(true);
+          window.setTimeout(() => window.location.reload(), 3000);
+          return;
+        }
+        if (data.status === 'failed' || data.status === 'cancelled') {
+          setMpesaStatus('failed');
+          setMpesaResultMessage(data.providerResultDescription || 'M-Pesa payment was not completed.');
+          return;
+        }
+      } catch {
+        // Keep polling while Safaricom callback settles.
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [mpesaCheckoutRequestId, mpesaStatus, boostPack, onBoostCreditsChange]);
+
+  async function startPaystackCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (checkoutBusy) return;
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setCheckoutBusy(true);
+    try {
+      const { token, userEmail } = await getSessionInfo();
+      const customerEmail = (email.trim() || userEmail).trim();
+      const response = await fetch('/api/payments/paystack/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          tier: 'boosts',
+          durationDays: 30,
+          boostCount: boostPack,
+          email: customerEmail,
+          fullName: fullName.trim(),
+          phoneNumber: method === 'airtel' ? airtelPhone.trim() : billingPhone.trim(),
+          paymentMethod: method,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not start Paystack checkout.');
+      if (method === 'card') {
+        if (!data.authorizationUrl) throw new Error('Paystack did not return a card checkout link.');
+        window.location.assign(data.authorizationUrl);
+        return;
+      }
+      if (!data.reference) throw new Error('Paystack did not return a payment reference.');
+      setPaystackReference(String(data.reference));
+      setPaystackStatus('pending');
+      if (method === 'airtel') {
+        setPaystackMessage(data.displayText || 'Approve the payment prompt on your Airtel Money phone.');
+      }
+      setCheckoutBusy(false);
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start Paystack checkout.');
+      setCheckoutBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!paystackReference || paystackStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const { supabase, token } = await getSessionInfo();
+        const response = await fetch(
+          '/api/payments/paystack/status?reference=' + encodeURIComponent(paystackReference),
+          {
+            headers: { Authorization: 'Bearer ' + token },
+            cache: 'no-store',
+          }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!stopped && response.ok && data.status === 'succeeded') {
+          const { data: balance } = await supabase.rpc('get_velo_boost_wallet');
+          const resolvedBalance = Number(balance ?? boostPack);
+          setWalletBalance(resolvedBalance);
+          onBoostCreditsChange?.(resolvedBalance);
+          setPaystackStatus('succeeded');
+          setPaystackMessage(`Payment confirmed. ${boostPack} Boost${boostPack === 1 ? '' : 's'} added.`);
+          setShowPaymentBurst(true);
+          window.setTimeout(() => window.location.reload(), 3000);
+          return;
+        }
+        if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
+          setPaystackStatus('failed');
+          setPaystackMessage('The payment was not completed. You can try again or choose another method.');
+          return;
+        }
+      } catch {
+        // Keep polling while Paystack confirmation settles.
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [paystackReference, paystackStatus, boostPack, onBoostCreditsChange]);
+
+  const openBoostCheckout = () => {
+    setMode('boost');
+    setCheckoutNotice('');
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setMpesaStatus('idle');
+    setPaystackStatus('idle');
+    setMethod(null);
+    setStep('checkout');
+  };
+
   const ctaLabel =
-    mode === 'boost'
-      ? `Continue for ${activeBoostPack.total} total`
-      : mode === 'primetime'
-        ? `Continue for ${activePrimePack.total} total`
-        : 'Unlock Super Boost';
+    boostActive && mode === 'boost'
+      ? `Boost Active Now${boostMinutesLeft > 0 ? ` (${boostMinutesLeft}m left)` : ''}`
+      : canSpendBoostCredit
+        ? activating
+          ? 'Activating Boost…'
+          : `Activate 30-min Boost (${boostCredits} left)`
+        : mode === 'boost'
+          ? `Continue for ${activeBoostPack.total} total`
+          : mode === 'primetime'
+            ? `Subscribe or Buy Boosts (${activePrimePack.total})`
+            : 'Unlock Super Boost with Gold';
 
   return (
     <div
       className="upsell-fs-backdrop"
       role="presentation"
       onMouseDown={e => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !checkoutBusy) onClose();
       }}
     >
-      <section className="upsell-fs-sheet is-theme-boost" role="dialog" aria-modal="true" aria-label="Profile Boosts">
+      <section
+        className="upsell-fs-sheet is-theme-boost"
+        role="dialog"
+        aria-modal="true"
+        aria-label={step === 'plan' ? 'Profile Boosts' : 'Secure checkout'}
+      >
+        {showPaymentBurst && (
+          <div className="mpesa-success-overlay" role="status" aria-live="assertive">
+            <div className="mpesa-confetti" aria-hidden="true">
+              {Array.from({ length: 24 }, (_, i) => (
+                <i key={i} />
+              ))}
+            </div>
+            <div className="mpesa-success-burst" aria-hidden="true">
+              <span>✓</span>
+            </div>
+            <h2>Payment successful!</h2>
+            <p>
+              {boostPack} Boost{boostPack === 1 ? '' : 's'} added to your account
+              {walletBalance !== null ? ` · Available Boosts: ${walletBalance}` : '.'}
+            </p>
+          </div>
+        )}
+
         <header className="upsell-fs-topbar">
-          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close">
+          <button
+            type="button"
+            className="upsell-fs-close"
+            onClick={onClose}
+            aria-label="Close"
+            disabled={checkoutBusy}
+          >
             ×
           </button>
           <div className="upsell-pill-tabs" role="tablist" aria-label="Boost modes">
@@ -693,6 +1336,7 @@ export function BoostSheet({
                 setMode('boost');
                 setCheckoutNotice('');
               }}
+              disabled={checkoutBusy}
             >
               Boost
             </button>
@@ -705,6 +1349,7 @@ export function BoostSheet({
                 setMode('primetime');
                 setCheckoutNotice('');
               }}
+              disabled={checkoutBusy}
             >
               Primetime Boost
             </button>
@@ -717,6 +1362,7 @@ export function BoostSheet({
                 setMode('super');
                 setCheckoutNotice('');
               }}
+              disabled={checkoutBusy}
             >
               Super Boost
             </button>
@@ -774,7 +1420,7 @@ export function BoostSheet({
             </h2>
             <p className="upsell-fs-subtitle">
               {boostActive
-                ? 'Your Boost is currently active and placing your card at the front of Swipe.'
+                ? `Your Boost is active right now${boostMinutesLeft > 0 ? ` (${boostMinutesLeft} min remaining)` : ''} and placing your card at the front of Swipe.`
                 : mode === 'boost'
                   ? 'Be a top profile in your area for 30 minutes to get more Likes.'
                   : mode === 'primetime'
@@ -782,6 +1428,23 @@ export function BoostSheet({
                     : 'Super Boost keeps you front and center for longer, giving you more opportunities to connect.'}
             </p>
           </div>
+
+          {canSpendBoostCredit && (
+            <div className="upsell-alt-tier-card" style={{ marginBottom: 14 }}>
+              <div className="upsell-alt-tier-left">
+                <strong>Use Boost Credit ({boostCredits} left)</strong>
+                <span>Jump to the front of Swipe nearby for 30 minutes right now.</span>
+              </div>
+              <button
+                type="button"
+                className="upsell-select-pill"
+                disabled={activating}
+                onClick={() => void onActivateBoost?.()}
+              >
+                {activating ? 'Activating…' : 'Activate'}
+              </button>
+            </div>
+          )}
 
           <div className="upsell-pack-stack" role="radiogroup" aria-label="Select a boost pack">
             {mode === 'boost' &&
@@ -798,6 +1461,7 @@ export function BoostSheet({
                       setBoostPack(pack.count);
                       setCheckoutNotice('');
                     }}
+                    disabled={checkoutBusy}
                   >
                     <div className="upsell-pack-left">
                       {(pack.tag || pack.save) && (
@@ -871,6 +1535,19 @@ export function BoostSheet({
               })}
           </div>
 
+          {mode === 'boost' && canSpendBoostCredit && (
+            <div style={{ marginTop: 12, display: 'grid' }}>
+              <button
+                type="button"
+                className="btn-secondary tabular-nums"
+                onClick={openBoostCheckout}
+                disabled={checkoutBusy}
+              >
+                Buy {activeBoostPack.title} ({activeBoostPack.total})
+              </button>
+            </div>
+          )}
+
           {mode !== 'super' ? (
             <>
               <div className="upsell-or-divider" aria-hidden="true">
@@ -905,41 +1582,321 @@ export function BoostSheet({
           {checkoutNotice && (
             <div className="upsell-inline-notice" role="status" aria-live="polite">
               <p>{checkoutNotice}</p>
-              {onOpenGold && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                 <button
                   type="button"
                   className="upsell-inline-notice-btn"
-                  onClick={() => {
-                    onClose();
-                    onOpenGold();
-                  }}
+                  onClick={openBoostCheckout}
                 >
-                  Open VELO Gold (M-Pesa &amp; Card) →
+                  Buy {activeBoostPack.title} ({activeBoostPack.total}) →
                 </button>
-              )}
+                {onOpenGold && (
+                  <button
+                    type="button"
+                    className="upsell-inline-notice-btn"
+                    onClick={() => {
+                      onClose();
+                      onOpenGold();
+                    }}
+                  >
+                    Open VELO Gold →
+                  </button>
+                )}
+              </div>
             </div>
           )}
+
+          <p className="plan-terms-copy">
+            By tapping Continue, you confirm your pack selection and agree to our{' '}
+            <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. Secure payment via M-Pesa, card, or Airtel Money on the next step.
+          </p>
         </div>
 
         <footer className="upsell-fs-footer">
           <button
             type="button"
             className="upsell-cta-dark tabular-nums"
+            disabled={(boostActive && mode === 'boost') || activating || checkoutBusy}
             onClick={() => {
-              if (mode === 'super') {
-                setCheckoutNotice(
-                  `Super Boost (${activeSuperPack.title} · ${activeSuperPack.price}) requires an active subscription. One-off Boost pack checkout is not connected yet—unlock monthly Boosts with VELO Gold.`
-                );
+              if (boostActive && mode === 'boost') return;
+              if (canSpendBoostCredit && onActivateBoost) {
+                void onActivateBoost();
+                return;
+              }
+              if (mode === 'boost') {
+                openBoostCheckout();
                 return;
               }
               setCheckoutNotice(
-                'One-off Boost pack checkout is not connected yet. Boosts activate only after verified payment—get 1 free Boost every month with VELO Gold via M-Pesa or card.'
+                mode === 'super'
+                  ? `Super Boost (${activeSuperPack.title} · ${activeSuperPack.price}) is reserved for VELO Gold/Platinum subscribers—or pick a standard 1, 5, or 10 Boost pack right now.`
+                  : 'Primetime Boost scheduling requires VELO Gold/Platinum, or you can buy a 1, 5, or 10 Boost pack now.'
               );
             }}
           >
             {ctaLabel}
           </button>
         </footer>
+
+        {step === 'checkout' && (
+          <div
+            className="plan-checkout-overlay"
+            role="presentation"
+            onMouseDown={e => {
+              if (e.target === e.currentTarget && !checkoutBusy) {
+                setStep('plan');
+                setMethod(null);
+                setCheckoutError('');
+              }
+            }}
+          >
+            <div className="plan-checkout-drawer" role="dialog" aria-modal="true" aria-label="Secure Boost checkout">
+              <span className="my-boosts-handle" aria-hidden="true" />
+              <div className="tier-checkout-content">
+                <button
+                  type="button"
+                  className="tier-back-link"
+                  onClick={() => {
+                    setStep('plan');
+                    setMethod(null);
+                    setCheckoutError('');
+                  }}
+                  disabled={checkoutBusy}
+                >
+                  ← Back to packs
+                </button>
+                <span className="eyebrow-line">VELO SECURE CHECKOUT</span>
+                <h2>Choose how to pay</h2>
+                <p className="tier-checkout-summary">
+                  {activeBoostPack.title} · <strong className="tabular-nums">{activeBoostPack.total}</strong>
+                </p>
+
+                <div className="tier-payment-methods">
+                  <button
+                    type="button"
+                    className={'tier-payment-method' + (method === 'mpesa' ? ' selected' : '')}
+                    onClick={() => {
+                      setMethod('mpesa');
+                      setCheckoutError('');
+                      setCheckoutMessage('');
+                      setPaystackStatus('idle');
+                      setPaystackReference('');
+                    }}
+                  >
+                    <span className="tier-method-icon">M</span>
+                    <span>
+                      <strong>M-Pesa</strong>
+                      <small>Pay securely on your phone</small>
+                    </span>
+                    <span className="tier-method-radio">{method === 'mpesa' ? '●' : '○'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={'tier-payment-method' + (method === 'card' ? ' selected' : '')}
+                    onClick={() => {
+                      setMethod('card');
+                      setCheckoutError('');
+                      setCheckoutMessage('');
+                      setPaystackStatus('idle');
+                      setPaystackReference('');
+                    }}
+                  >
+                    <span className="tier-method-icon card">▰</span>
+                    <span>
+                      <strong>Debit or credit card</strong>
+                      <small>Paystack card-only checkout</small>
+                    </span>
+                    <span className="tier-method-radio">{method === 'card' ? '●' : '○'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={'tier-payment-method' + (method === 'airtel' ? ' selected' : '')}
+                    onClick={() => {
+                      setMethod('airtel');
+                      setCheckoutError('');
+                      setCheckoutMessage('');
+                      setPaystackStatus('idle');
+                      setPaystackReference('');
+                    }}
+                  >
+                    <span className="tier-method-icon">A</span>
+                    <span>
+                      <strong>Airtel Money</strong>
+                      <small>Get a payment prompt on your Airtel line</small>
+                    </span>
+                    <span className="tier-method-radio">{method === 'airtel' ? '●' : '○'}</span>
+                  </button>
+                </div>
+
+                {method === 'mpesa' && mpesaStatus === 'pending' && (
+                  <div className="mpesa-waiting-panel" role="status" aria-live="polite">
+                    <span className="mpesa-waiting-spinner" aria-hidden="true" />
+                    <strong>Check your phone</strong>
+                    <p>
+                      {mpesaResultMessage ||
+                        'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete your request.'}
+                    </p>
+                    <small>Waiting for Safaricom to confirm your payment…</small>
+                  </div>
+                )}
+
+                {method === 'mpesa' && mpesaStatus === 'failed' && (
+                  <div className="mpesa-failed-panel" role="alert">
+                    <strong>Transaction failed</strong>
+                    <p>{mpesaResultMessage}</p>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setMpesaStatus('idle');
+                        setMpesaCheckoutRequestId('');
+                        setMpesaResultMessage('');
+                      }}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+
+                {method === 'mpesa' && mpesaStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startMpesaCheckout}>
+                    <label htmlFor="boost-mpesa-phone">M-Pesa phone number</label>
+                    <input
+                      id="boost-mpesa-phone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="07XX XXX XXX"
+                      value={phoneNumber}
+                      onChange={e => setPhoneNumber(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Sending payment request…' : `Pay ${activeBoostPack.total} with M-Pesa`}
+                    </button>
+                  </form>
+                )}
+
+                {method === 'airtel' && paystackStatus === 'pending' && (
+                  <div className="mpesa-waiting-panel" role="status" aria-live="polite">
+                    <span className="mpesa-waiting-spinner" aria-hidden="true" />
+                    <strong>Approve the Airtel Money prompt</strong>
+                    <p>{paystackMessage}</p>
+                    <small>Waiting for Paystack to confirm your payment…</small>
+                  </div>
+                )}
+
+                {method === 'airtel' && paystackStatus === 'failed' && (
+                  <div className="mpesa-failed-panel" role="alert">
+                    <strong>Payment not completed</strong>
+                    <p>{paystackMessage}</p>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setPaystackStatus('idle');
+                        setPaystackReference('');
+                      }}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+
+                {method === 'airtel' && paystackStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
+                    <label htmlFor="boost-airtel-email">Email address</label>
+                    <input
+                      id="boost-airtel-email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <label htmlFor="boost-airtel-phone">Airtel Money phone number</label>
+                    <input
+                      id="boost-airtel-phone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="07XX XXX XXX"
+                      value={airtelPhone}
+                      onChange={e => setAirtelPhone(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Sending Airtel prompt…' : `Pay ${activeBoostPack.total} with Airtel Money`}
+                    </button>
+                  </form>
+                )}
+
+                {method === 'card' && (
+                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
+                    <label htmlFor="boost-card-name">Full name</label>
+                    <input
+                      id="boost-card-name"
+                      autoComplete="name"
+                      placeholder="Name on your account"
+                      value={fullName}
+                      onChange={e => setFullName(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <label htmlFor="boost-card-email">Email address</label>
+                    <input
+                      id="boost-card-email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <label htmlFor="boost-card-phone">Phone number</label>
+                    <input
+                      id="boost-card-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      placeholder="Phone number"
+                      value={billingPhone}
+                      onChange={e => setBillingPhone(e.target.value)}
+                      required
+                      disabled={checkoutBusy}
+                    />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Opening secure checkout…' : 'Continue to secure card payment'}
+                    </button>
+                    <p className="tier-secure-note">
+                      Your card details are entered securely on Paystack. VELO never stores your card number or CVV.
+                    </p>
+                  </form>
+                )}
+
+                {checkoutError && (
+                  <p className="banner-error" role="alert">
+                    {checkoutError}
+                  </p>
+                )}
+                {checkoutMessage && (
+                  <p className="banner-notice" role="status">
+                    {checkoutMessage}
+                  </p>
+                )}
+                <p className="tier-secure-note">
+                  Payments are encrypted and Boost credits are added after provider confirmation.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

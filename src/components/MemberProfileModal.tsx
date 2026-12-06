@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import { isSafeImageUrl } from '@/lib/velo-local';
+import { isSafeAudioUrl } from '@/lib/chat-media';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
 
 export type MemberProfileExtrasData = {
@@ -15,6 +16,8 @@ export type MemberProfileExtrasData = {
   photoPromptCaption?: string | null;
   prompt3Title?: string | null;
   prompt3Answer?: string | null;
+  voicePromptTitle?: string | null;
+  voiceAudioUrl?: string | null;
   zodiac?: string | null;
   education?: string | null;
   familyPlans?: string | null;
@@ -86,6 +89,7 @@ export default function MemberProfileModal({
   onPriorityLike,
   onPass,
   onFirstImpression,
+  onCommentTarget,
   onMessage,
   onUnmatch,
   onReport,
@@ -100,6 +104,7 @@ export default function MemberProfileModal({
   onPriorityLike?: () => void;
   onPass?: () => void;
   onFirstImpression?: () => void;
+  onCommentTarget?: (contextLabel: string) => void;
   onMessage?: () => void;
   onUnmatch?: () => void;
   onReport?: () => void;
@@ -267,6 +272,16 @@ export default function MemberProfileModal({
                 </span>
               </>
             )}
+
+            {onCommentTarget && activePhoto && (
+              <button
+                type="button"
+                className="member-detail-comment-photo"
+                onClick={() => onCommentTarget(`Replying to photo ${photoIndex + 1}`)}
+              >
+                Reply to photo ✈
+              </button>
+            )}
           </div>
 
           {photos.length > 1 && (
@@ -322,17 +337,66 @@ export default function MemberProfileModal({
             </div>
           )}
 
+          {isSafeAudioUrl(extras.voiceAudioUrl) && (
+            <div className="member-detail-voice-card">
+              <div className="member-detail-voice-head">
+                <div>
+                  <small>Voice Intro</small>
+                  <strong>{extras.voicePromptTitle || 'A quick voice intro from me'}</strong>
+                </div>
+                {onCommentTarget && (
+                  <button
+                    type="button"
+                    className="member-detail-reply-chip"
+                    onClick={() =>
+                      onCommentTarget(`Replying to voice intro (${extras.voicePromptTitle || 'Voice intro'})`)
+                    }
+                  >
+                    Reply ✈
+                  </button>
+                )}
+              </div>
+              <audio controls preload="metadata" src={extras.voiceAudioUrl} className="member-detail-audio" />
+            </div>
+          )}
+
           {(extras.photoPromptCaption || extras.prompt3Answer) && (
             <div className="member-detail-prompts">
               {extras.photoPromptCaption && (
                 <div className="member-detail-prompt-card">
-                  <small>{extras.photoPromptTitle || 'Photo prompt'}</small>
+                  <div className="member-detail-prompt-head">
+                    <small>{extras.photoPromptTitle || 'Photo prompt'}</small>
+                    {onCommentTarget && (
+                      <button
+                        type="button"
+                        className="member-detail-reply-chip"
+                        onClick={() =>
+                          onCommentTarget(`Replying to “${extras.photoPromptTitle || 'Photo prompt'}”`)
+                        }
+                      >
+                        Reply ✈
+                      </button>
+                    )}
+                  </div>
                   <p>{extras.photoPromptCaption}</p>
                 </div>
               )}
               {extras.prompt3Answer && (
                 <div className="member-detail-prompt-card">
-                  <small>{extras.prompt3Title || 'Prompt'}</small>
+                  <div className="member-detail-prompt-head">
+                    <small>{extras.prompt3Title || 'Prompt'}</small>
+                    {onCommentTarget && (
+                      <button
+                        type="button"
+                        className="member-detail-reply-chip"
+                        onClick={() =>
+                          onCommentTarget(`Replying to “${extras.prompt3Title || 'Prompt'}”`)
+                        }
+                      >
+                        Reply ✈
+                      </button>
+                    )}
+                  </div>
                   <p>{extras.prompt3Answer}</p>
                 </div>
               )}

@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
   const { data: { user }, error: authError } = await authClient.auth.getUser(token);
   if (authError || !user) return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
 
-  let body: { tier?: string; durationDays?: number; phoneNumber?: string; superLikesCount?: number };
+  let body: { tier?: string; durationDays?: number; phoneNumber?: string; superLikesCount?: number; boostCount?: number };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid checkout request.' }, { status: 400 });
   }
@@ -78,35 +78,50 @@ export async function POST(request: NextRequest) {
   const tier = body.tier;
   const durationDays = body.durationDays;
   const isSuperLikes = tier === 'super_likes' && durationDays === 7;
+  const isBoosts = tier === 'boosts' && (durationDays === 7 || durationDays === 30);
   const superLikesCount = body.superLikesCount ?? 3;
+  const boostCount = body.boostCount ?? 1;
   const superLikeAmounts: Record<number, number> = { 3: 130000, 15: 510000, 30: 780000 };
+  const boostAmounts: Record<number, number> = { 1: 60000, 5: 260000, 10: 520000 };
   const isMembership = (tier === 'plus' || tier === 'gold' || tier === 'platinum')
     && (durationDays === 7 || durationDays === 30 || durationDays === 180);
-  if (!isSuperLikes && !isMembership) {
+  if (!isSuperLikes && !isBoosts && !isMembership) {
     return NextResponse.json({ error: 'Choose a valid VELO purchase.' }, { status: 400 });
   }
-  if (!isMembership && !superLikeAmounts[superLikesCount]) {
+  if (isSuperLikes && !superLikeAmounts[superLikesCount]) {
     return NextResponse.json({ error: 'Choose a valid Super Likes pack.' }, { status: 400 });
+  }
+  if (isBoosts && !boostAmounts[boostCount]) {
+    return NextResponse.json({ error: 'Choose a valid Boost pack.' }, { status: 400 });
   }
   const phone = normalizeKenyanPhone(body.phoneNumber);
   if (!phone) return NextResponse.json({ error: 'Enter a valid Kenyan M-Pesa number.' }, { status: 400 });
 
-  const amountMinor = isSuperLikes ? superLikeAmounts[superLikesCount] : PLANS[tier as keyof typeof PLANS][durationDays as 7 | 30 | 180];
+  const amountMinor = isBoosts
+    ? boostAmounts[boostCount]
+    : isSuperLikes
+      ? superLikeAmounts[superLikesCount]
+      : PLANS[tier as keyof typeof PLANS][durationDays as 7 | 30 | 180];
   const amountKes = Math.round(amountMinor / 100);
-  const reference = `VELO_MPESA_${isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
+  const reference = `VELO_MPESA_${isBoosts ? 'BOOST_' : isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { error: intentError } = isSuperLikes
-    ? await admin.rpc('create_velo_super_like_payment_intent', {
+  const { error: intentError } = isBoosts
+    ? await admin.rpc('create_velo_boost_payment_intent', {
         p_user_id: user.id, p_reference: reference, p_provider: 'mpesa_daraja',
-        p_customer_phone: phone, p_super_likes_count: superLikesCount,
+        p_customer_phone: phone, p_boost_count: boostCount,
       })
-    : await admin.rpc('create_velo_daraja_payment_intent', {
-        p_user_id: user.id, p_reference: reference, p_tier: tier,
-        p_amount_minor: amountMinor, p_duration_days: durationDays, p_customer_phone: phone,
-      });
+    : isSuperLikes
+      ? await admin.rpc('create_velo_super_like_payment_intent', {
+          p_user_id: user.id, p_reference: reference, p_provider: 'mpesa_daraja',
+          p_customer_phone: phone, p_super_likes_count: superLikesCount,
+        })
+      : await admin.rpc('create_velo_daraja_payment_intent', {
+          p_user_id: user.id, p_reference: reference, p_tier: tier,
+          p_amount_minor: amountMinor, p_duration_days: durationDays, p_customer_phone: phone,
+        });
   if (intentError) {
     console.error('VELO Daraja intent creation failed', intentError.message);
     return NextResponse.json({ error: 'Could not start M-Pesa checkout.' }, { status: 500 });
@@ -137,7 +152,11 @@ export async function POST(request: NextRequest) {
         PhoneNumber: phone,
         CallBackURL: callbackUrl,
         AccountReference: `VELO${randomUUID().replace(/-/g, '').slice(0, 8)}`,
-        TransactionDesc: isSuperLikes ? `VELO ${superLikesCount} Super Likes` : 'VELO membership',
+        TransactionDesc: isBoosts
+          ? `VELO ${boostCount} Boosts`
+          : isSuperLikes
+            ? `VELO ${superLikesCount} Super Likes`
+            : 'VELO membership',
       }),
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),

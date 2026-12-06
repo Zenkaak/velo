@@ -21,7 +21,7 @@ import {
   syncMemberLocation,
 } from '@/lib/member-settings';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
-import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet, SuperLikesSheet, TierPerksSheet } from '@/components/SwipeExtrasModals';
+import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet, SuperLikesSheet, TierPerksSheet, type DoubleDateCrewData } from '@/components/SwipeExtrasModals';
 import { SwipeDeckSkeleton, VeloInlineSpinner, VeloSyncPill } from '@/components/VeloLoader';
 import {
   EXPLORE_CATEGORIES_LIST,
@@ -39,10 +39,6 @@ import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
   DEFAULT_SETTINGS,
-  FRIENDS_STORAGE_KEY,
-  PREFS_STORAGE_KEY,
-  PROFILE_EXTRAS_KEY,
-  SETTINGS_STORAGE_KEY,
   audienceToInterestedIn,
   interestedInToAudience,
   isSafeImageUrl,
@@ -50,14 +46,12 @@ import {
   normalizePrefs,
   normalizeProfileExtras,
   normalizeSettings,
-  readLocalArray,
-  readLocalState,
-  writeLocalState,
   type VeloFriend,
   type VeloPrefsState,
   type VeloProfileExtras,
   type VeloSettingsState,
 } from '@/lib/velo-local';
+import { isSafeAudioUrl } from '@/lib/chat-media';
 
 type Member = MemberProfileModalData & {
   age: number;
@@ -66,6 +60,9 @@ type Member = MemberProfileModalData & {
   city: string;
   bio: string;
   boosted?: boolean;
+  reply_badge?: string | null;
+  free_tonight_until?: string | null;
+  free_tonight_vibe?: string | null;
 };
 
 type HangoutEvent = {
@@ -75,6 +72,10 @@ type HangoutEvent = {
   city: string;
   starts_at: string;
   details: string;
+  host_user_id?: string;
+  joined?: boolean;
+  attendee_count?: number;
+  attendees?: Array<{ id: string; first_name: string; avatar_url: string | null }>;
 };
 
 type MyProfile = {
@@ -85,6 +86,10 @@ type MyProfile = {
   avatar_url?: string | null;
   has_location?: boolean;
   is_verified?: boolean;
+  boost_expires_at?: string | null;
+  boost_credits?: number;
+  free_tonight_until?: string | null;
+  free_tonight_vibe?: string | null;
 };
 
 type ExploreCounts = {
@@ -198,6 +203,7 @@ function DiscoverContent() {
   const [passportUnlocked, setPassportUnlocked] = useState(false);
   const [profileExtras, setProfileExtras] = useState<VeloProfileExtras>(DEFAULT_PROFILE_EXTRAS);
   const [friends, setFriends] = useState<VeloFriend[]>([]);
+  const [doubleDateCrew, setDoubleDateCrew] = useState<DoubleDateCrewData | null>(null);
   const [friendsOpen, setFriendsOpen] = useState(false);
 
   const memberIdRef = useRef<string | null>(null);
@@ -223,8 +229,15 @@ function DiscoverContent() {
   const [loadingHangoutEvents, setLoadingHangoutEvents] = useState(false);
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [boostOpen, setBoostOpen] = useState(false);
+  const [boostCredits, setBoostCredits] = useState(0);
+  const [boostExpiresAt, setBoostExpiresAt] = useState<string | null>(null);
+  const [boostActivating, setBoostActivating] = useState(false);
+  const [freeTonightUntil, setFreeTonightUntil] = useState<string | null>(null);
+  const [freeTonightVibe, setFreeTonightVibe] = useState('');
+  const [freeTonightOpen, setFreeTonightOpen] = useState(false);
+  const [freeTonightSaving, setFreeTonightSaving] = useState(false);
+  const [nowTs, setNowTs] = useState(() => Date.now());
   const [superLikesOpen, setSuperLikesOpen] = useState(false);
-  const boostActive = false;
   const [tierOpen, setTierOpen] = useState(false);
   const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
   const [impressionsLeft, setImpressionsLeft] = useState(5);
@@ -235,6 +248,9 @@ function DiscoverContent() {
   const [cardSlide, setCardSlide] = useState(0);
   const [impressionPerson, setImpressionPerson] = useState<Member | null>(null);
   const [impressionDraft, setImpressionDraft] = useState('');
+  const [impressionContext, setImpressionContext] = useState('');
+  const [voicePlayingId, setVoicePlayingId] = useState<string | null>(null);
+  const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [feedRefreshing, setFeedRefreshing] = useState(false);
@@ -249,12 +265,23 @@ function DiscoverContent() {
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Member | null>(null);
 
+  const boostActive = Boolean(
+    boostExpiresAt && Number.isFinite(new Date(boostExpiresAt).getTime()) && new Date(boostExpiresAt).getTime() > nowTs
+  );
+  const freeTonightActive = Boolean(
+    freeTonightUntil && Number.isFinite(new Date(freeTonightUntil).getTime()) && new Date(freeTonightUntil).getTime() > nowTs
+  );
+
+  useEffect(() => {
+    if (!boostActive && !freeTonightActive) return;
+    const id = setInterval(() => setNowTs(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, [boostActive, freeTonightActive]);
 
   const openGoldPrompt = useCallback((reason: string) => {
     setTierPrompt(reason);
     setTierOpen(true);
   }, []);
-
 
   const [dragOffset, setDragOffset] = useState(0);
   const [dragY, setDragY] = useState(0);
@@ -266,7 +293,7 @@ function DiscoverContent() {
     startX: number;
     startY: number;
     startTime: number;
-    axis: 'pending' | 'horizontal' | 'vertical';
+    axis: 'pending' | 'horizontal' | 'vertical' | 'vertical_up';
     lastX: number;
     lastY: number;
     tapZone: 'prev' | 'next' | null;
@@ -285,6 +312,10 @@ function DiscoverContent() {
     return () => {
       if (swipeExitTimerRef.current) window.clearTimeout(swipeExitTimerRef.current);
       if (likeToastTimer.current) clearTimeout(likeToastTimer.current);
+      if (voiceAudioRef.current) {
+        voiceAudioRef.current.pause();
+        voiceAudioRef.current = null;
+      }
     };
   }, []);
 
@@ -342,15 +373,19 @@ function DiscoverContent() {
         let feedRes;
         let loadedMemberSettings: Awaited<ReturnType<typeof loadMemberSettings>> | null = null;
         if (initial) {
-          const [fRes, memberSettings, impressionsResult, goldEntitlementResult, tierResult] = await Promise.all([
+          const [fRes, memberSettings, impressionsResult, goldEntitlementResult, tierResult, crewResult] = await Promise.all([
             rpcPromise,
             loadMemberSettings(supabase, session.user.id).catch(() => null),
             Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
             Promise.resolve(supabase.rpc('has_gold_access')).catch(() => ({ data: false, error: true })),
             Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
+            Promise.resolve(supabase.rpc('get_my_double_date_crew')).catch(() => ({ data: null, error: true })),
           ]);
           feedRes = fRes;
           loadedMemberSettings = memberSettings;
+          if (!crewResult.error) {
+            setDoubleDateCrew((crewResult.data ?? null) as DoubleDateCrewData | null);
+          }
           const resolvedTier =
             !tierResult.error &&
             (tierResult.data === 'plus' || tierResult.data === 'gold' || tierResult.data === 'platinum')
@@ -368,24 +403,22 @@ function DiscoverContent() {
 
           const initialPrefs = memberSettings?.preferences
             ? normalizePrefs(memberSettings.preferences)
-            : normalizePrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
+            : DEFAULT_PREFS;
           const initialSettings = memberSettings?.settings
             ? normalizeSettings(memberSettings.settings)
-            : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
+            : DEFAULT_SETTINGS;
           const initialExtras = memberSettings?.profile_extras
             ? normalizeProfileExtras(memberSettings.profile_extras)
-            : normalizeProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
+            : DEFAULT_PROFILE_EXTRAS;
           const initialFriends = Array.isArray(memberSettings?.double_date_friends)
             ? memberSettings.double_date_friends
-            : readLocalArray<VeloFriend>(FRIENDS_STORAGE_KEY, []);
+            : [];
 
           lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
           setPrefs(initialPrefs);
           setSettings(initialSettings);
           setProfileExtras(initialExtras);
           setFriends(initialFriends);
-          writeLocalState(PREFS_STORAGE_KEY, initialPrefs);
-          writeLocalState(SETTINGS_STORAGE_KEY, initialSettings);
           if (!memberSettings) {
             void saveMemberSettings(supabase, session.user.id, {
               preferences: initialPrefs,
@@ -414,8 +447,6 @@ function DiscoverContent() {
           blocked_ids: string[];
           passed_ids: string[];
         };
-        // Discovery tabs must never redirect members to Profile or force profile editing.
-        // Keep the feed route stable even when a member still has an incomplete profile.
         const me = feed.profile ?? {
           gender: null,
           interested_in: [],
@@ -431,6 +462,11 @@ function DiscoverContent() {
 
         if (reqId !== feedRequestSeq.current && !initial) return;
         setMyProfile(me);
+        setBoostCredits(Math.max(0, Number(me.boost_credits ?? 0)));
+        setBoostExpiresAt(me.boost_expires_at ?? null);
+        setFreeTonightUntil(me.free_tonight_until ?? null);
+        setFreeTonightVibe(me.free_tonight_vibe ?? '');
+        setNowTs(Date.now());
         setTotalAvailable(Number(feed.total_available ?? feed.people?.length ?? 0));
         if (typeof feed.daily_likes_remaining === 'number') {
           setDailyLikesRemaining(feed.daily_likes_remaining);
@@ -501,21 +537,11 @@ function DiscoverContent() {
     if (!memberIdRef.current) return;
     setLoadingHangoutEvents(true);
     try {
-      const supabase = createClient();
-      const [eventsResult, joinedResult] = await Promise.all([
-        supabase
-          .from('hangout_events')
-          .select('id, title, topic, city, starts_at, details')
-          .eq('status', 'open')
-          .gte('starts_at', new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString())
-          .order('starts_at', { ascending: true })
-          .limit(40),
-        supabase.from('hangout_event_members').select('event_id').eq('user_id', memberIdRef.current),
-      ]);
-      if (eventsResult.error) throw eventsResult.error;
-      if (joinedResult.error) throw joinedResult.error;
-      setHangoutEvents((eventsResult.data ?? []) as HangoutEvent[]);
-      setJoinedHangoutIds((joinedResult.data ?? []).map(row => row.event_id));
+      const { data, error: rpcError } = await createClient().rpc('get_hangout_events_bundle');
+      if (rpcError) throw rpcError;
+      const list = Array.isArray(data) ? (data as HangoutEvent[]) : [];
+      setHangoutEvents(list);
+      setJoinedHangoutIds(list.filter(ev => ev.joined).map(ev => ev.id));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load hangouts.');
     } finally {
@@ -611,6 +637,7 @@ function DiscoverContent() {
         return false;
       }
       if (prefs.hasBioOnly && (person.bio ?? '').trim().length < 35) return false;
+      if (prefs.verifiedOnly && !person.is_verified) return false;
       const ex = person.profile_extras;
       if (
         prefs.lookingForGoal &&
@@ -735,7 +762,87 @@ function DiscoverContent() {
   useEffect(() => {
     setCardSlide(0);
     setDetailsOpen(false);
+    if (voiceAudioRef.current) {
+      voiceAudioRef.current.pause();
+      voiceAudioRef.current = null;
+    }
+    setVoicePlayingId(null);
   }, [topCard?.id]);
+
+  const activateBoost = useCallback(async () => {
+    if (boostActivating) return;
+    setBoostActivating(true);
+    setError('');
+    try {
+      const { data, error: boostError } = await createClient().rpc('activate_profile_boost');
+      if (boostError) throw boostError;
+      const res = data as { boost_expires_at?: string; credits_remaining?: number; already_active?: boolean } | null;
+      if (res?.boost_expires_at) {
+        setBoostExpiresAt(res.boost_expires_at);
+      }
+      if (typeof res?.credits_remaining === 'number') {
+        setBoostCredits(Math.max(0, res.credits_remaining));
+      } else if (!res?.already_active) {
+        setBoostCredits(curr => Math.max(0, curr - 1));
+      }
+      setNowTs(Date.now());
+      setBoostOpen(false);
+      setLikeToast(res?.already_active ? 'Your Boost is already active in discovery.' : 'Boost live for 30 minutes!');
+      if (likeToastTimer.current) clearTimeout(likeToastTimer.current);
+      likeToastTimer.current = setTimeout(() => setLikeToast(''), 3800);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not activate Boost.');
+    } finally {
+      setBoostActivating(false);
+    }
+  }, [boostActivating]);
+
+  const toggleFreeTonight = useCallback(
+    async (active: boolean, vibe?: string) => {
+      if (freeTonightSaving) return;
+      setFreeTonightSaving(true);
+      setError('');
+      try {
+        const { data, error: ftError } = await createClient().rpc('set_free_tonight_status', {
+          p_active: active,
+          p_vibe: vibe || null,
+        });
+        if (ftError) throw ftError;
+        const res = data as { free_tonight_until?: string | null; free_tonight_vibe?: string } | null;
+        setFreeTonightUntil(res?.free_tonight_until ?? null);
+        setFreeTonightVibe(res?.free_tonight_vibe ?? '');
+        setNowTs(Date.now());
+        setFreeTonightOpen(false);
+        setLikeToast(active ? 'Free Tonight active for 4 hours!' : 'Free Tonight status turned off.');
+        if (likeToastTimer.current) clearTimeout(likeToastTimer.current);
+        likeToastTimer.current = setTimeout(() => setLikeToast(''), 3200);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Could not update Free Tonight status.');
+      } finally {
+        setFreeTonightSaving(false);
+      }
+    },
+    [freeTonightSaving]
+  );
+
+  function toggleCardVoiceIntro(personId: string, url: string) {
+    if (!isSafeAudioUrl(url)) return;
+    if (voicePlayingId === personId && voiceAudioRef.current) {
+      voiceAudioRef.current.pause();
+      setVoicePlayingId(null);
+      return;
+    }
+    if (voiceAudioRef.current) {
+      voiceAudioRef.current.pause();
+      voiceAudioRef.current = null;
+    }
+    const audio = new window.Audio(url);
+    voiceAudioRef.current = audio;
+    audio.onended = () => setVoicePlayingId(null);
+    audio.onerror = () => setVoicePlayingId(null);
+    setVoicePlayingId(personId);
+    void audio.play().catch(() => setVoicePlayingId(null));
+  }
 
   // Preload next 2 cards' photos so swiping feels instantaneous
   useEffect(() => {
@@ -1082,16 +1189,27 @@ function DiscoverContent() {
     if (g.axis === 'pending') {
       if (absX < 7 && absY < 7) return;
       if (absY > absX * 1.15) {
-        g.axis = 'vertical';
-        g.pointerId = null;
-        return;
-      }
-      g.axis = 'horizontal';
-      setIsDragging(true);
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        // Ignore if capture is unsupported
+        if (dy < 0) {
+          g.axis = 'vertical_up';
+          setIsDragging(true);
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // Ignore capture errors
+          }
+        } else {
+          g.axis = 'vertical';
+          g.pointerId = null;
+          return;
+        }
+      } else {
+        g.axis = 'horizontal';
+        setIsDragging(true);
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // Ignore if capture is unsupported
+        }
       }
     }
 
@@ -1100,15 +1218,22 @@ function DiscoverContent() {
       g.lastY = dy * 0.22;
       setDragOffset(dx);
       setDragY(dy * 0.22);
+    } else if (g.axis === 'vertical_up') {
+      const clampedY = Math.min(0, dy);
+      g.lastX = dx * 0.25;
+      g.lastY = clampedY;
+      setDragOffset(dx * 0.25);
+      setDragY(clampedY);
     }
   }
 
   function onPointerUp(event: React.PointerEvent<HTMLElement>, person: Member) {
     const g = swipeGestureRef.current;
     if (g.pointerId !== event.pointerId) return;
-    const wasHorizontal = g.axis === 'horizontal';
+    const axis = g.axis;
     const tapZone = g.tapZone;
     const dx = g.lastX;
+    const dy = g.lastY;
     const elapsed = Math.max(16, performance.now() - g.startTime);
     const velocity = dx / elapsed;
 
@@ -1116,7 +1241,16 @@ function DiscoverContent() {
     g.axis = 'pending';
     setIsDragging(false);
 
-    if (wasHorizontal) {
+    if (axis === 'vertical_up') {
+      setDragOffset(0);
+      setDragY(0);
+      if (dy < -85) {
+        void like(person, undefined, 'Super Like');
+      }
+      return;
+    }
+
+    if (axis === 'horizontal') {
       if (dx > 78 || (velocity > 0.42 && dx > 36)) {
         triggerAnimatedSwipe(person, 'like');
       } else if (dx < -78 || (velocity < -0.42 && dx < -36)) {
@@ -1138,14 +1272,16 @@ function DiscoverContent() {
   }
 
   const activeExitDir = topCard && swipeExit?.id === topCard.id ? swipeExit.dir : null;
-  const swipeProgress = activeExitDir ? 1 : Math.min(1, Math.abs(dragOffset) / 100);
+  const swipeProgress = activeExitDir ? 1 : Math.min(1, Math.max(Math.abs(dragOffset), Math.abs(dragY)) / 100);
   const likeStampOpacity = activeExitDir === 'right' ? 1 : dragOffset > 16 ? Math.min(1, (dragOffset - 16) / 68) : 0;
   const passStampOpacity = activeExitDir === 'left' ? 1 : dragOffset < -16 ? Math.min(1, (-dragOffset - 16) / 68) : 0;
+  const superStampOpacity = dragY < -22 && Math.abs(dragOffset) < 42 ? Math.min(1, (-dragY - 22) / 68) : 0;
   const isDarkStage = viewMode === 'deck' && !exploreTag;
   const hasFilters = Boolean(
     (passportUnlocked && prefs.cityFilter.trim()) ||
       prefs.sortOrder !== 'recommended' ||
       prefs.hasBioOnly ||
+      prefs.verifiedOnly ||
       prefs.minPhotos > 1 ||
       prefs.maxDistance !== DEFAULT_PREFS.maxDistance ||
       prefs.ageMin !== DEFAULT_PREFS.ageMin ||
@@ -1211,7 +1347,6 @@ function DiscoverContent() {
 
   function updatePrefs(next: VeloPrefsState, immediate = false) {
     setPrefs(next);
-    writeLocalState(PREFS_STORAGE_KEY, next);
     pendingPrefsRef.current = next;
     if (prefsSaveTimer.current) {
       clearTimeout(prefsSaveTimer.current);
@@ -1423,17 +1558,28 @@ function DiscoverContent() {
                   </button>
                 </div>
                 {isDarkStage && (
-                  <button
-                    type="button"
-                    className="swipe-boost-btn"
-                    aria-label="Boost profile spotlight"
-                    title="Get more views with Boost"
-                    onClick={() => setBoostOpen(true)}
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
-                    </svg>
-                  </button>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className={`ft-bar-btn${freeTonightActive ? ' active' : ''}`}
+                      aria-label="Free Tonight status"
+                      aria-expanded={freeTonightOpen}
+                      onClick={() => setFreeTonightOpen(curr => !curr)}
+                    >
+                      <span>{freeTonightActive ? 'Tonight · On' : 'Free Tonight'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`swipe-boost-btn${boostActive ? ' active' : ''}`}
+                      aria-label="Boost profile spotlight"
+                      title={boostActive ? 'Boost active now' : boostCredits > 0 ? `Activate Boost (${boostCredits} left)` : 'Get more views with Boost'}
+                      onClick={() => setBoostOpen(true)}
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+                      </svg>
+                    </button>
+                  </div>
                 )}
               </>
             ) : (
@@ -1494,13 +1640,43 @@ function DiscoverContent() {
               className="mode-context-pill active"
               onClick={() => setFriendsOpen(true)}
             >
-              🥂 Your Crew ({friends.length}/3) · Manage
+              🥂 Crew ({doubleDateCrew?.members?.length ?? 0}/4) · Manage &amp; Chat
             </button>
-            {friends.map(f => (
-              <span key={f.id} className="mode-context-pill">
-                {f.name} · {f.vibe}
+            {(doubleDateCrew?.members ?? []).map(member => (
+              <span key={member.user_id} className="mode-context-pill">
+                {member.first_name}
+                {member.is_owner ? ' (Host)' : ''}
               </span>
             ))}
+            {doubleDateCrew?.vibe && (
+              <span className="mode-context-pill">{doubleDateCrew.vibe}</span>
+            )}
+          </div>
+        )}
+
+        {viewMode === 'deck' && !exploreTag && freeTonightOpen && (
+          <div className="mode-context-bar" role="region" aria-label="Free Tonight 4-hour status">
+            {['Coffee tonight', 'Rooftop drinks', 'Dinner & walk', 'Live music'].map(vibe => (
+              <button
+                key={vibe}
+                type="button"
+                disabled={freeTonightSaving}
+                className={`mode-context-pill${freeTonightActive && freeTonightVibe === vibe ? ' active' : ''}`}
+                onClick={() => void toggleFreeTonight(true, vibe)}
+              >
+                {vibe}
+              </button>
+            ))}
+            {freeTonightActive && (
+              <button
+                type="button"
+                disabled={freeTonightSaving}
+                className="mode-context-pill"
+                onClick={() => void toggleFreeTonight(false)}
+              >
+                Turn off
+              </button>
+            )}
           </div>
         )}
 
@@ -1864,15 +2040,26 @@ function DiscoverContent() {
                       </span>
                     ))}
 
+                  {superStampOpacity > 0 && (
+                    <span
+                      className="swipe-stamp swipe-super-drag-stamp"
+                      style={{
+                        opacity: superStampOpacity,
+                        transform: `scale(${0.86 + superStampOpacity * 0.14})`,
+                      }}
+                    >
+                      SUPER LIKE
+                    </span>
+                  )}
+
                   <div className="swipe-card-scrim" />
 
                   <div className={`swipe-card-bottom${isExploreSheet ? ' is-explore-bottom' : ''}`}>
                     <div className="swipe-card-overlay">
                       {isExploreSheet ? (
                         isActiveNow(topCard.last_active_at) ? (
-                          <div className="exp-card-status-pill">
-                            <span className="swipe-active-dot" aria-hidden="true" />
-                            <span>Active</span>
+                          <div className="swipe-unboxed-status">
+                            <span>Active{topCard.reply_badge ? ` · ${topCard.reply_badge}` : ''}</span>
                           </div>
                         ) : null
                       ) : feedTag === 'doubledate' && nextCard ? (
@@ -1890,9 +2077,16 @@ function DiscoverContent() {
                           🎵 {musicBadge}
                         </span>
                       ) : (
-                        <div className="swipe-status-pill">
-                          <span className="swipe-active-dot" aria-hidden="true" />
-                          <span>{formatRelativeActive(topCard.last_active_at)}</span>
+                        <div className="swipe-unboxed-status">
+                          <span>
+                            {formatRelativeActive(topCard.last_active_at)}
+                            {topCard.reply_badge ? ` · ${topCard.reply_badge}` : ''}
+                          </span>
+                          {topCard.free_tonight_until && new Date(topCard.free_tonight_until).getTime() > nowTs && (
+                            <span className="swipe-tonight-cue">
+                              · Free tonight{topCard.free_tonight_vibe ? ` · ${topCard.free_tonight_vibe}` : ''}
+                            </span>
+                          )}
                         </div>
                       )}
 
@@ -2041,6 +2235,20 @@ function DiscoverContent() {
                             </button>
                           </div>
                         </div>
+                      )}
+
+                      {isSafeAudioUrl(topCard.profile_extras?.voiceAudioUrl) && (
+                        <button
+                          type="button"
+                          className="swipe-card-voice-btn"
+                          onClick={e => {
+                            e.stopPropagation();
+                            toggleCardVoiceIntro(topCard.id, topCard.profile_extras!.voiceAudioUrl!);
+                          }}
+                        >
+                          <span>{voicePlayingId === topCard.id ? '⏸ Pause voice intro' : '▶ Hear voice intro'}</span>
+                          <small>{topCard.profile_extras?.voicePromptTitle || 'Voice intro'}</small>
+                        </button>
                       )}
                     </div>
 
@@ -2308,6 +2516,14 @@ function DiscoverContent() {
               const target = detailMember;
               setDetailMember(null);
               setImpressionPerson(target);
+              setImpressionContext('');
+              setImpressionDraft('');
+            }}
+            onCommentTarget={contextLabel => {
+              const target = detailMember;
+              setDetailMember(null);
+              setImpressionPerson(target);
+              setImpressionContext(contextLabel);
               setImpressionDraft('');
             }}
             onReport={() => {
@@ -2332,14 +2548,19 @@ function DiscoverContent() {
                     ✈ {impressionsLeft} First Impressions left · 1/3
                   </span>
                   <p className="impression-title" style={{ marginTop: 8 }}>
-                    Up to 5x your chances to match! Send {impressionPerson.display_name} an opener.
+                    {impressionContext
+                      ? `${impressionContext} on ${impressionPerson.display_name}’s profile`
+                      : `Up to 5x your chances to match! Send ${impressionPerson.display_name} an opener.`}
                   </p>
                 </div>
                 <button
                   type="button"
                   className="report-close"
                   style={{ position: 'static', background: 'rgba(255,255,255,0.12)', color: '#fff', border: 0 }}
-                  onClick={() => setImpressionPerson(null)}
+                  onClick={() => {
+                    setImpressionPerson(null);
+                    setImpressionContext('');
+                  }}
                   aria-label="Close First Impressions"
                 >
                   ×
@@ -2370,16 +2591,18 @@ function DiscoverContent() {
                     setError('Write a short message before sending a First Impression.');
                     return;
                   }
+                  const fullBody = impressionContext ? `${impressionContext}: ${note}` : note;
                   void (async () => {
                     try {
                       const { data, error: sendError } = await createClient().rpc('send_first_impression', {
                         p_recipient_id: target.id,
-                        p_body: note,
+                        p_body: fullBody.slice(0, 500),
                       });
                       if (sendError) throw sendError;
                       setImpressionsLeft(Number((data as { remaining?: number } | null)?.remaining ?? 0));
                       setImpressionPerson(null);
                       setImpressionDraft('');
+                      setImpressionContext('');
                       await like(target, undefined, 'First Impression');
                     } catch (error) {
                       setError(error instanceof Error ? error.message : 'Could not send your First Impression.');
@@ -2439,25 +2662,29 @@ function DiscoverContent() {
         {friendsOpen && (
           <FriendsSheet
             friends={friends}
-            onAddFriend={friend => {
-              const next = [...friends, friend].slice(0, 3);
-              setFriends(next);
-              writeLocalState(FRIENDS_STORAGE_KEY, next);
-              if (memberIdRef.current) {
-                void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next })
-                  .catch(err => setError(err instanceof Error ? err.message : 'Could not save Double Date friends.'));
-              }
-            }}
             onRemoveFriend={id => {
               const next = friends.filter(item => item.id !== id);
               setFriends(next);
-              writeLocalState(FRIENDS_STORAGE_KEY, next);
               if (memberIdRef.current) {
                 void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next })
                   .catch(err => setError(err instanceof Error ? err.message : 'Could not save Double Date friends.'));
               }
             }}
-            onClose={() => setFriendsOpen(false)}
+            onCrewUpdated={() => {
+              void createClient()
+                .rpc('get_my_double_date_crew')
+                .then(({ data, error: crewErr }) => {
+                  if (!crewErr) setDoubleDateCrew((data ?? null) as DoubleDateCrewData | null);
+                });
+            }}
+            onClose={() => {
+              setFriendsOpen(false);
+              void createClient()
+                .rpc('get_my_double_date_crew')
+                .then(({ data, error: crewErr }) => {
+                  if (!crewErr) setDoubleDateCrew((data ?? null) as DoubleDateCrewData | null);
+                });
+            }}
           />
         )}
 
@@ -2479,8 +2706,7 @@ function DiscoverContent() {
               const { error: joinError } = await supabase.from('hangout_event_members')
                 .insert({ event_id: data.id, user_id: userId });
               if (joinError && joinError.code !== '23505') throw joinError;
-              setHangoutEvents(current => [...current, data as HangoutEvent].sort((a, b) => a.starts_at.localeCompare(b.starts_at)));
-              setJoinedHangoutIds(current => current.includes(data.id) ? current : [...current, data.id]);
+              await loadHangouts();
             }}
             onJoinEvent={async eventId => {
               const userId = memberIdRef.current;
@@ -2488,7 +2714,17 @@ function DiscoverContent() {
               const { error: joinError } = await createClient().from('hangout_event_members')
                 .insert({ event_id: eventId, user_id: userId });
               if (joinError && joinError.code !== '23505') throw joinError;
-              setJoinedHangoutIds(current => current.includes(eventId) ? current : [...current, eventId]);
+              await loadHangouts();
+            }}
+            onLeaveEvent={async eventId => {
+              const userId = memberIdRef.current;
+              if (!userId) throw new Error('Please sign in again.');
+              const { error: leaveError } = await createClient().from('hangout_event_members')
+                .delete()
+                .eq('event_id', eventId)
+                .eq('user_id', userId);
+              if (leaveError) throw leaveError;
+              await loadHangouts();
             }}
             onSelectTopic={setHangoutTopic}
             onTryMode={() => {
@@ -2514,7 +2750,6 @@ function DiscoverContent() {
               void saveMemberSettings(createClient(), userId, { profile_extras: cleanProfileExtras(next) })
                 .then(() => {
                   setProfileExtras(next);
-                  writeLocalState(PROFILE_EXTRAS_KEY, next);
                   setPhotoPromptOpen(false);
                 })
                 .catch(error => setError(error instanceof Error ? error.message : 'Could not save profile prompt.'));
@@ -2537,6 +2772,11 @@ function DiscoverContent() {
         {boostOpen && (
           <BoostSheet
             boostActive={boostActive}
+            boostCredits={boostCredits}
+            boostExpiresAt={boostExpiresAt}
+            activating={boostActivating}
+            onActivateBoost={activateBoost}
+            onBoostCreditsChange={setBoostCredits}
             avatarUrl={myProfile?.avatar_url ?? undefined}
             onOpenGold={() => {
               setBoostOpen(false);

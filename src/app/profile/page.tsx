@@ -18,6 +18,7 @@ import {
 import { ProfilePageSkeleton, SettingsSkeleton } from '@/components/VeloLoader';
 import MyPhotosEditor from '@/components/MyPhotosEditor';
 import { isOptimizableImageUrl, optimizePhotoFile } from '@/lib/image-optimize';
+import { VOICE_INTROS_BUCKET, formatVoiceDuration, isSafeAudioUrl } from '@/lib/chat-media';
 import type { HighlightPickerKey, InterestTabKey } from '@/components/InterestTabsSheet';
 import {
   DEFAULT_PREFS,
@@ -142,6 +143,21 @@ export default function ProfilePage() {
   const [maxBirthDate, setMaxBirthDate] = useState('2008-01-01');
   const previewAge = useMemo(() => (mounted ? computeAge(birthDate) : null), [birthDate, mounted]);
   const previewObjectUrl = useRef<string | null>(null);
+
+  const [boostCredits, setBoostCredits] = useState(0);
+  const [boostExpiresAt, setBoostExpiresAt] = useState<string | null>(null);
+  const [boostActivating, setBoostActivating] = useState(false);
+  const [superLikesCount, setSuperLikesCount] = useState(0);
+  const [nowTs, setNowTs] = useState(() => Date.now());
+
+  const [voiceRecording, setVoiceRecording] = useState(false);
+  const [voiceUploading, setVoiceUploading] = useState(false);
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const voiceRecorderRef = useRef<MediaRecorder | null>(null);
+  const voiceStreamRef = useRef<MediaStream | null>(null);
+  const voiceChunksRef = useRef<Blob[]>([]);
+  const voiceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const voiceSecondsRef = useRef(0);
 
   useEffect(() => {
     setMounted(true);
@@ -364,6 +380,17 @@ export default function ProfilePage() {
   useEffect(
     () => () => {
       if (previewObjectUrl.current) URL.revokeObjectURL(previewObjectUrl.current);
+      if (voiceTimerRef.current) clearInterval(voiceTimerRef.current);
+      if (voiceRecorderRef.current && voiceRecorderRef.current.state !== 'inactive') {
+        try {
+          voiceRecorderRef.current.stop();
+        } catch {
+          // Ignore recorder shutdown error
+        }
+      }
+      if (voiceStreamRef.current) {
+        for (const track of voiceStreamRef.current.getTracks()) track.stop();
+      }
     },
     []
   );
@@ -642,19 +669,199 @@ export default function ProfilePage() {
   useEffect(() => {
     if (!profile?.id) {
       setVerifiedTier('free');
+      setBoostCredits(0);
+      setBoostExpiresAt(null);
+      setSuperLikesCount(0);
       return;
     }
     let active = true;
-    void createClient().rpc('get_my_membership_tier').then(({ data, error }) => {
-      if (!active || error) return;
-      setVerifiedTier(data === 'plus' || data === 'gold' || data === 'platinum' ? data : 'free');
+    const supabase = createClient();
+    void Promise.all([
+      supabase.rpc('get_my_membership_tier'),
+      supabase.rpc('get_discovery_feed', { p_limit: 1, p_offset: 0, p_feed_tag: 'foryou', p_explore_id: null }),
+      supabase.rpc('get_velo_super_like_wallet'),
+    ]).then(([tierRes, feedRes, superRes]) => {
+      if (!active) return;
+      if (!tierRes.error) {
+        const t = tierRes.data;
+        setVerifiedTier(t === 'plus' || t === 'gold' || t === 'platinum' ? t : 'free');
+      }
+      if (!feedRes.error && feedRes.data && typeof feedRes.data === 'object') {
+        const p = (feedRes.data as { profile?: { boost_credits?: number; boost_expires_at?: string | null } }).profile;
+        if (p) {
+          setBoostCredits(Math.max(0, Number(p.boost_credits ?? 0)));
+          setBoostExpiresAt(p.boost_expires_at ?? null);
+        }
+      }
+      if (!superRes.error) {
+        setSuperLikesCount(Math.max(0, Number(superRes.data ?? 0)));
+      }
     });
     return () => { active = false; };
   }, [profile?.id]);
 
+  useEffect(() => {
+    if (!boostExpiresAt) return;
+    const expiryMs = new Date(boostExpiresAt).getTime();
+    if (!Number.isFinite(expiryMs) || expiryMs <= Date.now()) return;
+    const id = setInterval(() => setNowTs(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, [boostExpiresAt]);
+
+  async function activateBoost() {
+    if (!profile?.id || boostActivating) return;
+    setBoostActivating(true);
+    setMessage('');
+    try {
+      const { data, error: boostError } = await createClient().rpc('activate_profile_boost');
+      if (boostError) throw boostError;
+      const res = data as { boost_expires_at?: string; credits_remaining?: number; already_active?: boolean } | null;
+      if (res?.boost_expires_at) {
+        setBoostExpiresAt(res.boost_expires_at);
+        setSettings(curr => ({ ...curr, boostExpiresAt: res.boost_expires_at ?? curr.boostExpiresAt }));
+      }
+      if (typeof res?.credits_remaining === 'number') {
+        setBoostCredits(Math.max(0, res.credits_remaining));
+      } else if (!res?.already_active) {
+        setBoostCredits(curr => Math.max(0, curr - 1));
+      }
+      setNowTs(Date.now());
+      setBoostSheetOpen(false);
+      setMessage(res?.already_active ? 'Your Boost is already active in discovery.' : '30-minute Boost activated! You are near the top of Swipe.');
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Could not activate Boost.');
+    } finally {
+      setBoostActivating(false);
+    }
+  }
+
+  async function startVoiceRecording() {
+    if (voiceRecording || voiceUploading || !profile?.id) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setMessage('Voice recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceStreamRef.current = stream;
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      voiceChunksRef.current = [];
+      voiceSecondsRef.current = 0;
+      setVoiceSeconds(0);
+      setVoiceRecording(true);
+      setMessage('');
+
+      recorder.ondataavailable = event => {
+        if (event.data && event.data.size > 0) {
+          voiceChunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        if (voiceTimerRef.current) {
+          clearInterval(voiceTimerRef.current);
+          voiceTimerRef.current = null;
+        }
+        if (voiceStreamRef.current) {
+          for (const track of voiceStreamRef.current.getTracks()) track.stop();
+          voiceStreamRef.current = null;
+        }
+        setVoiceRecording(false);
+        const chunks = voiceChunksRef.current;
+        voiceChunksRef.current = [];
+        if (!chunks.length) return;
+        const blobType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunks, { type: blobType });
+        if (blob.size > 5 * 1024 * 1024) {
+          setMessage('Voice intro must be under 5 MB.');
+          return;
+        }
+        void uploadVoiceIntro(blob);
+      };
+
+      voiceRecorderRef.current = recorder;
+      recorder.start(250);
+      voiceTimerRef.current = setInterval(() => {
+        voiceSecondsRef.current += 1;
+        setVoiceSeconds(voiceSecondsRef.current);
+        if (voiceSecondsRef.current >= 30 && voiceRecorderRef.current?.state === 'recording') {
+          voiceRecorderRef.current.stop();
+        }
+      }, 1000);
+    } catch {
+      setVoiceRecording(false);
+      setMessage('Microphone permission is needed to record your voice intro.');
+    }
+  }
+
+  function stopVoiceRecording() {
+    if (voiceRecorderRef.current && voiceRecorderRef.current.state === 'recording') {
+      voiceRecorderRef.current.stop();
+    }
+  }
+
+  async function uploadVoiceIntro(blob: Blob) {
+    if (!profile?.id) return;
+    setVoiceUploading(true);
+    setMessage('Saving your voice intro…');
+    try {
+      const supabase = createClient();
+      const baseType = (blob.type.split(';')[0] || 'audio/webm').toLowerCase();
+      const ext = baseType.includes('mp4') || baseType.includes('m4a')
+        ? 'm4a'
+        : baseType.includes('ogg')
+          ? 'ogg'
+          : baseType.includes('mpeg')
+            ? 'mp3'
+            : baseType.includes('wav')
+              ? 'wav'
+              : 'webm';
+      const path = `${profile.id}/${safeRandomId()}.${ext}`;
+      const { data: uploaded, error: uploadError } = await supabase.storage
+        .from(VOICE_INTROS_BUCKET)
+        .upload(path, blob, { cacheControl: '3600', contentType: baseType, upsert: false });
+      if (uploadError) throw uploadError;
+      const { data: publicData } = supabase.storage.from(VOICE_INTROS_BUCKET).getPublicUrl(uploaded.path);
+      const saved = await saveExtras({
+        ...extras,
+        voicePromptTitle: extras.voicePromptTitle || 'A quick voice intro from me',
+        voiceAudioUrl: publicData.publicUrl,
+      });
+      if (saved) setMessage('Voice intro added to your profile.');
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Could not upload voice intro.');
+    } finally {
+      setVoiceUploading(false);
+    }
+  }
+
+  async function removeVoiceIntro() {
+    if (!profile?.id || voiceUploading) return;
+    const prevUrl = extras.voiceAudioUrl;
+    const saved = await saveExtras({ ...extras, voiceAudioUrl: '' });
+    if (!saved) return;
+    setMessage('Voice intro removed.');
+    const marker = `/storage/v1/object/public/${VOICE_INTROS_BUCKET}/`;
+    const idx = prevUrl.indexOf(marker);
+    if (idx !== -1) {
+      const objectPath = decodeURIComponent(prevUrl.slice(idx + marker.length).split('?')[0]);
+      if (objectPath.startsWith(`${profile.id}/`)) {
+        void createClient().storage.from(VOICE_INTROS_BUCKET).remove([objectPath]).catch(() => undefined);
+      }
+    }
+  }
+
   const hasValidPreview = isSafeImageUrl(preview) && !previewError;
   const safeTier = verifiedTier;
-  const boostIsActive = false;
+  const effectiveBoostUntil = boostExpiresAt || settings.boostExpiresAt || null;
+  const boostIsActive = Boolean(
+    effectiveBoostUntil && Number.isFinite(new Date(effectiveBoostUntil).getTime()) && new Date(effectiveBoostUntil).getTime() > nowTs
+  );
 
   const profileProgress = [
     name.trim(),
@@ -1190,6 +1397,81 @@ export default function ProfilePage() {
               </button>
             </section>
 
+            <section className="voice-intro-card" aria-label="Voice Intro Prompt">
+              <div className="voice-intro-head">
+                <div>
+                  <span className="eyebrow-line">Voice Intro</span>
+                  <h3>Stand out with your voice</h3>
+                </div>
+                <select
+                  aria-label="Voice intro prompt title"
+                  className="voice-intro-select"
+                  value={extras.voicePromptTitle || 'A quick voice intro from me'}
+                  onChange={e => void saveExtras({ ...extras, voicePromptTitle: e.target.value })}
+                >
+                  <option value="A quick voice intro from me">A quick voice intro from me</option>
+                  <option value="My Sunday morning soundtrack">My Sunday morning soundtrack</option>
+                  <option value="Hot take I stand by">Hot take I stand by</option>
+                  <option value="Two truths in 15 seconds">Two truths in 15 seconds</option>
+                </select>
+              </div>
+
+              {isSafeAudioUrl(extras.voiceAudioUrl) && !voiceRecording ? (
+                <div className="voice-intro-player-wrap">
+                  <audio controls preload="metadata" src={extras.voiceAudioUrl} className="voice-intro-audio" />
+                  <div className="voice-intro-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={voiceUploading}
+                      onClick={() => void startVoiceRecording()}
+                    >
+                      Re-record
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-text-action"
+                      disabled={voiceUploading}
+                      onClick={() => void removeVoiceIntro()}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="voice-intro-recorder">
+                  {voiceRecording ? (
+                    <>
+                      <span className="voice-intro-timer tabular-nums">
+                        Recording · {formatVoiceDuration(voiceSeconds)} / 0:30
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={stopVoiceRecording}
+                      >
+                        Stop &amp; Save
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <p className="voice-intro-hint">
+                        Record a 5–30 second clip so people hear your vibe before matching.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={voiceUploading}
+                        onClick={() => void startVoiceRecording()}
+                      >
+                        {voiceUploading ? 'Saving clip…' : '🎙 Record Voice Intro'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+
             <div style={{ height: 10 }} aria-hidden="true" />
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -1469,8 +1751,8 @@ export default function ProfilePage() {
           <ProfileUpgradeDock
             tier={safeTier}
             boostActive={boostIsActive}
-            superLikesCount={0}
-            boostsCount={0}
+            superLikesCount={superLikesCount}
+            boostsCount={boostCredits}
             onOpenBanner={() => {
               setTierSheetInitial(safeTier === 'free' ? 'plus' : safeTier);
               setTierSheetOpen(true);
@@ -1501,7 +1783,7 @@ export default function ProfilePage() {
 
         {myBoostsOpen && (
           <MyBoostsSheet
-            boostsLeft={0}
+            boostsLeft={boostCredits}
             primetimeLeft={0}
             boostActive={boostIsActive}
             onGetMore={() => {
@@ -1515,6 +1797,10 @@ export default function ProfilePage() {
         {boostSheetOpen && (
           <BoostSheet
             boostActive={boostIsActive}
+            boostCredits={boostCredits}
+            boostExpiresAt={effectiveBoostUntil}
+            activating={boostActivating}
+            onActivateBoost={activateBoost}
             avatarUrl={hasValidPreview ? preview : undefined}
             onOpenGold={() => {
               setBoostSheetOpen(false);

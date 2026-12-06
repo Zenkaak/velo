@@ -18,11 +18,8 @@ import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import {
   DEFAULT_PREFS,
   DEFAULT_SETTINGS,
-  PREFS_STORAGE_KEY,
-  SETTINGS_STORAGE_KEY,
   normalizePrefs,
   normalizeSettings,
-  readLocalState,
   type VeloPrefsState,
   type VeloSettingsState,
 } from '@/lib/velo-local';
@@ -132,10 +129,10 @@ export default function NotificationsPage() {
 
       const loadedPrefs = memberSettings?.preferences
         ? normalizePrefs(memberSettings.preferences)
-        : normalizePrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
+        : DEFAULT_PREFS;
       const loadedSettings = memberSettings?.settings
         ? normalizeSettings(memberSettings.settings)
-        : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
+        : DEFAULT_SETTINGS;
       setDiscoveryPrefs(loadedPrefs);
       setSettings(loadedSettings);
       if (!tierResult.error) setVerifiedTier(tierResult.data === 'plus' || tierResult.data === 'gold' || tierResult.data === 'platinum' ? tierResult.data : 'free');

@@ -185,6 +185,13 @@ function PrefChipIcon({ name }: { name: string }) {
           <path d="M6.5 7v10M17.5 7v10M4 9v6M20 9v6M6.5 12h11" />
         </svg>
       );
+    case 'Verified':
+      return (
+        <svg {...common}>
+          <path d="M12 3 4.5 6.2v5.3c0 4.6 3.2 8.7 7.5 9.8 4.3-1.1 7.5-5.2 7.5-9.8V6.2L12 3Z" />
+          <path d="m9 12.2 2 2 4-4.2" />
+        </svg>
+      );
     default:
       return (
         <svg {...common}>
@@ -498,6 +505,15 @@ export default function PreferencesSheet({
               <span className="pref-chip-ico"><PrefChipIcon name="Bio" /></span>
               <span>Bio</span>
               <span className="pref-chip-plus" aria-hidden="true">{prefs.hasBioOnly ? '✓' : '+'}</span>
+            </button>
+            <button
+              type="button"
+              className={`pref-chip is-ghost${prefs.verifiedOnly ? ' selected' : ''}`}
+              onClick={() => onChange({ ...prefs, verifiedOnly: !prefs.verifiedOnly })}
+            >
+              <span className="pref-chip-ico"><PrefChipIcon name="Verified" /></span>
+              <span>Verified Only</span>
+              <span className="pref-chip-plus" aria-hidden="true">{prefs.verifiedOnly ? '✓' : '+'}</span>
             </button>
             <button
               type="button"
