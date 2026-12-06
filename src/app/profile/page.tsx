@@ -22,7 +22,6 @@ import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
   DEFAULT_SETTINGS,
-  PROFILE_CACHE_KEY,
   audienceToInterestedIn,
   clearVeloLocalCaches,
   interestedInToAudience,
@@ -380,41 +379,6 @@ export default function ProfilePage() {
           return;
         }
 
-        // Hydrate the last profile snapshot immediately while the fresh database read runs.
-        // The user ID guard prevents showing another account's cached profile after a sign-in switch.
-        try {
-          const rawCache = window.localStorage.getItem(PROFILE_CACHE_KEY);
-          if (rawCache) {
-            const cached = JSON.parse(rawCache) as {
-              id?: string;
-              profile?: Profile;
-            };
-            if (cached && cached.id === user.id && cached.profile && typeof cached.profile === 'object') {
-              const snapshot = cached.profile;
-              const safeAvatar = isSafeImageUrl(snapshot.avatar_url) ? snapshot.avatar_url : '';
-              setProfile({
-                ...snapshot,
-                interested_in: Array.isArray(snapshot.interested_in) ? snapshot.interested_in : [],
-                avatar_url: safeAvatar || null,
-              });
-              setName(typeof snapshot.display_name === 'string' ? snapshot.display_name : '');
-              setBirthDate(typeof snapshot.birth_date === 'string' ? snapshot.birth_date : '');
-              setGender(typeof snapshot.gender === 'string' ? snapshot.gender : '');
-              setInterestedIn(Array.isArray(snapshot.interested_in) && typeof snapshot.interested_in[0] === 'string' ? snapshot.interested_in[0] : '');
-              setCity(typeof snapshot.city === 'string' ? snapshot.city : '');
-              setBio(typeof snapshot.bio === 'string' ? snapshot.bio : '');
-              setPreview(safeAvatar);
-              setLoading(false);
-            }
-          }
-        } catch {
-          try {
-            window.localStorage.removeItem(PROFILE_CACHE_KEY);
-          } catch {
-            // Ignore cleanup failure
-          }
-        }
-
         // Load the core profile first (with graceful fallback if video-verification columns are not migrated yet).
         let data: Profile | null = null;
         const withVerify = await supabase
@@ -620,14 +584,6 @@ export default function ProfilePage() {
         is_complete: complete,
       };
       setProfile(updatedProfile);
-      try {
-        window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
-          id: profile.id,
-          profile: updatedProfile,
-        }));
-      } catch {
-        // Cache is optional; the saved profile remains authoritative in Supabase.
-      }
       setPhoto(null);
       if (previewObjectUrl.current) {
         URL.revokeObjectURL(previewObjectUrl.current);
@@ -1652,19 +1608,6 @@ export default function ProfilePage() {
               };
               if (nextProfile) setProfile(nextProfile);
               setExtras(nextExtras);
-              if (nextProfile?.id) {
-                try {
-                  window.localStorage.setItem(
-                    PROFILE_CACHE_KEY,
-                    JSON.stringify({
-                      id: nextProfile.id,
-                      profile: nextProfile,
-                    })
-                  );
-                } catch {
-                  // Ignore local cache write errors
-                }
-              }
               setMessage('Video verification passed — your blue verified tick is now active.');
             }}
           />
