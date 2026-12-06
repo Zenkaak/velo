@@ -414,7 +414,7 @@ export default function ConversationPage() {
             type: 'new_message',
             match_id: matchId,
             message_id: sent.id,
-            preview: formatMessagePreview(sent.body),
+            preview: sent.body,
           }),
         }).catch(() => undefined);
       }
