@@ -484,56 +484,27 @@ export default function ProfilePage() {
         setBio(typeof normalizedProfile.bio === 'string' ? normalizedProfile.bio : '');
         setPreview(rawAvatar);
 
-        const initialPrefs = normalizePrefs(readLocalState(PREFS_STORAGE_KEY, DEFAULT_PREFS));
-        const initialSettings = normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
-        const initialExtras = normalizeProfileExtras(readLocalState(PROFILE_EXTRAS_KEY, DEFAULT_PROFILE_EXTRAS));
+        // Load all durable member state from Supabase before exposing editable settings.
+        // No browser-local preference fallback: changes must follow the member across devices.
+        const memberSettings = await loadMemberSettings(supabase, user.id);
+        if (!active) return;
+        const initialPrefs = normalizePrefs(memberSettings?.preferences ?? DEFAULT_PREFS);
+        const initialSettings = normalizeSettings(memberSettings?.settings ?? DEFAULT_SETTINGS);
+        const initialExtras = normalizeProfileExtras(memberSettings?.profile_extras ?? DEFAULT_PROFILE_EXTRAS);
         setPrefs(initialPrefs);
         setSettings(initialSettings);
         setExtras(initialExtras);
         setPreviewError(false);
         setBrokenExtraUrls({});
         setLoading(false);
-        try {
-          window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
-            id: user.id,
-            profile: normalizedProfile,
+        if (!memberSettings) {
+          await saveMemberSettings(supabase, user.id, {
             preferences: initialPrefs,
             settings: initialSettings,
-            extras: initialExtras,
-          }));
-        } catch {
-          // A cache write must never delay the profile screen.
+            profile_extras: cleanProfileExtras(initialExtras),
+            double_date_friends: [],
+          });
         }
-
-        // Refresh optional preferences in the background after the profile is visible.
-        void loadMemberSettings(supabase, user.id).then(memberSettings => {
-          if (!active || !memberSettings) return;
-          const nextPrefs = memberSettings.preferences
-            ? normalizePrefs({ ...initialPrefs, ...memberSettings.preferences })
-            : initialPrefs;
-          const nextSettings = memberSettings.settings
-            ? normalizeSettings({ ...initialSettings, ...memberSettings.settings })
-            : initialSettings;
-          const nextExtras = memberSettings.profile_extras
-            ? normalizeProfileExtras({ ...initialExtras, ...memberSettings.profile_extras })
-            : initialExtras;
-          setPrefs(nextPrefs);
-          setSettings(nextSettings);
-          setExtras(nextExtras);
-          try {
-            window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
-              id: user.id,
-              profile: current,
-              preferences: nextPrefs,
-              settings: nextSettings,
-              extras: nextExtras,
-            }));
-          } catch {
-            // Cache is an optimization only.
-          }
-        }).catch(settingsError => {
-          console.warn('VELO profile settings could not be refreshed; keeping local values.', settingsError);
-        });
         // Settings rows are persisted only when the member changes settings.
         // Opening Profile should always show the profile page first.
         // Incomplete members can choose Edit explicitly; do not force-open the completion form.
@@ -648,7 +619,6 @@ export default function ProfilePage() {
           : prefs;
       if (syncedPrefs !== prefs) {
         setPrefs(syncedPrefs);
-        writeLocalState(PREFS_STORAGE_KEY, syncedPrefs);
         await saveMemberSettings(supabase, profile.id, { preferences: syncedPrefs });
       }
       const updatedProfile: Profile = {
@@ -798,7 +768,7 @@ export default function ProfilePage() {
                   ? syncAudienceToProfile(client, profile.id, sanitizedPrefs.lookingForAudience)
                   : Promise.resolve(),
               ])
-                .then(() => writeLocalState(PREFS_STORAGE_KEY, sanitizedPrefs))
+                .then(() => undefined)
                 .catch(error => {
                   setPrefs(prevPrefs);
                   setMessage(error instanceof Error ? error.message : 'Could not save preferences. Please retry.');
@@ -817,7 +787,7 @@ export default function ProfilePage() {
                 return;
               }
               void saveMemberSettings(createClient(), profile.id, { settings: sanitizedSettings })
-                .then(() => writeLocalState(SETTINGS_STORAGE_KEY, sanitizedSettings))
+                .then(() => undefined)
                 .catch(error => {
                   setSettings(prevSettings);
                   setMessage(error instanceof Error ? error.message : 'Could not save settings. Please retry.');
@@ -829,7 +799,6 @@ export default function ProfilePage() {
               const nextPrefs = { ...prefs, lookingForAudience: label };
               setInterestedIn(normalized);
               setPrefs(nextPrefs);
-              writeLocalState(PREFS_STORAGE_KEY, nextPrefs);
               if (profile?.id) {
                 const client = createClient();
                 void Promise.all([
@@ -1699,7 +1668,6 @@ export default function ProfilePage() {
               };
               if (nextProfile) setProfile(nextProfile);
               setExtras(nextExtras);
-              writeLocalState(PROFILE_EXTRAS_KEY, nextExtras);
               if (nextProfile?.id) {
                 try {
                   window.localStorage.setItem(
