@@ -117,7 +117,7 @@ export default function AuthPage() {
         return;
       }
 
-      router.replace('/dashboard');
+      router.replace('/discover');
     } catch (error) {
       setMessageTone('error');
       setMessage(error instanceof Error ? error.message : 'Something went wrong.');
