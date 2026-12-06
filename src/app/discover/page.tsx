@@ -38,10 +38,6 @@ import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
   DEFAULT_SETTINGS,
-  FRIENDS_STORAGE_KEY,
-  PREFS_STORAGE_KEY,
-  PROFILE_EXTRAS_KEY,
-  SETTINGS_STORAGE_KEY,
   audienceToInterestedIn,
   interestedInToAudience,
   isSafeImageUrl,
@@ -49,9 +45,6 @@ import {
   normalizePrefs,
   normalizeProfileExtras,
   normalizeSettings,
-  readLocalArray,
-  readLocalState,
-  writeLocalState,
   type VeloFriend,
   type VeloPrefsState,
   type VeloProfileExtras,
@@ -2382,7 +2375,6 @@ function DiscoverContent() {
             onRemoveFriend={id => {
               const next = friends.filter(item => item.id !== id);
               setFriends(next);
-              writeLocalState(FRIENDS_STORAGE_KEY, next);
               if (memberIdRef.current) {
                 void saveMemberSettings(createClient(), memberIdRef.current, { double_date_friends: next })
                   .catch(err => setError(err instanceof Error ? err.message : 'Could not save Double Date friends.'));
