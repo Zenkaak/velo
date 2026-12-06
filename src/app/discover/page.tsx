@@ -240,7 +240,7 @@ function DiscoverContent() {
   const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string } | null>(null);
   const [error, setError] = useState('');
   const [likeToast, setLikeToast] = useState('');
-  const likeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const likeToastTimer = useRef<number | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Member | null>(null);
 
