@@ -22,10 +22,7 @@ import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
   DEFAULT_SETTINGS,
-  PREFS_STORAGE_KEY,
   PROFILE_CACHE_KEY,
-  PROFILE_EXTRAS_KEY,
-  SETTINGS_STORAGE_KEY,
   audienceToInterestedIn,
   clearVeloLocalCaches,
   interestedInToAudience,
@@ -33,7 +30,6 @@ import {
   normalizePrefs,
   normalizeProfileExtras,
   normalizeSettings,
-  readLocalState,
   safeRandomId,
   writeLocalState,
   type VeloPrefsState,
@@ -395,9 +391,6 @@ export default function ProfilePage() {
             const cached = JSON.parse(rawCache) as {
               id?: string;
               profile?: Profile;
-              preferences?: VeloPrefsState;
-              settings?: VeloSettingsState;
-              extras?: VeloProfileExtras;
             };
             if (cached && cached.id === user.id && cached.profile && typeof cached.profile === 'object') {
               const snapshot = cached.profile;
@@ -414,9 +407,6 @@ export default function ProfilePage() {
               setCity(typeof snapshot.city === 'string' ? snapshot.city : '');
               setBio(typeof snapshot.bio === 'string' ? snapshot.bio : '');
               setPreview(safeAvatar);
-              if (cached.preferences) setPrefs(normalizePrefs(cached.preferences));
-              if (cached.settings) setSettings(normalizeSettings(cached.settings));
-              if (cached.extras) setExtras(normalizeProfileExtras(cached.extras));
               setLoading(false);
             }
           }
