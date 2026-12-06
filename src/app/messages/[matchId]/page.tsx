@@ -47,43 +47,6 @@ type Person = MemberProfileModalData & {
   profile_extras?: PersonExtras;
 };
 type QuickOpenerCategory = 'Vibes' | 'Dates' | 'Flirty' | 'Music';
-type GiphyGif = { id: string; title: string; url: string };
-
-const QUICK_GIFS: Array<{
-  label: string;
-  sub: string;
-  category: QuickOpenerCategory;
-  text: string;
-}> = [
-  { label: '☕ Coffee walk?', sub: 'Casual first meet', category: 'Dates', text: '☕ Coffee walk this week? I know a great sunny spot.' },
-  { label: '✨ Instant vibe', sub: 'Warm hello', category: 'Vibes', text: '✨ Hey! Instant good energy from your profile.' },
-  { label: '🥂 Weekend drinks?', sub: 'Date night', category: 'Dates', text: '🥂 Down for rooftop drinks or dinner this weekend?' },
-  { label: '🎵 Top track', sub: 'Music opener', category: 'Music', text: '🎵 Send me the track you currently have on repeat!' },
-  { label: '😂 Made me laugh', sub: 'Reaction', category: 'Vibes', text: '😂 Okay your prompt legitimately made me laugh.' },
-  { label: '🔥 10/10 energy', sub: 'Compliment', category: 'Flirty', text: '🔥 10/10 energy—so glad we matched!' },
-  { label: '🎧 Live music?', sub: 'Acoustic set', category: 'Music', text: '🎧 Favorite live gig or album you’ve played lately?' },
-  { label: '💘 Bold move', sub: 'Playful spark', category: 'Flirty', text: '💘 Not to rush things, but our vibe check already passed.' },
-  { label: '🌮 Street food', sub: 'Foodie plan', category: 'Dates', text: '🌮 Best tacos or brunch spot in town — your pick?' },
-  { label: '🙌 Say less', sub: 'Hyped reaction', category: 'Vibes', text: '🙌 Say less — I’m already smiling at that.' },
-];
-
-const GIF_CATEGORIES: Array<'All' | 'GIFs' | QuickOpenerCategory> = ['All', 'GIFs', 'Vibes', 'Dates', 'Flirty', 'Music'];
-
-function parseGifMessage(body: string): string | null {
-  const match = /^\[gif:(https:\/\/[^\s\]]+)\]$/i.exec(body.trim());
-  if (!match) return null;
-  try {
-    const parsed = new URL(match[1]);
-    return parsed.protocol === 'https:' ? parsed.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
-function formatMessagePreview(body: string): string {
-  return parseGifMessage(body) ? 'Sent a GIF' : body;
-}
-
 const ZODIAC_GLYPHS: Record<string, string> = {
   Aries: '♈',
   Taurus: '♉',
@@ -169,12 +132,6 @@ export default function ConversationPage() {
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
   const [likedByThemIds, setLikedByThemIds] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState('');
-  const [gifTrayOpen, setGifTrayOpen] = useState(false);
-  const [gifQuery, setGifQuery] = useState('');
-  const [gifCategory, setGifCategory] = useState<'All' | 'GIFs' | QuickOpenerCategory>('All');
-  const [giphyEnabled, setGiphyEnabled] = useState(false);
-  const [giphyResults, setGiphyResults] = useState<GiphyGif[]>([]);
-  const [giphyLoading, setGiphyLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
@@ -335,36 +292,6 @@ export default function ConversationPage() {
   }, [loadConversation]);
 
   useEffect(() => {
-    if (!gifTrayOpen || !accessTokenRef.current) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      const token = accessTokenRef.current;
-      if (!token || cancelled) return;
-      setGiphyLoading(true);
-      const q = gifQuery.trim();
-      fetch(`/api/gifs${q ? `?q=${encodeURIComponent(q)}` : ''}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-        .then(res => (res.ok ? res.json() : { enabled: false, results: [] }))
-        .then((data: { enabled?: boolean; results?: GiphyGif[] }) => {
-          if (cancelled) return;
-          setGiphyEnabled(Boolean(data.enabled));
-          setGiphyResults(Array.isArray(data.results) ? data.results : []);
-        })
-        .catch(() => {
-          if (!cancelled) setGiphyResults([]);
-        })
-        .finally(() => {
-          if (!cancelled) setGiphyLoading(false);
-        });
-    }, gifQuery.trim() ? 260 : 0);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [gifTrayOpen, gifQuery]);
-
-  useEffect(() => {
     if (!matchId || matchId === 'team-velo' || !userId) return;
     const supabase = createClient();
     const channel = supabase
@@ -461,7 +388,6 @@ export default function ConversationPage() {
     };
 
     setError('');
-    setGifTrayOpen(false);
     if (clearComposer) setDraft('');
     setMessages(current => [...current, optimistic]);
 
@@ -663,18 +589,6 @@ export default function ConversationPage() {
     typeof person?.profile_extras?.lookingForGoal === 'string' ? person.profile_extras.lookingForGoal.trim() : '';
   const personInterests = Array.isArray(person?.interests) ? person.interests.filter(Boolean).slice(0, 3) : [];
   const matchedDateStr = formatShortDate(matchedAt || messages[0]?.created_at);
-
-  const normalizedGifQuery = gifQuery.trim().toLowerCase();
-  const filteredQuickOpeners = QUICK_GIFS.filter(item => {
-    if (gifCategory === 'GIFs') return false;
-    if (gifCategory !== 'All' && item.category !== gifCategory) return false;
-    if (!normalizedGifQuery) return true;
-    return (
-      item.label.toLowerCase().includes(normalizedGifQuery) ||
-      item.sub.toLowerCase().includes(normalizedGifQuery) ||
-      item.text.toLowerCase().includes(normalizedGifQuery)
-    );
-  });
 
   const starters = person
     ? [
@@ -901,7 +815,6 @@ export default function ConversationPage() {
                 const stamp = formatDayAndTime(message.created_at);
                 const isLiked = Boolean(likedIds[message.id]);
                 const likedByThem = Boolean(likedByThemIds[message.id]);
-                const gifUrl = parseGifMessage(message.body);
 
                 return (
                   <div key={message.id} className="dm-msg-block">
@@ -940,18 +853,8 @@ export default function ConversationPage() {
                       )}
 
                       <div className={`dm-bubble-wrap ${isOwn ? 'is-own' : 'is-them'}`}>
-                        <div className={`dm-bubble ${isOwn ? 'is-own' : 'is-them'}${gifUrl ? ' is-gif' : ''}`}>
-                          {gifUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              className="dm-bubble-gif"
-                              src={gifUrl}
-                              alt="GIF reaction"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <p>{message.body}</p>
-                          )}
+                        <div className={`dm-bubble ${isOwn ? 'is-own' : 'is-them'}`}>
+                          <p>{message.body}</p>
                         </div>
                         {isOwn && likedByThem && (
                           <span
@@ -962,7 +865,7 @@ export default function ConversationPage() {
                             ♥
                           </span>
                         )}
-                        {showTail && !gifUrl && (
+                        {showTail && (
                           <svg
                             className={`dm-bubble-tail ${isOwn ? 'is-own' : 'is-them'}`}
                             width="13"
@@ -1044,88 +947,7 @@ export default function ConversationPage() {
         </p>
       )}
 
-      {gifTrayOpen && (
-        <div className="dm-gif-tray-panel" aria-label="Quick Openers and GIF Reactions">
-          <div className="dm-gif-tray-controls">
-            <input
-              type="search"
-              className="dm-gif-search"
-              value={gifQuery}
-              onChange={e => setGifQuery(e.target.value)}
-              placeholder={giphyEnabled ? 'Search GIFs or openers...' : 'Search quick openers...'}
-              aria-label="Search GIFs or quick openers"
-            />
-            <div className="dm-gif-cats" role="tablist" aria-label="Opener categories">
-              {GIF_CATEGORIES.filter(cat => cat !== 'GIFs' || giphyEnabled).map(cat => (
-                <button
-                  key={cat}
-                  type="button"
-                  role="tab"
-                  aria-selected={gifCategory === cat}
-                  className={`dm-gif-cat-btn${gifCategory === cat ? ' active' : ''}`}
-                  onClick={() => setGifCategory(cat)}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {giphyEnabled && (gifCategory === 'All' || gifCategory === 'GIFs') && (
-            <div className="dm-giphy-strip" aria-label="Animated GIFs">
-              {giphyLoading ? (
-                <span className="dm-gif-hint">Loading GIFs…</span>
-              ) : giphyResults.length ? (
-                giphyResults.map(gif => (
-                  <button
-                    key={gif.id}
-                    type="button"
-                    className="dm-giphy-tile"
-                    onClick={() => void deliverMessage(`[gif:${gif.url}]`)}
-                    aria-label={`Send ${gif.title}`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={gif.url} alt={gif.title} loading="lazy" />
-                  </button>
-                ))
-              ) : gifCategory === 'GIFs' ? (
-                <span className="dm-gif-hint">No matching GIFs right now.</span>
-              ) : null}
-            </div>
-          )}
-
-          {gifCategory !== 'GIFs' && (
-            <div className="dm-gif-tray">
-              {filteredQuickOpeners.length ? (
-                filteredQuickOpeners.map(item => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    className="chat-gif-tile"
-                    onClick={() => void deliverMessage(item.text)}
-                  >
-                    <strong>{item.label}</strong>
-                    <span>{item.sub}</span>
-                  </button>
-                ))
-              ) : (
-                <p className="dm-gif-hint">No matching quick openers.</p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
       <form className="dm-composer-bar" onSubmit={sendMessage}>
-        <button
-          type="button"
-          className={`dm-gif-circle${gifTrayOpen ? ' active' : ''}`}
-          aria-expanded={gifTrayOpen}
-          aria-label="Open GIF & Quick Openers"
-          onClick={() => setGifTrayOpen(open => !open)}
-        >
-          GIF
-        </button>
         <div className="dm-input-pill">
           <textarea
             ref={composerRef}
