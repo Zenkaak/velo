@@ -875,30 +875,6 @@ export default function ProfilePage() {
               </div>
 
               <div className="matches-header-actions">
-                <Link
-                  href="/dashboard"
-                  className="profile-overview-btn"
-                  aria-label="Open Overview Dashboard"
-                  title="Overview Dashboard"
-                >
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                    <rect x="14" y="14" width="7" height="7" rx="1.5" />
-                    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                  </svg>
-                  <span>Dashboard</span>
-                </Link>
                 <button
                   type="button"
                   className="icon-circle-btn"
@@ -1335,13 +1311,6 @@ export default function ProfilePage() {
                   </button>
                 );
               })}
-              <Link href="/dashboard" className="settings-menu-row is-compact">
-                <div className="settings-row-stack">
-                  <span className="settings-row-label">More Profile Controls</span>
-                  <span className="settings-row-sub">Activity stats, push alerts &amp; discovery preferences</span>
-                </div>
-                <span className="settings-chevron" aria-hidden="true">›</span>
-              </Link>
             </div>
             {mounted && view === 'edit' && typeof document !== 'undefined' && createPortal(
               <div
