@@ -100,13 +100,14 @@ export default function PushNotificationToggle() {
           p256dh,
           auth,
         },
-        { onConflict: 'user_id,endpoint' }
+        { onConflict: 'endpoint' }
       );
       if (error) throw error;
       setEnabled(true);
       setNote('Push alerts enabled on this device.');
     } catch (e) {
-      setNote(e instanceof Error ? e.message : 'Could not update push alert settings.');
+      const message = e && typeof e === 'object' && 'message' in e ? String(e.message) : '';
+      setNote(message || 'Could not update push alert settings.');
     } finally {
       setBusy(false);
     }
