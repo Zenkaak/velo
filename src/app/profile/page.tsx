@@ -624,9 +624,6 @@ export default function ProfilePage() {
         window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
           id: profile.id,
           profile: updatedProfile,
-          preferences: syncedPrefs,
-          settings,
-          extras,
         }));
       } catch {
         // Cache is optional; the saved profile remains authoritative in Supabase.
@@ -1662,9 +1659,6 @@ export default function ProfilePage() {
                     JSON.stringify({
                       id: nextProfile.id,
                       profile: nextProfile,
-                      preferences: prefs,
-                      settings,
-                      extras: nextExtras,
                     })
                   );
                 } catch {
