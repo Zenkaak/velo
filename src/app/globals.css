@@ -20298,3 +20298,23 @@ html[data-theme='dark'] .v4-nudge-pill {
     visibility: visible !important;
   }
 }
+
+
+/* VELO mobile auth brand: keep the wordmark legible on the dark auth surface. */
+@media (max-width: 767px) {
+  .auth-v2-mobile-wordmark,
+  .auth-v2-mobile-wordmark > span {
+    color: #ffffff !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    text-shadow: 0 1px 12px rgba(255, 255, 255, 0.12);
+  }
+  .auth-v2-mobile-wordmark > span {
+    color: #fb7185 !important;
+  }
+  .auth-v2-mobile-tagline {
+    color: #a1a1aa !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+}
