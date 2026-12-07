@@ -16842,3 +16842,49 @@ h2 em {
 
 /* Keep chat fitted to the visible mobile viewport while the software keyboard is open. */
 .dm-screen { max-height: var(--dm-visual-height, 100dvh); }
+
+/* VELO mutual-match celebration */
+.velo-match-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: rgba(8, 8, 10, .72);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  animation: veloMatchFade .22s ease-out;
+}
+.velo-match-card {
+  position: relative;
+  width: min(440px, 100%);
+  padding: 34px 24px 24px;
+  border: 1px solid rgba(255,255,255,.2);
+  border-radius: 30px;
+  background: linear-gradient(155deg, #fff 0%, #f8f1ef 100%);
+  color: #211417;
+  text-align: center;
+  box-shadow: 0 28px 90px rgba(0,0,0,.38);
+  overflow: hidden;
+}
+.velo-match-confetti { color: #b7865b; font-size: 22px; letter-spacing: 10px; margin-bottom: 8px; }
+.velo-match-eyebrow { margin: 0 0 8px; color: #9b5964; font-size: 10px; font-weight: 800; letter-spacing: .22em; }
+.velo-match-card h2 { margin: 0; font-size: clamp(38px, 10vw, 54px); line-height: 1; letter-spacing: -.06em; font-weight: 850; }
+.velo-match-subtitle { margin: 10px 0 24px; color: #71666a; font-size: 14px; }
+.velo-match-photos { display: flex; align-items: center; justify-content: center; gap: 0; margin: 0 auto 26px; }
+.velo-match-photo { position: relative; display: grid; place-items: center; width: 112px; height: 112px; border-radius: 50%; overflow: hidden; background: #e8dadd; border: 4px solid #fff; box-shadow: 0 8px 24px rgba(65,20,31,.18); color: #70202e; font-size: 28px; font-weight: 800; }
+.velo-match-photo + .velo-match-photo { margin-left: -20px; }
+.velo-match-photo img { object-fit: cover; }
+.velo-match-heart { z-index: 2; display: grid; place-items: center; width: 38px; height: 38px; margin: 0 -12px; border-radius: 50%; background: #4a101b; color: #fff; font-size: 18px; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
+.velo-match-message-label { display: block; margin: 0 0 8px; text-align: left; font-size: 12px; font-weight: 800; color: #4a3339; }
+.velo-match-message-input { width: 100%; min-height: 68px; resize: vertical; border: 1px solid #e4d6d9; border-radius: 16px; padding: 12px 14px; background: #fff; color: #211417; outline: none; font: inherit; font-size: 14px; }
+.velo-match-message-input:focus { border-color: #8d3849; box-shadow: 0 0 0 3px rgba(141,56,73,.1); }
+.velo-match-send { width: 100%; min-height: 48px; margin-top: 14px; border: 0; border-radius: 999px; background: #4a101b; color: #fff; font-weight: 800; cursor: pointer; }
+.velo-match-send:disabled { opacity: .45; cursor: not-allowed; }
+.velo-match-later { margin-top: 12px; border: 0; background: transparent; color: #78696e; font-size: 13px; font-weight: 700; cursor: pointer; padding: 9px 16px; }
+@keyframes veloMatchFade { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 420px) {
+  .velo-match-card { padding: 28px 18px 20px; border-radius: 26px; }
+  .velo-match-photo { width: 96px; height: 96px; }
+}
