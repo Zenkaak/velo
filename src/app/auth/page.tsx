@@ -64,6 +64,9 @@ export default function AuthPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [countryCode, setCountryCode] = useState('KE');
+  const [phone, setPhone] = useState('');
+  const [signupCode, setSignupCode] = useState('');
+  const [signupStep, setSignupStep] = useState<'details' | 'verify'>('details');
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState('');
   const [messageTone, setMessageTone] = useState<'error' | 'info'>('info');
@@ -110,82 +113,85 @@ export default function AuthPage() {
     e.preventDefault();
     setBusy(true);
     setMessage('');
-    // Only sync an existing subscription silently during sign-in when permission
-    // is already granted; new signups register push cleanly after onboarding.
-    const vapidKey = getVapidPublicKey();
-    let devicePushSubscription: PushSubscription | null = null;
-    if (
-      mode === 'signin' &&
-      typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'granted' &&
-      'serviceWorker' in navigator &&
-      'PushManager' in window &&
-      vapidKey
-    ) {
-      try {
-        const ready = await ensureServiceWorkerReady();
-        devicePushSubscription = await ready.pushManager.getSubscription();
-        if (devicePushSubscription && !subscriptionMatchesVapidKey(devicePushSubscription, vapidKey)) {
-          await devicePushSubscription.unsubscribe().catch(() => undefined);
-          devicePushSubscription = null;
-        }
-        if (!devicePushSubscription) {
-          devicePushSubscription = await ready.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(vapidKey),
-          });
-        }
-      } catch (pushError) {
-        console.warn('[VELO push] Device subscription setup failed during auth:', pushError);
-      }
-    }
     try {
-      const supabase = createClient();
-      const emailRedirectTo =
-        typeof window !== 'undefined' ? `${window.location.origin}/auth?mode=signin` : undefined;
-      const result =
-        mode === 'signup'
-          ? await supabase.auth.signUp({
-              email: email.trim(),
-              password,
-              options: {
-                data: { country_code: countryCode },
-                emailRedirectTo,
-              },
-            })
-          : await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (mode === 'signup') {
+        if (signupStep === 'details') {
+          const response = await fetch('/api/auth/otp/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ purpose: 'signup', email: email.trim(), password, phone: phone.trim(), countryCode }),
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Could not send your verification code.');
+          setSignupStep('verify');
+          setMessage(result.message || 'Enter the six-digit code sent to your phone.');
+          setMessageTone('info');
+          return;
+        }
 
-      if (result.error) throw result.error;
+        const verifyResponse = await fetch('/api/auth/otp/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ purpose: 'signup', email: email.trim(), code: signupCode }),
+        });
+        const verifyResult = await verifyResponse.json();
+        if (!verifyResponse.ok) throw new Error(verifyResult.error || 'Could not verify your phone number.');
 
-      if (mode === 'signup' && result.data.user && result.data.session) {
-        const { error: profileError } = await supabase
-          .from('profiles')
-          .upsert({ id: result.data.user.id, country_code: countryCode }, { onConflict: 'id' });
+        const supabase = createClient();
+        const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        if (error) throw error;
+        if (!data.session) throw new Error('Your phone is verified. Please sign in to continue.');
+        const { error: profileError } = await supabase.from('profiles').upsert(
+          { id: data.user.id, country_code: countryCode, phone, phone_verified: true },
+          { onConflict: 'id' },
+        );
         if (profileError) throw profileError;
-      }
-
-      if (!result.data.session) {
-        setMessageTone('info');
-        setMessage('Account created. Confirm your email to finish signing in.');
+        const safeNext = getSafeNextPath(window.location.search);
+        router.replace('/discover');
         return;
       }
 
-      if (devicePushSubscription && result.data.session?.access_token) {
+      // Only sync an existing subscription silently during sign-in when permission
+      // is already granted; new signups register push cleanly after onboarding.
+      const vapidKey = getVapidPublicKey();
+      let devicePushSubscription: PushSubscription | null = null;
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        'serviceWorker' in navigator &&
+        'PushManager' in window &&
+        vapidKey
+      ) {
         try {
-          await persistPushSubscription(devicePushSubscription, result.data.session.access_token);
+          const ready = await ensureServiceWorkerReady();
+          devicePushSubscription = await ready.pushManager.getSubscription();
+          if (devicePushSubscription && !subscriptionMatchesVapidKey(devicePushSubscription, vapidKey)) {
+            await devicePushSubscription.unsubscribe().catch(() => undefined);
+            devicePushSubscription = null;
+          }
+          if (!devicePushSubscription) {
+            devicePushSubscription = await ready.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(vapidKey),
+            });
+          }
+        } catch (pushError) {
+          console.warn('[VELO push] Device subscription setup failed during auth:', pushError);
+        }
+      }
+      const supabase = createClient();
+      const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) throw error;
+      if (devicePushSubscription && data.session?.access_token) {
+        try {
+          await persistPushSubscription(devicePushSubscription, data.session.access_token);
         } catch (pushSaveError) {
           console.warn('[VELO push] Could not save auth device subscription:', pushSaveError);
         }
       }
-
       const safeNext = getSafeNextPath(window.location.search);
-      // Brand-new signups always enter Discover onboarding instead of a stale session thread
-      const target =
-        mode === 'signup' || (safeNext && safeNext.startsWith('/messages/'))
-          ? '/discover'
-          : safeNext || '/discover';
-      router.replace(target);
+      router.replace(safeNext || '/discover');
     } catch (error) {
       setMessageTone('error');
       setMessage(error instanceof Error ? error.message : 'Something went wrong.');
@@ -302,7 +308,7 @@ export default function AuthPage() {
 
           <div className="auth-v2-form-head">
             <span className="auth-v2-eyebrow">Member access</span>
-            <h1>{mode === 'signup' ? 'Create your account' : 'Welcome back'}</h1>
+            <h1>{mode === 'signup' ? (signupStep === 'verify' ? 'Verify your phone' : 'Create your account') : 'Welcome back'}</h1>
             <p className="auth-v2-sub">
               {mode === 'signup'
                 ? 'Set up your VELO account in under a minute.'
@@ -318,6 +324,7 @@ export default function AuthPage() {
               className={mode === 'signin' ? 'is-active' : ''}
               onClick={() => {
                 setMode('signin');
+                setSignupStep('details');
                 setMessage('');
               }}
             >
@@ -330,6 +337,7 @@ export default function AuthPage() {
               className={mode === 'signup' ? 'is-active' : ''}
               onClick={() => {
                 setMode('signup');
+                setSignupStep('details');
                 setMessage('');
               }}
             >
@@ -357,6 +365,27 @@ export default function AuthPage() {
               </div>
             )}
 
+            {mode === 'signup' && signupStep === 'verify' ? (
+              <div className="auth-v2-field">
+                <label htmlFor="auth-signup-code">6-digit SMS verification code</label>
+                <input
+                  id="auth-signup-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  value={signupCode}
+                  onChange={e => setSignupCode(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                />
+                <small>Code sent to {phone}. It expires in 10 minutes.</small>
+                <button type="button" className="auth-v2-pw-toggle" onClick={() => { setSignupStep('details'); setSignupCode(''); setMessage(''); }}>
+                  Change signup details
+                </button>
+              </div>
+            ) : (
+              <>
             <div className="auth-v2-field">
               <label htmlFor="auth-email">Email address</label>
               <input
@@ -378,11 +407,11 @@ export default function AuthPage() {
                   id="auth-password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  minLength={6}
+                  minLength={8}
                   required
                   value={password}
                   onChange={e => setPassword(e.target.value)}
-                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Enter your password'}
+                  placeholder={mode === 'signup' ? 'At least 8 characters' : 'Enter your password'}
                 />
                 <button
                   type="button"
@@ -394,6 +423,24 @@ export default function AuthPage() {
                 </button>
               </div>
             </div>
+            {mode === 'signup' && (
+              <div className="auth-v2-field">
+                <label htmlFor="auth-phone">Phone number</label>
+                <input
+                  id="auth-phone"
+                  type="tel"
+                  autoComplete="tel"
+                  inputMode="tel"
+                  required
+                  value={phone}
+                  onChange={e => setPhone(e.target.value)}
+                  placeholder="+254712345678"
+                />
+                <small>Include your country calling code. We use this number for secure SMS verification and account recovery.</small>
+              </div>
+            )}
+            </>
+            )}
 
             {message && (
               <p
