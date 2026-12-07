@@ -141,11 +141,6 @@ export default function AuthPage() {
         const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
         if (!data.session) throw new Error('Your phone is verified. Please sign in to continue.');
-        const { error: profileError } = await supabase.from('profiles').upsert(
-          { id: data.user.id, country_code: countryCode, phone, phone_verified: true },
-          { onConflict: 'id' },
-        );
-        if (profileError) throw profileError;
         const safeNext = getSafeNextPath(window.location.search);
         router.replace('/discover');
         return;
@@ -407,7 +402,7 @@ export default function AuthPage() {
                   id="auth-password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  minLength={8}
+                  minLength={mode === 'signup' ? 8 : 6}
                   required
                   value={password}
                   onChange={e => setPassword(e.target.value)}
@@ -454,7 +449,7 @@ export default function AuthPage() {
             <button className="auth-v2-submit" type="submit" disabled={busy}>
               {busy ? (
                 <VeloInlineSpinner
-                  label={mode === 'signup' ? 'Creating account…' : 'Signing in…'}
+                  label={mode === 'signup' ? (signupStep === 'verify' ? 'Verifying phone…' : 'Sending code…') : 'Signing in…'}
                 />
               ) : mode === 'signup' ? (
                 'Create account'
