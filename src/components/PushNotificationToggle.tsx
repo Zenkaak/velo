@@ -72,63 +72,34 @@ export default function PushNotificationToggle() {
     setBusy(true);
     setNote('');
     try {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        setNote('Please sign in to manage push alerts.');
-        return;
-      }
-
-      const registration = await navigator.serviceWorker.register('/sw.js');
-      const existing = await registration.pushManager.getSubscription();
-
-      if (enabled && existing) {
-        await supabase
-          .from('push_subscriptions')
-          .delete()
-          .eq('user_id', user.id)
-          .eq('endpoint', existing.endpoint);
-        await existing.unsubscribe();
-        setEnabled(false);
-        setNote('Push alerts turned off.');
-        return;
-      }
-
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
-        setNote('Allow notifications in your browser to receive push alerts.');
+        setNote('Allow notifications for VELO in your browser or Android app settings.');
         return;
       }
-
-      const subscription =
-        existing ??
-        (await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidKey),
-        }));
-
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) { setNote('Sign in to register this device.'); return; }
+      const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+      });
       const json = subscription.toJSON();
       const p256dh = json.keys?.p256dh ?? '';
       const auth = json.keys?.auth ?? '';
-      if (!subscription.endpoint || !p256dh || !auth) {
-        throw new Error('Could not read push subscription keys.');
-      }
-
+      if (!subscription.endpoint || !p256dh || !auth) throw new Error('Could not read push subscription keys.');
       const { error } = await supabase.from('push_subscriptions').upsert(
-        {
-          user_id: user.id,
-          endpoint: subscription.endpoint,
-          p256dh,
-          auth,
-        },
+        { user_id: user.id, endpoint: subscription.endpoint, p256dh, auth },
         { onConflict: 'endpoint' }
       );
       if (error) throw error;
       setEnabled(true);
-      setNote('Push alerts enabled on this device.');
+      setNote('This device is registered for VELO push notifications.');
     } catch (e) {
       const message = e && typeof e === 'object' && 'message' in e ? String(e.message) : '';
-      setNote(message || 'Could not update push alert settings.');
+      setNote(message || 'Could not register this device for push notifications.');
     } finally {
       setBusy(false);
     }
@@ -145,7 +116,7 @@ export default function PushNotificationToggle() {
   return (
     <div className="push-settings">
       <button type="button" className="btn-primary" onClick={toggle} disabled={busy}>
-        {busy ? 'Updating…' : enabled ? 'Turn off push alerts' : Notification.permission === 'denied' ? 'Enable in device settings' : 'Enable push alerts ↗'}
+        {busy ? 'Registering…' : enabled ? 'Notifications on' : Notification.permission === 'denied' ? 'Allow in device settings' : 'Enable push notifications ↗'}
       </button>
       {!enabled && Notification.permission === 'default' && <p className="push-note">Push alerts are on by default in VELO. Allow notifications when your device asks so likes, matches, messages and calls can reach you.</p>}
       {!enabled && Notification.permission === 'denied' && <p className="push-note">Notifications are blocked by your browser or device. Open site permissions in your browser settings and allow notifications for VELO.</p>}
