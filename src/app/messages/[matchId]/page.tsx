@@ -259,6 +259,24 @@ export default function ConversationPage() {
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const syncViewport = () => {
+      document.documentElement.style.setProperty('--dm-visual-height', `${Math.round(viewport.height)}px`);
+    };
+    syncViewport();
+    viewport.addEventListener('resize', syncViewport);
+    viewport.addEventListener('scroll', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    return () => {
+      viewport.removeEventListener('resize', syncViewport);
+      viewport.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+      document.documentElement.style.removeProperty('--dm-visual-height');
+    };
+  }, []);
+
+  useEffect(() => {
     callStateRef.current = callState;
   }, [callState]);
 
@@ -822,6 +840,7 @@ export default function ConversationPage() {
           );
           if (incoming.sender_id !== userId) {
             setPartnerTyping(false);
+            setNotice('New message received');
             void supabase.from('conversation_reads').upsert(
               {
                 match_id: matchId,
