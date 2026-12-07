@@ -4,7 +4,7 @@ import webpush from 'web-push';
 
 export const runtime = 'nodejs';
 
-type PushEventType = 'new_message' | 'new_match' | 'new_like';
+type PushEventType = 'new_message' | 'new_match' | 'new_like' | 'incoming_call' | 'missed_call';
 
 type PushSubscriptionRow = {
   endpoint: string;
@@ -41,6 +41,7 @@ export async function POST(request: NextRequest) {
     message_id?: string;
     target_user_id?: string;
     preview?: string;
+    call_id?: string;
   };
   try {
     body = await request.json();
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
   }
 
   const eventType: PushEventType =
-    body.type === 'new_match' || body.type === 'new_like' || body.type === 'new_message'
+    body.type === 'new_match' || body.type === 'new_like' || body.type === 'new_message' || body.type === 'incoming_call' || body.type === 'missed_call'
       ? body.type
       : 'new_message';
 
@@ -109,6 +110,34 @@ export async function POST(request: NextRequest) {
       body: `${actor} liked you back — say hello.`,
       url: `/messages/${body.match_id}`,
     });
+    const results = await Promise.allSettled(
+      rows.map(sub =>
+        webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
+      )
+    );
+    const delivered = results.filter(result => result.status === 'fulfilled').length;
+    return NextResponse.json({ delivered, attempted: results.length });
+  }
+
+  if (eventType === 'incoming_call' || eventType === 'missed_call') {
+    if (!body.match_id || !body.call_id) {
+      return NextResponse.json({ error: 'Missing call details.' }, { status: 400 });
+    }
+    const { data: subscriptions, error: lookupError } = await supabase.rpc('get_match_call_push_subscriptions', {
+      target_match_id: body.match_id,
+      target_call_id: body.call_id,
+    });
+    if (lookupError) {
+      return NextResponse.json({ error: 'Could not verify call notification recipient.' }, { status: 403 });
+    }
+    const payload = JSON.stringify({
+      type: eventType,
+      title: eventType === 'incoming_call' ? 'Incoming VELO Vibe Check' : 'Missed Vibe Check call',
+      body: eventType === 'incoming_call' ? 'Your match is calling. Tap to open the conversation.' : 'Your match tried to reach you. Tap to call them back.',
+      url: `/messages/${body.match_id}`,
+      tag: `velo-call-${body.call_id}`,
+    });
+    const rows = (subscriptions ?? []) as PushSubscriptionRow[];
     const results = await Promise.allSettled(
       rows.map(sub =>
         webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
