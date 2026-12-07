@@ -81,6 +81,7 @@ export async function POST(request: NextRequest) {
       title: notificationTitle,
       body: notificationBody(actorName),
       url: `/messages/${body.match_id}`,
+      tag: `velo-message-${body.message_id}`,
     });
     const rows = (subscriptions ?? []) as PushSubscriptionRow[];
     const results = await Promise.allSettled(
@@ -130,6 +131,7 @@ export async function POST(request: NextRequest) {
       title: notificationTitle,
       body: notificationBody(actor),
       url: `/messages/${body.match_id}`,
+      tag: `velo-match-${body.match_id}`,
     });
     const results = await Promise.allSettled(
       rows.map(sub =>
@@ -191,7 +193,7 @@ export async function POST(request: NextRequest) {
               title: notificationTitle,
               body: notificationBody(actor),
               url: '/notifications',
-              tag: 'velo-new-like',
+              tag: `velo-like-${user.id}-${Date.now()}`,
             }
           : {
               type: 'new_like',
