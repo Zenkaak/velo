@@ -595,10 +595,15 @@ export default function ConversationPage() {
       }, 35000);
     } catch (e) {
       cleanupCallResources();
+      const mediaError = e as { name?: string; message?: string };
       setError(
-        e instanceof Error
-          ? e.message
-          : 'Microphone or camera permission is needed to start a Vibe Check call.'
+        mediaError?.name === 'NotAllowedError' || mediaError?.name === 'SecurityError'
+          ? 'Allow microphone access for an audio Vibe Check. For video, allow both microphone and camera in your browser or device settings, then try again.'
+          : mediaError?.name === 'NotFoundError'
+            ? nextType === 'video' ? 'No camera was found on this device.' : 'No microphone was found on this device.'
+            : mediaError?.name === 'NotReadableError'
+              ? 'Your microphone or camera is already being used by another app. Close it and try again.'
+              : mediaError?.message || 'Could not start the Vibe Check. Check your microphone and camera permissions and try again.'
       );
     }
   }
@@ -646,10 +651,15 @@ export default function ConversationPage() {
       });
     } catch (e) {
       cleanupCallResources();
+      const mediaError = e as { name?: string; message?: string };
       setError(
-        e instanceof Error
-          ? e.message
-          : 'Could not access microphone or camera for this Vibe Check.'
+        mediaError?.name === 'NotAllowedError' || mediaError?.name === 'SecurityError'
+          ? 'Allow microphone access to join this audio call. For video calls, allow both microphone and camera in your browser or device settings, then tap Join again.'
+          : mediaError?.name === 'NotFoundError'
+            ? invite.callType === 'video' ? 'No camera was found on this device.' : 'No microphone was found on this device.'
+            : mediaError?.name === 'NotReadableError'
+              ? 'Your microphone or camera is being used by another app. Close it and try again.'
+              : mediaError?.message || 'Could not access the microphone or camera for this Vibe Check.'
       );
     }
   }
