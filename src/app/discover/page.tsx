@@ -1,13 +1,14 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import ReportDialog from '@/components/ReportDialog';
-import PreferencesSheet from '@/components/PreferencesSheet';
+const PreferencesSheet = dynamic(() => import('@/components/PreferencesSheet'));
 import MemberProfileModal, {
   formatRelativeActive,
   isActiveNow,
@@ -24,8 +25,14 @@ import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import { triggerPushNotification } from '@/lib/push-client';
 import { getPostSignOutPath } from '@/lib/pwa-install';
 import { applyAppearanceTheme } from '@/lib/theme';
-import OnboardingWizard from '@/components/OnboardingWizard';
-import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet, SuperLikesSheet, TierPerksSheet, type DoubleDateCrewData } from '@/components/SwipeExtrasModals';
+const OnboardingWizard = dynamic(() => import('@/components/OnboardingWizard'));
+import type { DoubleDateCrewData } from '@/components/SwipeExtrasModals';
+const BoostSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.BoostSheet));
+const FriendsSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.FriendsSheet));
+const GroupHangoutsSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.GroupHangoutsSheet));
+const PhotoPromptSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.PhotoPromptSheet));
+const SuperLikesSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.SuperLikesSheet));
+const TierPerksSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.TierPerksSheet));
 import { SwipeDeckSkeleton, VeloInlineSpinner, VeloSyncPill } from '@/components/VeloLoader';
 import {
   EXPLORE_CATEGORIES_LIST,
@@ -34,11 +41,10 @@ import {
   matchesExploreCategoryClient,
   type ExploreArtId,
 } from '@/components/ExploreArtwork';
-import ExplorePeopleGrid, {
-  ExploreCategoryHeader,
-  ExploreRadarLoader,
-  type ExplorePersonCardItem,
-} from '@/components/ExplorePeopleGrid';
+import type { ExplorePersonCardItem } from '@/components/ExplorePeopleGrid';
+const ExplorePeopleGrid = dynamic(() => import('@/components/ExplorePeopleGrid').then(m => m.default));
+const ExploreCategoryHeader = dynamic(() => import('@/components/ExplorePeopleGrid').then(m => m.ExploreCategoryHeader));
+const ExploreRadarLoader = dynamic(() => import('@/components/ExplorePeopleGrid').then(m => m.ExploreRadarLoader));
 import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
