@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     const admin = getAdminClient();
     let user = await findUserByEmail(admin, email);
     let phone = '';
-    let countryCode = String(body?.countryCode || 'KE').toUpperCase();
+    const countryCode = String(body?.countryCode || 'KE').toUpperCase();
 
     if (purpose === 'signup') {
       const password = String(body?.password || '');

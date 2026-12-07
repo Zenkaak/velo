@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminClient, normalizePhone, otpMatches, GENERIC_RESET_MESSAGE } from '@/lib/server/auth-otp';
+import { getAdminClient, normalizePhone, otpMatches } from '@/lib/server/auth-otp';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
