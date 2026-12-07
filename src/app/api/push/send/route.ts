@@ -13,6 +13,28 @@ const notificationBody = () => 'You have a new notification.';
 // offline, and deliver them with high urgency as soon as its connection returns.
 const PUSH_DELIVERY_OPTIONS = { TTL: 60 * 60 * 24 * 28, urgency: 'high' as const };
 
+
+function summarizePushResults(results: PromiseSettledResult<unknown>[]) {
+  const failures = results.flatMap(result => {
+    if (result.status !== 'rejected') return [];
+    const reason = result.reason as { statusCode?: number; message?: string; body?: string };
+    return [{ statusCode: reason?.statusCode ?? null, message: reason?.message ?? 'Push provider rejected delivery.' }];
+  });
+  if (failures.length) {
+    console.error('[VELO_PUSH_DELIVERY_FAILURE]', JSON.stringify({
+      failed: failures.length,
+      statusCodes: failures.map(item => item.statusCode),
+      messages: failures.map(item => item.message),
+    }));
+  }
+  return {
+    delivered: results.length - failures.length,
+    attempted: results.length,
+    failed: failures.length,
+    errors: failures.map(({ statusCode }) => ({ statusCode })),
+  };
+}
+
 type PushSubscriptionRow = {
   endpoint: string;
   p256dh: string;
@@ -87,8 +109,7 @@ export async function POST(request: NextRequest) {
         webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, PUSH_DELIVERY_OPTIONS)
       )
     );
-    const delivered = results.filter(result => result.status === 'fulfilled').length;
-    return NextResponse.json({ delivered, attempted: results.length });
+    return NextResponse.json(summarizePushResults(results));
   }
 
   if (eventType === 'message_liked') {
@@ -108,7 +129,7 @@ export async function POST(request: NextRequest) {
     const results = await Promise.allSettled(rows.map(sub =>
       webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, PUSH_DELIVERY_OPTIONS)
     ));
-    return NextResponse.json({ delivered: results.filter(result => result.status === 'fulfilled').length, attempted: rows.length });
+    return NextResponse.json(summarizePushResults(results));
   }
 
   if (eventType === 'new_match') {
