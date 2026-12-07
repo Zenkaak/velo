@@ -260,8 +260,6 @@ function DiscoverContent() {
   const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string } | null>(null);
   const [error, setError] = useState('');
   const [likeToast, setLikeToast] = useState('');
-  const [incompleteToast, setIncompleteToast] = useState(false);
-  const [incompleteProfileItems, setIncompleteProfileItems] = useState<string[]>([]);
   const likeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Member | null>(null);
@@ -884,15 +882,8 @@ function DiscoverContent() {
         if (!ownProfile?.city?.trim()) missing.push('City');
         if (!ownProfile?.bio?.trim()) missing.push('About you (bio)');
         if (!ownProfile?.avatar_url) missing.push('Main profile photo');
-        setIncompleteProfileItems(missing.length ? missing : ['Profile completion status']);
-        setIncompleteToast(true);
-        setLikeToast('Finish these profile details before sending likes:');
-        if (likeToastTimer.current) clearTimeout(likeToastTimer.current);
-        likeToastTimer.current = setTimeout(() => {
-          setLikeToast('');
-          setIncompleteToast(false);
-          setIncompleteProfileItems([]);
-        }, 9000);
+        // Send incomplete members straight to the profile editor; do not interrupt with a toast.
+        router.push('/profile?edit=1');
         return;
       }
       const isSuperLike = Boolean(priorityLabel && /super|priority/i.test(priorityLabel));
@@ -907,7 +898,6 @@ function DiscoverContent() {
 
       // Instant 0ms optimistic UI transition
       setError('');
-      setIncompleteToast(false);
       setLikeToast('');
       setMatchedChat(null);
       setDetailsOpen(false);
@@ -980,13 +970,8 @@ function DiscoverContent() {
           if (/daily like limit/i.test(msg)) setDailyLikesRemaining(0);
           openGoldPrompt(msg);
         } else if (/complete your profile/i.test(msg)) {
-          setIncompleteToast(true);
-          setLikeToast('Complete your profile to send likes.');
-          if (likeToastTimer.current) clearTimeout(likeToastTimer.current);
-          likeToastTimer.current = setTimeout(() => {
-            setLikeToast('');
-            setIncompleteToast(false);
-          }, 4200);
+          // The database remains authoritative; route the member directly to the editor.
+          router.push('/profile?edit=1');
         } else {
           setError(msg);
         }
@@ -1752,16 +1737,6 @@ function DiscoverContent() {
         {likeToast && (
           <div className="swipe-like-toast" role="status" aria-live="polite">
             <span>{likeToast}</span>
-            {incompleteToast && (
-              <>
-                <ul className="swipe-incomplete-profile-list">
-                  {incompleteProfileItems.map(item => <li key={item}>{item}</li>)}
-                </ul>
-                <Link href="/profile?edit=1" className="swipe-toast-cta">
-                  Complete missing details ↗
-                </Link>
-              </>
-            )}
           </div>
         )}
 
