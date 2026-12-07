@@ -87,6 +87,7 @@ export async function POST(request: NextRequest) {
     } catch (smsError) {
       await admin.from('auth_phone_otps').update({ consumed_at: new Date().toISOString() })
         .eq('email', email).eq('purpose', purpose).is('consumed_at', null);
+      if (purpose === 'password_reset') return json({ ok: true, message: GENERIC_RESET_MESSAGE });
       throw smsError;
     }
     return json({ ok: true, message: purpose === 'signup' ? 'Verification code sent by SMS.' : GENERIC_RESET_MESSAGE });

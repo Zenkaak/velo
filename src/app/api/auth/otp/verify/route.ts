@@ -38,15 +38,15 @@ export async function POST(request: NextRequest) {
       .gt('expires_at', new Date().toISOString())
       .order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (challengeError) throw challengeError;
-    if (!challenge) return json({ error: 'That code has expired. Request a new one.' }, 400);
-    if (challenge.attempts >= 5) return json({ error: 'Too many incorrect attempts. Request a new code.' }, 429);
+    if (!challenge) return json({ error: 'The code is invalid or expired. Request a new one.' }, 400);
+    if (challenge.attempts >= 5) return json({ error: 'The code is invalid or expired. Request a new one.' }, 400);
     if (!otpMatches(code, challenge.code_hash)) {
       await admin.from('auth_phone_otps').update({ attempts: challenge.attempts + 1 }).eq('id', challenge.id);
-      return json({ error: 'Incorrect code. Please try again.' }, 400);
+      return json({ error: 'The code is invalid or expired. Request a new one.' }, 400);
     }
 
     const user = await findUserByEmail(admin, email);
-    if (!user || (challenge.user_id && challenge.user_id !== user.id)) return json({ error: 'This verification request is no longer valid.' }, 400);
+    if (!user || (challenge.user_id && challenge.user_id !== user.id)) return json({ error: 'The code is invalid or expired. Request a new one.' }, 400);
     const { error: consumeError } = await admin.from('auth_phone_otps').update({ consumed_at: new Date().toISOString() })
       .eq('id', challenge.id).is('consumed_at', null);
     if (consumeError) throw consumeError;
