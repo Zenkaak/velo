@@ -916,7 +916,16 @@ export default function ProfilePage() {
           : `Claimed +${res.amount ?? 2} free Super Likes!`
       );
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Reward not available yet.');
+      // Supabase PostgREST errors are not always native Error instances.
+      // Preserve the database's eligibility/claim message instead of hiding it
+      // behind the generic "Reward not available yet" fallback.
+      const detail =
+        e && typeof e === 'object' && 'message' in e && typeof e.message === 'string'
+          ? e.message
+          : e instanceof Error
+            ? e.message
+            : '';
+      setMessage(detail || 'Could not claim this reward. Please refresh and try again.');
     } finally {
       setClaimingRewardKey(null);
     }
