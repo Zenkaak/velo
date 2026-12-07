@@ -20186,3 +20186,7 @@ html[data-theme='dark'] .v4-nudge-pill {
   }
 }
 
+/* Standalone password recovery uses the same full-width dark auth canvas. */
+.auth-v2-shell > .auth-v2-form-stage:only-child {
+  grid-column: 1 / -1;
+}
