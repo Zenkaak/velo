@@ -50,7 +50,15 @@ export async function sendOtpSms(phone: string, code: string, purpose: 'signup' 
     signal: AbortSignal.timeout(15_000),
   });
   const providerLatencyMs = Date.now() - startedAt;
-  const payload: any = await response.json().catch(() => null);
+  const payload = await response.json().catch(() => null) as {
+    status?: unknown;
+    message?: unknown;
+    success?: unknown;
+    error?: { message?: unknown };
+    data?: { uid?: unknown; id?: unknown };
+    uid?: unknown;
+    id?: unknown;
+  } | null;
   const providerStatus = String(payload?.status || '').toLowerCase();
   const providerMessage = String(payload?.message || payload?.error?.message || '').slice(0, 160);
   const accepted = response.ok && (providerStatus === 'success' || payload?.success === true);
