@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
       phone = normalizePhone(String(body?.phone || ''));
       const { data: phoneOwner, error: phoneLookupError } = await admin.from('profiles').select('id').eq('phone', phone).eq('phone_verified', true).limit(1).maybeSingle();
       if (phoneLookupError) {
-        console.error('[VELO OTP] Verified-phone lookup failed', { code: phoneLookupError.code, message: phoneLookupError.message, details: phoneLookupError.details, hint: phoneLookupError.hint, status: phoneLookupError.status });
+        console.error('[VELO OTP] Verified-phone lookup failed', { code: phoneLookupError.code, message: phoneLookupError.message, details: phoneLookupError.details, hint: phoneLookupError.hint });
         throw new Error('We could not validate this phone number right now. Please try again.');
       }
       if (phoneOwner && phoneOwner.id !== user?.id) return json({ error: 'This phone number is already verified on another VELO account.' }, 409);
