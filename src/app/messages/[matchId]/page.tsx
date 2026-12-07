@@ -722,6 +722,7 @@ export default function ConversationPage() {
         if (accessTokenRef.current) {
           void fetch('/api/push/send', {
             method: 'POST',
+            keepalive: true,
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessTokenRef.current}` },
             body: JSON.stringify({ type: 'message_liked', message_id: messageId }),
           }).catch(() => undefined);
@@ -1095,9 +1096,11 @@ export default function ConversationPage() {
     };
   }, [cleanupCallResources, flushPendingIceCandidates, matchId, updateCallSessionStatus, userId]);
 
+  // Keep the thread anchored without a long smooth-scroll animation. Keyboard
+  // viewport changes and typing indicators must not replay the message transition.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, dateInvites, partnerTyping]);
+    bottomRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+  }, [messages.length, dateInvites.length]);
 
   function broadcastTyping(isTyping: boolean) {
     if (!channelRef.current || !userId) return;
@@ -1153,6 +1156,7 @@ export default function ConversationPage() {
       if (accessTokenRef.current) {
         void fetch('/api/push/send', {
           method: 'POST',
+          keepalive: true,
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${accessTokenRef.current}`,
