@@ -182,7 +182,6 @@ export async function POST(request: NextRequest) {
   const results = await Promise.allSettled(
     rows.map(sub => {
       const hasGold = Boolean(sub.recipient_has_gold);
-      const actor = sub.actor_name || 'Someone';
       const payload = JSON.stringify(
         hasGold
           ? {
