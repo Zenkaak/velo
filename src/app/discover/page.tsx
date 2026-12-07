@@ -261,6 +261,7 @@ function DiscoverContent() {
   const [error, setError] = useState('');
   const [likeToast, setLikeToast] = useState('');
   const [incompleteToast, setIncompleteToast] = useState(false);
+  const [incompleteProfileItems, setIncompleteProfileItems] = useState<string[]>([]);
   const likeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Member | null>(null);
@@ -870,13 +871,28 @@ function DiscoverContent() {
     async (person: Member, openerMessage?: string, priorityLabel?: string) => {
       if (!myProfile || pendingSwipeIds.current.has(person.id)) return;
       if (!myProfile.is_complete) {
+        const { data: ownProfile } = await createClient()
+          .from('profiles')
+          .select('display_name, birth_date, gender, interested_in, city, bio, avatar_url')
+          .eq('id', memberIdRef.current)
+          .maybeSingle();
+        const missing: string[] = [];
+        if (!ownProfile?.display_name?.trim()) missing.push('Your name');
+        if (!ownProfile?.birth_date) missing.push('Date of birth');
+        if (!ownProfile?.gender) missing.push('Gender');
+        if (!Array.isArray(ownProfile?.interested_in) || !ownProfile.interested_in.length) missing.push('Who you want to meet');
+        if (!ownProfile?.city?.trim()) missing.push('City');
+        if (!ownProfile?.bio?.trim()) missing.push('About you (bio)');
+        if (!ownProfile?.avatar_url) missing.push('Main profile photo');
+        setIncompleteProfileItems(missing.length ? missing : ['Profile completion status']);
         setIncompleteToast(true);
-        setLikeToast('Complete your profile to send likes.');
+        setLikeToast('Finish these profile details before sending likes:');
         if (likeToastTimer.current) clearTimeout(likeToastTimer.current);
         likeToastTimer.current = setTimeout(() => {
           setLikeToast('');
           setIncompleteToast(false);
-        }, 4200);
+          setIncompleteProfileItems([]);
+        }, 9000);
         return;
       }
       const isSuperLike = Boolean(priorityLabel && /super|priority/i.test(priorityLabel));
@@ -1737,9 +1753,14 @@ function DiscoverContent() {
           <div className="swipe-like-toast" role="status" aria-live="polite">
             <span>{likeToast}</span>
             {incompleteToast && (
-              <Link href="/profile" className="swipe-toast-cta">
-                Complete profile ↗
-              </Link>
+              <>
+                <ul className="swipe-incomplete-profile-list">
+                  {incompleteProfileItems.map(item => <li key={item}>{item}</li>)}
+                </ul>
+                <Link href="/profile?edit=1" className="swipe-toast-cta">
+                  Complete missing details ↗
+                </Link>
+              </>
             )}
           </div>
         )}
