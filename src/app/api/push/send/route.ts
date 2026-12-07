@@ -144,7 +144,6 @@ export async function POST(request: NextRequest) {
     }
 
     const rows = (subscriptions ?? []) as PushSubscriptionRow[];
-    const actor = rows[0]?.actor_name || 'Someone';
     const payload = JSON.stringify({
       title: notificationTitle,
       body: notificationBody(),
@@ -173,7 +172,7 @@ export async function POST(request: NextRequest) {
     const payload = JSON.stringify({
       type: eventType,
       title: notificationTitle,
-      body: notificationBody((subscriptions ?? [])[0]?.actor_name),
+      body: notificationBody(),
       url: `/messages/${body.match_id}`,
       tag: `velo-call-${body.call_id}`,
     });
@@ -183,8 +182,7 @@ export async function POST(request: NextRequest) {
         webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, PUSH_DELIVERY_OPTIONS)
       )
     );
-    const delivered = results.filter(result => result.status === 'fulfilled').length;
-    return NextResponse.json({ delivered, attempted: results.length });
+    return NextResponse.json(summarizePushResults(results));
   }
 
   // new_like
