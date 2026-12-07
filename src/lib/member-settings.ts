@@ -21,17 +21,17 @@ export function cleanProfileExtras(extras: Partial<VeloProfileExtras> | VeloProf
   const safe = normalizeProfileExtras(extras);
   const durableCaptions: Record<string, string> = {};
   for (const [url, text] of Object.entries(safe.photoCaptions ?? {})) {
-    if (/^(\\/[^/]|https?:\\/\\/)/i.test(url) && text.trim()) {
+    if (/^(\/[^/]|https?:\/\/)/i.test(url) && text.trim()) {
       durableCaptions[url] = text.trim().slice(0, 120);
     }
   }
   return {
     ...safe,
     // Data URLs and blob URLs are device-local payloads, not durable profile assets.
-    extraPhotos: safe.extraPhotos.filter(url => /^(\\/[^/]|https?:\\/\\/)/i.test(url)),
+    extraPhotos: safe.extraPhotos.filter(url => /^(\/[^/]|https?:\/\/)/i.test(url)),
     photoCaptions: durableCaptions,
     voicePromptTitle: (safe.voicePromptTitle ?? '').trim().slice(0, 80) || 'A quick voice intro from me',
-    voiceAudioUrl: /^https?:\\/\\//i.test(safe.voiceAudioUrl ?? '') ? safe.voiceAudioUrl.trim() : '',
+    voiceAudioUrl: /^https?:\/\//i.test(safe.voiceAudioUrl ?? '') ? safe.voiceAudioUrl.trim() : '',
   };
 }
 
