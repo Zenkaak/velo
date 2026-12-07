@@ -98,7 +98,6 @@ export async function POST(request: NextRequest) {
     });
     if (lookupError) return NextResponse.json({ error: 'Could not verify reaction notification recipient.' }, { status: 403 });
     const rows = (subscriptions ?? []) as PushSubscriptionRow[];
-    const actor = rows[0]?.actor_name || 'Your match';
     const payload = JSON.stringify({
       type: 'message_liked',
       title: notificationTitle,
@@ -127,7 +126,7 @@ export async function POST(request: NextRequest) {
     const actor = rows[0]?.actor_name || 'Someone';
     const payload = JSON.stringify({
       title: notificationTitle,
-      body: notificationBody(actor),
+      body: notificationBody(),
       url: `/messages/${body.match_id}`,
       tag: `velo-match-${body.match_id}`,
     });
@@ -189,14 +188,14 @@ export async function POST(request: NextRequest) {
           ? {
               type: 'new_like',
               title: notificationTitle,
-              body: notificationBody(actor),
+              body: notificationBody(),
               url: '/notifications',
               tag: `velo-like-${user.id}-${Date.now()}`,
             }
           : {
               type: 'new_like',
               title: notificationTitle,
-              body: notificationBody(actor),
+              body: notificationBody(),
               url: '/notifications',
               tag: 'velo-new-like',
             }
