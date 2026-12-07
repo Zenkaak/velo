@@ -110,6 +110,14 @@ export default function ProfilePage() {
   const [userEmail, setUserEmail] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
   const [view, setView] = useState<ProfileView>('main');
+
+  useEffect(() => {
+    if (!profile?.id || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('edit') !== '1') return;
+    setView('edit');
+    window.history.replaceState({}, '', window.location.pathname);
+  }, [profile?.id]);
   const [name, setName] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [gender, setGender] = useState('');
