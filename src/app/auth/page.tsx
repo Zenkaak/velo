@@ -446,13 +446,13 @@ export default function AuthPage() {
               </p>
             )}
 
-            <button className="auth-v2-submit" type="submit" disabled={busy}>
+            <button className="auth-v2-submit" type="submit" disabled={busy || (mode === 'signup' && signupStep === 'verify' && signupCode.length !== 6)}>
               {busy ? (
                 <VeloInlineSpinner
                   label={mode === 'signup' ? (signupStep === 'verify' ? 'Verifying phone…' : 'Sending code…') : 'Signing in…'}
                 />
               ) : mode === 'signup' ? (
-                'Create account'
+                signupStep === 'verify' ? 'Verify phone & continue' : 'Send verification code'
               ) : (
                 'Sign in'
               )}
