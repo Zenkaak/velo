@@ -702,10 +702,18 @@ export default function ConversationPage() {
     });
 
     try {
-      const { error: reactionError } = await createClient().rpc('set_message_reaction', {
-        p_message_id: messageId, p_reaction: 'heart', p_enabled: nextLiked,
-      });
-      if (reactionError) throw reactionError;
+      const supabase = createClient();
+      if (nextLiked) {
+        const { error: reactionError } = await supabase.from('message_reactions').upsert(
+          { message_id: messageId, user_id: userId, reaction: 'heart' },
+          { onConflict: 'message_id,user_id' }
+        );
+        if (reactionError) throw reactionError;
+      } else {
+        const { error: reactionError } = await supabase.from('message_reactions')
+          .delete().eq('message_id', messageId).eq('user_id', userId);
+        if (reactionError) throw reactionError;
+      }
     } catch (e) {
       setLikedIds(curr => {
         const rollback = { ...curr };
@@ -786,8 +794,8 @@ export default function ConversationPage() {
       const msgs = payload.messages ?? [];
       setMessages(msgs);
       setDateInvites(payload.date_invites ?? []);
-      if (callsRes.error) throw callsRes.error;
-      setCallSessions((callsRes.data ?? []) as CallSessionRow[]);
+      // Call history is supplemental: an unavailable call table must never block a valid chat.
+      setCallSessions(callsRes.error ? [] : (callsRes.data ?? []) as CallSessionRow[]);
 
       const nextMine: Record<string, boolean> = {};
       const nextTheirs: Record<string, boolean> = {};
@@ -810,7 +818,8 @@ export default function ConversationPage() {
         },
         { onConflict: 'match_id,user_id' }
       );
-      if (readError) throw readError;
+      // Read receipts are best-effort and must not make an otherwise valid conversation appear unavailable.
+      if (readError) console.warn('Conversation read receipt was not saved:', readError.message);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not open this conversation.');
     } finally {
