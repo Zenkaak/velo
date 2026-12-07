@@ -40,6 +40,8 @@ export async function POST(request: NextRequest) {
       const password = String(body?.password || '');
       if (password.length < 8 || password.length > 128) return json({ error: 'Use a password with at least 8 characters.' }, 400);
       phone = normalizePhone(String(body?.phone || ''));
+      const { data: phoneOwner } = await admin.from('profiles').select('id').eq('phone', phone).eq('phone_verified', true).maybeSingle();
+      if (phoneOwner && phoneOwner.id !== user?.id) return json({ error: 'This phone number is already verified on another VELO account.' }, 409);
       if (user?.email_confirmed_at) return json({ error: 'An account already exists with this email. Please sign in or reset your password.' }, 409);
       if (user && String(user.user_metadata?.phone || '') !== phone) {
         return json({ error: 'A signup is already pending for this email. Use the same phone number or contact support.' }, 409);

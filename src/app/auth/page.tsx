@@ -163,18 +163,6 @@ export default function AuthPage() {
 
       if (result.error) throw result.error;
 
-      if (mode === 'signup' && result.data.user && result.data.session) {
-        const { error: profileError } = await supabase
-          .from('profiles')
-          .upsert({ id: result.data.user.id, country_code: countryCode }, { onConflict: 'id' });
-        if (profileError) throw profileError;
-      }
-
-      if (!result.data.session) {
-        setMessageTone('info');
-        setMessage('Account created. Confirm your email to finish signing in.');
-        return;
-      }
 
       if (devicePushSubscription && result.data.session?.access_token) {
         try {
@@ -186,10 +174,7 @@ export default function AuthPage() {
 
       const safeNext = getSafeNextPath(window.location.search);
       // Brand-new signups always enter Discover onboarding instead of a stale session thread
-      const target =
-        mode === 'signup' || (safeNext && safeNext.startsWith('/messages/'))
-          ? '/discover'
-          : safeNext || '/discover';
+      const target = safeNext && !safeNext.startsWith('/messages/') ? safeNext : '/discover';
       router.replace(target);
     } catch (error) {
       setMessageTone('error');
@@ -372,6 +357,7 @@ export default function AuthPage() {
                 autoComplete="email"
                 inputMode="email"
                 required
+                disabled={mode === 'signup' && signupStep === 'verify'}
                 value={email}
                 onChange={e => setEmail(e.target.value)}
                 placeholder="you@example.com"
