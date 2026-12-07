@@ -40,12 +40,20 @@ export default function PushNotificationBootstrap() {
     if (!vapidKey || !('serviceWorker' in navigator) || !('Notification' in window)) return;
     const supabase = createClient();
     let active = true;
+    let currentUid: string | null = null;
+    let syncing = false;
+
     const syncUser = async (uid: string | null) => {
-      if (!active) return;
+      currentUid = uid;
+      if (!active || syncing) return;
       setUserId(uid);
       if (!uid) { setShowPrompt(false); return; }
+      syncing = true;
       try {
         const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        // Refresh the worker when the device reconnects or returns to VELO, so a stale
+        // installed worker cannot keep an old push handler indefinitely.
+        await registration.update().catch(() => undefined);
         const readyRegistration = await navigator.serviceWorker.ready;
         if (!active) return;
         if (Notification.permission === 'granted') {
@@ -57,15 +65,32 @@ export default function PushNotificationBootstrap() {
         }
       } catch {
         if (active) setMessage('Could not register notifications on this device yet.');
+      } finally {
+        syncing = false;
       }
     };
+
+    const refreshCurrentDevice = () => {
+      if (currentUid) void syncUser(currentUid);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshCurrentDevice();
+    };
+
     void supabase.auth.getSession().then(({ data }) => syncUser(data.session?.user.id ?? null));
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       void syncUser(session?.user.id ?? null);
     });
+    window.addEventListener('online', refreshCurrentDevice);
+    window.addEventListener('focus', refreshCurrentDevice);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     return () => {
       active = false;
       listener.subscription.unsubscribe();
+      window.removeEventListener('online', refreshCurrentDevice);
+      window.removeEventListener('focus', refreshCurrentDevice);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [saveSubscription, vapidKey]);
 
@@ -81,7 +106,9 @@ export default function PushNotificationBootstrap() {
         return;
       }
       const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-      await saveSubscription(userId, registration);
+      await registration.update().catch(() => undefined);
+      const readyRegistration = await navigator.serviceWorker.ready;
+      await saveSubscription(userId, readyRegistration);
       setMessage('Notifications are enabled on this device.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not enable notifications on this device.');
