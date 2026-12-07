@@ -114,11 +114,14 @@ self.addEventListener('push', event => {
   }
   const title = data.title || 'VELO';
   const options = {
-    body: data.body || 'You have a new message.',
-    icon: '/pwa-192x192.png',
+    body: data.body || 'You have a new notification.',
+    icon: data.icon || '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     data: { url: data.url || '/notifications' },
-    tag: 'velo-message',
+    tag: data.tag || `velo-${data.type || 'notification'}`,
+    renotify: true,
+    vibrate: [180, 90, 180],
+    timestamp: Date.now(),
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
