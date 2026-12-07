@@ -46,9 +46,10 @@ export default function PushNotificationBootstrap() {
       if (!uid) { setShowPrompt(false); return; }
       try {
         const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        const readyRegistration = await navigator.serviceWorker.ready;
         if (!active) return;
         if (Notification.permission === 'granted') {
-          await saveSubscription(uid, registration);
+          await saveSubscription(uid, readyRegistration);
         } else if (Notification.permission === 'default') {
           setShowPrompt(true);
         } else {
