@@ -5,10 +5,11 @@ import Image, { type StaticImageData } from 'next/image';
 import Link from 'next/link';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
 import nairobiRooftopPortrait from '@/assets/images/portrait_lady_rooftop_1796396739990.jpg';
-import tariqPortrait from '@/assets/images/kenyan_man_coast_1796660536379.jpg';
-import zuriCafePortrait from '@/assets/images/portrait_lady_cafe_1796396740809.jpg';
 import claireGalleryPortrait from '@/assets/images/portrait_lady_gallery_1796396740886.jpg';
 import claireCoastalPortrait from '@/assets/images/portrait_lady_coastal_1796396740867.jpg';
+import tariqPortrait from '@/assets/images/kenyan_man_coast_1796660536379.jpg';
+import sofiaVinylPortrait from '@/assets/images/portrait_lady_studio_1796396741995.jpg';
+import sofiaParkPortrait from '@/assets/images/portrait_lady_park_1796396740673.jpg';
 
 type SampleProfile = {
   id: string;
@@ -40,6 +41,21 @@ const sampleProfiles: SampleProfile[] = [
     vouchQuote: 'Best playlist curator in Westlands—zero small talk, always shows up.',
   },
   {
+    id: 'claire',
+    name: 'Claire',
+    age: 27,
+    city: 'London',
+    distanceKm: 5,
+    irlWindow: 'Free Fri evening · Soho aperitivo',
+    reliability: 'Voice verified',
+    photos: [
+      { src: claireGalleryPortrait, alt: 'Claire visiting a contemporary art gallery in London' },
+      { src: claireCoastalPortrait, alt: 'Claire strolling along the waterfront at golden hour' },
+    ],
+    vouchAuthor: 'Vouch by Maya',
+    vouchQuote: 'Never flakes, picks great neighborhood spots, and skips endless texting.',
+  },
+  {
     id: 'tariq',
     name: 'Tariq',
     age: 29,
@@ -52,34 +68,19 @@ const sampleProfiles: SampleProfile[] = [
     vouchQuote: 'Cooks coastal seafood from scratch and remembers every small detail.',
   },
   {
-    id: 'zuri',
-    name: 'Zuri',
-    age: 25,
-    city: 'Nairobi',
+    id: 'sofia',
+    name: 'Sofia',
+    age: 26,
+    city: 'New York',
     distanceKm: 3,
-    irlWindow: 'Free Sun morning · Garden espresso',
+    irlWindow: 'Free Sun morning · East Village espresso',
     reliability: 'Replies fast',
     photos: [
-      { src: zuriCafePortrait, alt: 'Zuri smiling over morning espresso in a sunlit Nairobi garden cafe' },
-      { src: nairobiRooftopPortrait, alt: 'Zuri enjoying golden hour on a Westlands rooftop' },
+      { src: sofiaVinylPortrait, alt: 'Sofia relaxing with tea beside vinyl records in an East Village apartment' },
+      { src: sofiaParkPortrait, alt: 'Sofia smiling on a sunlit park path' },
     ],
-    vouchAuthor: 'Vouch by Muthoni',
+    vouchAuthor: 'Vouch by Mateo',
     vouchQuote: 'Turns a quick espresso into a two-hour conversation without effort.',
-  },
-  {
-    id: 'claire',
-    name: 'Claire',
-    age: 27,
-    city: 'London',
-    distanceKm: 6,
-    irlWindow: 'Free Fri evening · Soho aperitivo',
-    reliability: 'Voice verified',
-    photos: [
-      { src: claireGalleryPortrait, alt: 'Claire visiting a contemporary art gallery in London' },
-      { src: claireCoastalPortrait, alt: 'Claire strolling along the waterfront at golden hour' },
-    ],
-    vouchAuthor: 'Vouch by Maya',
-    vouchQuote: 'Never flakes, picks great spots, and hates endless texting.',
   },
 ];
 

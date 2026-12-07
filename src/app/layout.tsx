@@ -19,14 +19,50 @@ const lora = Lora({
   display: 'swap',
 });
 
+const siteUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://velo.app';
+
+const veloStructuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: 'VELO',
+  applicationCategory: 'SocialNetworkingApplication',
+  operatingSystem: 'All',
+  description:
+    'Meet 3D-verified people worldwide with free Verified-Only filters, IRL windows, 3-minute voice speed dates, and curated city date spots.',
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+};
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   applicationName: 'VELO',
-  title: 'VELO — Meet people worth knowing',
-  description: 'A modern dating community built for real introductions, mutual interest, and private conversations.',
+  title: 'VELO — Real Chemistry Dating, Verified Worldwide',
+  description:
+    'Meet 3D-verified people worldwide with free Verified-Only filters, IRL windows, 3-minute voice speed dates, and curated city date spots.',
   openGraph: {
-    title: 'VELO — Meet people worth knowing',
-    description: 'A modern dating community built for real introductions, mutual interest, and private conversations.',
+    title: 'VELO — Real Chemistry Dating, Verified Worldwide',
+    description:
+      'Meet 3D-verified people worldwide with free Verified-Only filters, IRL windows, 3-minute voice speed dates, and curated city date spots.',
     type: 'website',
+    siteName: 'VELO',
+    images: [
+      {
+        url: '/og-image.jpg',
+        width: 1200,
+        height: 675,
+        alt: 'VELO — Verified real-world dating across global cities',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'VELO — Real Chemistry Dating, Verified Worldwide',
+    description:
+      'Meet 3D-verified people worldwide with free Verified-Only filters, IRL windows, 3-minute voice speed dates, and curated city date spots.',
+    images: ['/og-image.jpg'],
   },
   manifest: '/manifest.json',
   appleWebApp: {
@@ -59,6 +95,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className={`${figtree.variable} ${lora.variable}`} suppressHydrationWarning>
       <body className={figtree.className}>
+        <script type="application/ld+json">{JSON.stringify(veloStructuredData)}</script>
         <Script src="/pwa-capture.js" strategy="beforeInteractive" />
         <ThemeBootstrap />
         <PWABootstrap />

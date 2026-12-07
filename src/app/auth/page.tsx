@@ -142,7 +142,7 @@ export default function AuthPage() {
         if (error) throw error;
         if (!data.session) throw new Error('Your phone is verified. Please sign in to continue.');
         const safeNext = getSafeNextPath(window.location.search);
-        router.replace('/discover');
+        router.replace(safeNext && !safeNext.startsWith('/messages/') ? safeNext : '/discover');
         return;
       }
 
@@ -266,8 +266,8 @@ export default function AuthPage() {
               <GlobeWalletIcon />
             </span>
             <div>
-              <strong>Local currency &amp; controls</strong>
-              <p>Transparent local pricing with M-Pesa, card checkout, and full privacy.</p>
+              <strong>Global currencies &amp; controls</strong>
+              <p>Transparent local pricing across 140+ countries with cards, Apple/Google Pay, and M-Pesa.</p>
             </div>
           </div>
         </div>
@@ -371,7 +371,7 @@ export default function AuthPage() {
                   maxLength={6}
                   required
                   value={signupCode}
-                  onChange={e => setSignupCode(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+                  onChange={e => setSignupCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="000000"
                 />
                 <small>Code sent to {phone}. It expires in 10 minutes.</small>
@@ -429,9 +429,17 @@ export default function AuthPage() {
                   required
                   value={phone}
                   onChange={e => setPhone(e.target.value)}
-                  placeholder="+254712345678"
+                  placeholder={
+                    countryCode === 'KE'
+                      ? '+254712345678'
+                      : countryCode === 'GB'
+                        ? '+447700900123'
+                        : countryCode === 'NG'
+                          ? '+2348012345678'
+                          : '+14155550199'
+                  }
                 />
-                <small>Include your country calling code. We use this number for secure SMS verification and account recovery.</small>
+                <small>Include your country calling code (available in 140+ countries).</small>
               </div>
             )}
             </>
@@ -496,7 +504,7 @@ export default function AuthPage() {
           <p className="auth-v2-trust-strip">
             <span>Live 3D verified</span>
             <span aria-hidden="true">·</span>
-            <span>M-Pesa &amp; Card</span>
+            <span>140+ countries</span>
             <span aria-hidden="true">·</span>
             <span>Mutual chat only</span>
           </p>

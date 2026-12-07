@@ -11,18 +11,18 @@ import { getCuratedSpotsForCity } from '@/lib/curated-date-spots';
 import { isRunningStandalonePWA } from '@/lib/pwa-install';
 import { createClient } from '@/lib/supabase/client';
 import brandEmblemImg from '@/assets/images/velo_brand_logo_1796417765112.jpg';
-import coffeeDateImg from '@/assets/images/landing_coffee_date_1796417768725.jpg';
+import coffeeDateImg from '@/assets/images/courtyard_coffee_date_1796661402582.jpg';
+import dinnerLoungeImg from '@/assets/images/landing_dinner_lounge_1796417770062.jpg';
 import closingTwilightImg from '@/assets/images/landing_closing_twilight_1796417770890.jpg';
 import storyPortraitOne from '@/assets/images/portrait_lady_cafe_1796396740809.jpg';
-import storyCoupleTwo from '@/assets/images/kenyan_couple_dinner_1796660533794.jpg';
-import storyPortraitThree from '@/assets/images/kenyan_man_coast_1796660536379.jpg';
+import storyCoupleThree from '@/assets/images/kenyan_couple_dinner_1796660533794.jpg';
 
-const SPOT_CITIES = ['Nairobi', 'Mombasa', 'Lagos', 'London', 'New York'] as const;
+const SPOT_CITIES = ['Nairobi', 'London', 'New York', 'Tokyo', 'Lagos', 'São Paulo'] as const;
 
 const MEMBER_STORIES = [
   {
     name: 'Wanjiku Kamau',
-    meta: 'Product Designer · Nairobi · Matched via IRL Coffee Window',
+    meta: 'Product Designer · Nairobi · IRL Coffee Window',
     quote:
       'I toggled Free Saturday afternoon and matched with someone 4 km away who had the same window open. Two taps picked Spring Valley Coffee and skipped three days of small talk.',
     outcome: 'Met within 48 hours of matching; together 8 months.',
@@ -30,22 +30,45 @@ const MEMBER_STORIES = [
     alt: 'Portrait of Wanjiku smiling over espresso in a sunlit garden cafe in Nairobi',
   },
   {
-    name: 'Amina & Tariq',
-    meta: 'Creative Director & Architect · Mombasa · Verified-Only Inbox',
+    name: 'Claire & Mateo',
+    meta: 'Gallery Curator & Architect · London · Wingman Vouch',
     quote:
-      'Having the Verified-Only filter free meant I only heard from real people, and sending my sister a one-tap safety check-in before dinner took any awkwardness out of a first meeting.',
-    outcome: 'Matched on a Thursday 3-minute audio call; met on Saturday.',
-    image: storyCoupleTwo,
-    alt: 'Amina and Tariq laughing together over candlelit dinner by the Mombasa coast',
+      'A mutual friend’s two-line Wingman Vouch broke the ice faster than any bio. We skipped endless texting with a Thursday 3-minute audio call and met in Soho that Saturday.',
+    outcome: 'Confirmed Bar Termini with a 1-tap Trusted Contact check-in.',
+    image: dinnerLoungeImg,
+    alt: 'Claire and Mateo smiling across an intimate candlelit dinner table in London',
   },
   {
-    name: 'Daniel Mutua',
-    meta: 'Coastal Architect · Kilifi · VELO Gold & Wingman Vouch',
+    name: 'Amina & Tariq',
+    meta: 'Creative Director & Engineer · Mombasa · Verified-Only Inbox',
     quote:
-      'My friend’s two-line Wingman Vouch broke the ice faster than any bio I ever wrote. When I accidentally swiped left, Rewind saved the match and we met that weekend.',
-    outcome: 'Started with a peer vouch and a Double Date coffee invite.',
-    image: storyPortraitThree,
-    alt: 'Portrait of Daniel on a coastal terrace overlooking the ocean at twilight',
+      'Having the Verified-Only filter free meant I only heard from real people, and sharing our dinner venue link with my sister before heading out kept everything relaxed.',
+    outcome: 'Matched through shared intent and coastal weekend dates.',
+    image: storyCoupleThree,
+    alt: 'Amina and Tariq laughing together over candlelit dinner by the Mombasa coast',
+  },
+];
+
+const FAQ_ITEMS = [
+  {
+    q: 'Where does VELO work, and how are prices billed?',
+    a: 'VELO serves members worldwide across 140+ countries—from Nairobi, Lagos, and Cape Town to London, New York, Tokyo, and São Paulo. Pricing adapts automatically to your local currency using cards, Apple/Google Pay, and local mobile money wallets such as M-Pesa.',
+  },
+  {
+    q: 'What happens to my camera video after 3D verification?',
+    a: 'Your 10-second live movement check verifies real human presence to award your blue tick. Raw video frames are discarded immediately after the check and are never stored or displayed on your profile.',
+  },
+  {
+    q: 'Why is Verified-Only filtering free for everyone?',
+    a: 'Safety should never sit behind a paywall. Every member can toggle Verified-Only for $0 so only 3D-verified profiles can view or like their card.',
+  },
+  {
+    q: 'How do Trusted Contact check-ins and 14-day pruning work?',
+    a: 'Confirming a curated Date Invite generates a 1-tap WhatsApp or SMS check-in link with the venue and time for a friend you trust. Profiles inactive for 14+ days are paused automatically so your likes never go to abandoned accounts.',
+  },
+  {
+    q: 'Can I earn perks without paying for VELO Gold?',
+    a: 'Yes. Verified members who reply thoughtfully and honor confirmed plans earn free weekly Super Likes and Boosts automatically. VELO Gold exists strictly for time-saving power tools like See Who Likes You, Unlimited Rewinds, Incognito, and Passport city switching.',
   },
 ];
 
@@ -54,6 +77,7 @@ export default function VeloLandingPage() {
   const [standaloneRedirecting, setStandaloneRedirecting] = useState(false);
   const [unit, setUnit] = useState<'km' | 'mi'>('km');
   const [distance, setDistance] = useState(25);
+  const [unlimitedDistance, setUnlimitedDistance] = useState(false);
   const [strictRange, setStrictRange] = useState(true);
   const [ageBand, setAgeBand] = useState<'21–29' | '25–34' | '30–42'>('25–34');
   const [irlWindow, setIrlWindow] = useState<'Tonight' | 'This Week' | 'Anytime'>('This Week');
@@ -61,6 +85,7 @@ export default function VeloLandingPage() {
   const [selectedCity, setSelectedCity] = useState<(typeof SPOT_CITIES)[number]>('Nairobi');
   const [chemistryTab, setChemistryTab] = useState<'speed-date' | 'vouch-double'>('speed-date');
   const [speedDateChoice, setSpeedDateChoice] = useState<'idle' | 'keep' | 'pass'>('idle');
+  const [openFaq, setOpenFaq] = useState<number>(0);
   const [brokenMedia, setBrokenMedia] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -87,14 +112,15 @@ export default function VeloLandingPage() {
   function switchUnit(next: 'km' | 'mi') {
     if (next === unit) return;
     setUnit(next);
+    if (unlimitedDistance) return;
     setDistance(prev =>
       next === 'mi'
-        ? Math.max(5, Math.min(125, Math.round(prev / 1.60934)))
-        : Math.max(5, Math.min(200, Math.round(prev * 1.60934)))
+        ? Math.max(5, Math.round(prev / 1.60934))
+        : Math.max(5, Math.round(prev * 1.60934))
     );
   }
 
-  const maxSlider = unit === 'km' ? 200 : 125;
+  const maxSlider = unit === 'km' ? 500 : 310;
   const curatedCity = getCuratedSpotsForCity(selectedCity);
   const citySpots = curatedCity.spots.slice(0, 3);
 
@@ -119,7 +145,7 @@ export default function VeloLandingPage() {
             <a href="#how-it-works">How it works</a>
             <a href="#date-spots">Date spots</a>
             <a href="#membership">Fairness &amp; Gold</a>
-            <a href="#stories">Stories</a>
+            <a href="#faq">FAQ</a>
           </nav>
 
           <div className="lp-header-cta">
@@ -139,15 +165,17 @@ export default function VeloLandingPage() {
           <div className="lp-container lp-hero-grid">
             <div className="lp-hero-copy">
               <p className="lp-kicker">
+                <span>London</span>
+                <span aria-hidden="true">·</span>
                 <span>Nairobi</span>
                 <span aria-hidden="true">·</span>
-                <span>Mombasa</span>
+                <span>New York</span>
+                <span aria-hidden="true">·</span>
+                <span>Tokyo</span>
                 <span aria-hidden="true">·</span>
                 <span>Lagos</span>
                 <span aria-hidden="true">·</span>
-                <span>London</span>
-                <span aria-hidden="true">·</span>
-                <span>New York</span>
+                <span>São Paulo</span>
               </p>
 
               <h1 className="lp-hero-title">
@@ -296,8 +324,8 @@ export default function VeloLandingPage() {
                   <p className="lp-card-index tabular-nums">02. IRL windows &amp; exact filters</p>
                   <h3>Meet people who are actually free this week.</h3>
                   <p>
-                    Toggle a lightweight Tonight or This Week intent alongside strict km/mi radius
-                    and age controls so active, available people rise to the top of your deck.
+                    Toggle a lightweight Tonight or This Week intent alongside local km/mi radius
+                    or worldwide no-limit reach and age controls so active people rise to the top.
                   </p>
                 </div>
 
@@ -320,7 +348,7 @@ export default function VeloLandingPage() {
 
                   <div className="lp-sandbox-row is-spaced">
                     <span className="lp-sandbox-label">Maximum distance</span>
-                    <div className="lp-sandbox-unit" role="group" aria-label="Distance unit">
+                    <div className="lp-sandbox-unit" role="group" aria-label="Distance unit and limit">
                       <button
                         type="button"
                         className={unit === 'km' ? 'is-active' : ''}
@@ -335,18 +363,29 @@ export default function VeloLandingPage() {
                       >
                         mi
                       </button>
+                      <button
+                        type="button"
+                        className={unlimitedDistance ? 'is-active' : ''}
+                        aria-pressed={unlimitedDistance}
+                        onClick={() => setUnlimitedDistance(prev => !prev)}
+                      >
+                        No limit
+                      </button>
                     </div>
                   </div>
 
                   <div className="lp-sandbox-value tabular-nums">
-                    Within {distance} {unit}
+                    {unlimitedDistance ? 'No limit (Worldwide)' : `Within ${distance} ${unit}`}
                   </div>
                   <input
                     type="range"
                     min={5}
                     max={maxSlider}
-                    value={Math.min(distance, maxSlider)}
-                    onChange={e => setDistance(Number(e.target.value))}
+                    value={unlimitedDistance ? maxSlider : Math.min(distance, maxSlider)}
+                    onChange={e => {
+                      setUnlimitedDistance(false);
+                      setDistance(Number(e.target.value));
+                    }}
                     className="lp-sandbox-range"
                     aria-label="Maximum distance slider"
                   />
@@ -372,9 +411,10 @@ export default function VeloLandingPage() {
                     <button
                       type="button"
                       role="switch"
-                      aria-checked={strictRange}
+                      aria-checked={!unlimitedDistance && strictRange}
+                      disabled={unlimitedDistance}
                       aria-label="Toggle strict distance range"
-                      className={`lp-switch${strictRange ? ' is-on' : ''}`}
+                      className={`lp-switch${!unlimitedDistance && strictRange ? ' is-on' : ''}`}
                       onClick={() => setStrictRange(prev => !prev)}
                     >
                       <span className="lp-switch-thumb" />
@@ -382,9 +422,11 @@ export default function VeloLandingPage() {
                   </div>
 
                   <p className="lp-sandbox-summary tabular-nums">
-                    {strictRange
-                      ? `Showing active ${irlWindow === 'Anytime' ? '' : `${irlWindow.toLowerCase()} `}profiles aged ${ageBand} strictly within ${distance} ${unit}.`
-                      : `Prioritizing ${irlWindow.toLowerCase()} availability aged ${ageBand} inside ${distance} ${unit}.`}
+                    {unlimitedDistance
+                      ? `Showing active ${irlWindow === 'Anytime' ? '' : `${irlWindow.toLowerCase()} `}profiles aged ${ageBand} worldwide with no distance cap.`
+                      : strictRange
+                        ? `Showing active ${irlWindow === 'Anytime' ? '' : `${irlWindow.toLowerCase()} `}profiles aged ${ageBand} strictly within ${distance} ${unit}.`
+                        : `Prioritizing ${irlWindow.toLowerCase()} availability aged ${ageBand} inside ${distance} ${unit}.`}
                   </p>
                 </div>
               </article>
@@ -395,7 +437,7 @@ export default function VeloLandingPage() {
                   {!brokenMedia.coffee ? (
                     <Image
                       src={coffeeDateImg}
-                      alt="Two people smiling over morning espresso by a sunlit cafe window"
+                      alt="Couple laughing over morning espresso at a sunlit green courtyard cafe"
                       fill
                       sizes="(max-width: 960px) 100vw, 480px"
                       style={{ objectFit: 'cover', objectPosition: 'center 25%' }}
@@ -524,14 +566,14 @@ export default function VeloLandingPage() {
                           <span>Verified peer blurb</span>
                         </div>
                         <blockquote className="lp-vouch-quote">
-                          “Best playlist curator in Nairobi, remembers your coffee order, and zero
+                          “Best playlist curator in town, remembers your coffee order, and zero
                           small talk.”
                           <footer>— Wanjiku, Friend since 2021</footer>
                         </blockquote>
                         <div className="lp-chat-preview-invite">
                           <strong>WhatsApp Double Date Invite · Ready</strong>
                           <span>
-                            You + Sam × Amara + Maya · Botanica Kitchen, Saturday 5:30 PM
+                            You + Sam × Claire + Maya · Bar Termini, London · Saturday 6:30 PM
                           </span>
                         </div>
                       </div>
@@ -698,6 +740,42 @@ export default function VeloLandingPage() {
           </div>
         </section>
 
+        {/* Transparent Local Pricing & Safety FAQ */}
+        <section id="faq" className="lp-section lp-faq-section">
+          <div className="lp-container lp-faq-grid">
+            <div className="lp-faq-intro">
+              <p className="lp-kicker">Questions &amp; transparency</p>
+              <h2 className="lp-section-title">Clear answers before you join.</h2>
+              <p className="lp-section-lead">
+                Built for 140+ countries with local currencies, strict 3D liveness privacy, and
+                real-world safety tooling on every plan.
+              </p>
+            </div>
+
+            <div className="lp-faq-list" role="region" aria-label="Frequently asked questions">
+              {FAQ_ITEMS.map((item, idx) => {
+                const isOpen = openFaq === idx;
+                return (
+                  <div key={item.q} className={`lp-faq-item${isOpen ? ' is-open' : ''}`}>
+                    <button
+                      type="button"
+                      className="lp-faq-trigger"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaq(prev => (prev === idx ? -1 : idx))}
+                    >
+                      <span>{item.q}</span>
+                      <span className="lp-faq-icon" aria-hidden="true">
+                        {isOpen ? '−' : '+'}
+                      </span>
+                    </button>
+                    {isOpen && <p className="lp-faq-answer">{item.a}</p>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
         {/* Closing Wide Editorial CTA */}
         <section className="lp-closing-wrap">
           <div className="lp-container">
@@ -738,28 +816,98 @@ export default function VeloLandingPage() {
         </section>
       </main>
 
-      {/* Quiet Footer */}
+      {/* Editorial Obsidian Footer */}
       <footer className="lp-footer">
-        <div className="lp-container lp-footer-inner">
-          <Link href="/" className="lp-brand-link" aria-label="VELO Home">
-            <VeloLogo size="sm" tone="dark" />
-          </Link>
+        <div className="lp-container">
+          <div className="lp-footer-grid">
+            <div className="lp-footer-brand">
+              <Link href="/" className="lp-brand-link" aria-label="VELO Home">
+                <VeloLogo size="md" tone="light" />
+              </Link>
+              <p className="lp-footer-tagline">
+                Intentional dating worldwide. Live 3D verification, Tonight &amp; This Week IRL
+                windows, and curated city date spots built for real plans.
+              </p>
+              <div className="lp-footer-brand-actions">
+                <Link href="/auth" className="lp-footer-cta">
+                  Create free profile ↗
+                </Link>
+                <PWAInstallButton variant="closing" label="Install app" />
+              </div>
+            </div>
 
-          <nav className="lp-footer-links" aria-label="Footer">
-            <Link href="/discover">Discover</Link>
-            <Link href="/auth?mode=signin">Sign in</Link>
-            <Link href="/auth">Create account</Link>
-            <Link href="/privacy">Privacy Policy</Link>
-            <Link href="/terms">Terms &amp; Conditions</Link>
-          </nav>
+            <div className="lp-footer-col">
+              <h2 className="lp-footer-heading">Explore</h2>
+              <ul className="lp-footer-list">
+                <li>
+                  <a href="#how-it-works">How it works</a>
+                </li>
+                <li>
+                  <a href="#date-spots">Curated date spots</a>
+                </li>
+                <li>
+                  <a href="#membership">Fairness &amp; Gold</a>
+                </li>
+                <li>
+                  <a href="#stories">Member notes</a>
+                </li>
+                <li>
+                  <a href="#faq">Questions &amp; FAQ</a>
+                </li>
+              </ul>
+            </div>
 
-          <p className="lp-footer-meta">
-            <span>© 2026 VELO</span>
-            <span aria-hidden="true">·</span>
-            <span>18+ verified community</span>
-            <span aria-hidden="true">·</span>
-            <span>Safety check-ins &amp; moderation</span>
-          </p>
+            <div className="lp-footer-col">
+              <h2 className="lp-footer-heading">Member access</h2>
+              <ul className="lp-footer-list">
+                <li>
+                  <Link href="/auth">Create account</Link>
+                </li>
+                <li>
+                  <Link href="/auth?mode=signin">Sign in</Link>
+                </li>
+                <li>
+                  <Link href="/discover">Discovery deck</Link>
+                </li>
+                <li>
+                  <Link href="/matches">Matches &amp; invites</Link>
+                </li>
+              </ul>
+            </div>
+
+            <div className="lp-footer-col">
+              <h2 className="lp-footer-heading">Safety &amp; legal</h2>
+              <ul className="lp-footer-list">
+                <li>
+                  <Link href="/privacy">Privacy Policy</Link>
+                </li>
+                <li>
+                  <Link href="/terms">Terms &amp; Conditions</Link>
+                </li>
+                <li>
+                  <a href="#how-it-works">Live 3D verification</a>
+                </li>
+                <li>
+                  <a href="#how-it-works">Trusted contact check-ins</a>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="lp-footer-bottom">
+            <p className="lp-footer-meta">
+              <span>© 2026 VELO</span>
+              <span aria-hidden="true">·</span>
+              <span>18+ verified community</span>
+              <span aria-hidden="true">·</span>
+              <span>Available in 140+ countries</span>
+            </p>
+            <p className="lp-footer-meta">
+              <span>$0 Verified-Only filter</span>
+              <span aria-hidden="true">·</span>
+              <span>Unlimited worldwide distance</span>
+            </p>
+          </div>
         </div>
       </footer>
     </div>

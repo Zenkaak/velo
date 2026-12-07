@@ -8,7 +8,13 @@ import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg
 import { LocationPassportSheet, TierPerksSheet, type VeloTierId } from '@/components/SwipeExtrasModals';
 import { VeloInlineSpinner } from '@/components/VeloLoader';
 import { VeloMark } from '@/components/VeloLogo';
-import { type VeloPrefsState } from '@/lib/velo-local';
+import {
+  MAX_DISTANCE_SLIDER_KM,
+  MAX_DISTANCE_SLIDER_MI,
+  UNLIMITED_DISTANCE,
+  isUnlimitedDistance,
+  type VeloPrefsState,
+} from '@/lib/velo-local';
 
 type Props = {
   prefs: VeloPrefsState;
@@ -291,43 +297,85 @@ export default function PreferencesSheet({
             <span>{prefs.ageMin} - {prefs.ageMax}</span>
             <span aria-hidden="true">›</span>
           </span>{' '}
-          who are within{' '}
-          <span className="prefs-inline-pill tabular-nums">
-            <span>{prefs.maxDistance}{distanceUnit}.</span>
-            <span aria-hidden="true">›</span>
-          </span>
+          {isUnlimitedDistance(prefs.maxDistance) ? (
+            <>
+              anywhere{' '}
+              <span className="prefs-inline-pill">
+                <span>worldwide</span>
+              </span>
+            </>
+          ) : (
+            <>
+              who are within{' '}
+              <span className="prefs-inline-pill tabular-nums">
+                <span>{prefs.maxDistance} {distanceUnit}</span>
+                <span aria-hidden="true">›</span>
+              </span>
+            </>
+          )}
         </div>
 
         {/* Sliders Row */}
         <div className="pref-card" style={{ display: 'grid', gap: 14 }}>
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13, marginBottom: 8, gap: 10 }}>
               <strong>Maximum Distance</strong>
-              <span className="tabular-nums" style={{ fontWeight: 700, color: '#e11d48' }}>
-                {prefs.maxDistance} {distanceUnit}.
-              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <span className="tabular-nums" style={{ fontWeight: 700, color: '#e11d48' }}>
+                  {isUnlimitedDistance(prefs.maxDistance)
+                    ? 'No limit (Worldwide)'
+                    : `${prefs.maxDistance} ${distanceUnit}`}
+                </span>
+                <button
+                  type="button"
+                  className={`pref-chip${isUnlimitedDistance(prefs.maxDistance) ? ' selected' : ''}`}
+                  style={{ minHeight: 28, padding: '3px 10px', fontSize: 12 }}
+                  onClick={() => {
+                    const currentlyUnlimited = isUnlimitedDistance(prefs.maxDistance);
+                    onChange({
+                      ...prefs,
+                      maxDistance: currentlyUnlimited ? 50 : UNLIMITED_DISTANCE,
+                      distanceOnlyInRange: currentlyUnlimited ? true : false,
+                    });
+                  }}
+                >
+                  {isUnlimitedDistance(prefs.maxDistance) ? 'Unlimited ✓' : 'No limit'}
+                </button>
+              </div>
             </div>
             <input
               type="range"
               min={5}
-              max={200}
-              value={Math.min(200, Math.max(5, prefs.maxDistance))}
+              max={distanceUnit === 'mi' ? MAX_DISTANCE_SLIDER_MI : MAX_DISTANCE_SLIDER_KM}
+              value={
+                isUnlimitedDistance(prefs.maxDistance)
+                  ? distanceUnit === 'mi'
+                    ? MAX_DISTANCE_SLIDER_MI
+                    : MAX_DISTANCE_SLIDER_KM
+                  : Math.min(
+                      distanceUnit === 'mi' ? MAX_DISTANCE_SLIDER_MI : MAX_DISTANCE_SLIDER_KM,
+                      Math.max(5, prefs.maxDistance)
+                    )
+              }
               className="velo-range"
               onChange={e => onChange({ ...prefs, maxDistance: Number(e.target.value) })}
               aria-label="Maximum distance"
             />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, gap: 10 }}>
               <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                {prefs.distanceOnlyInRange
-                  ? `Only suggest people within ${prefs.maxDistance} ${distanceUnit}`
-                  : `Prioritize within ${prefs.maxDistance} ${distanceUnit}, expand if stack runs out`}
+                {isUnlimitedDistance(prefs.maxDistance)
+                  ? 'Worldwide — no upper distance limit applied'
+                  : prefs.distanceOnlyInRange
+                    ? `Only suggest people within ${prefs.maxDistance} ${distanceUnit}`
+                    : `Prioritize within ${prefs.maxDistance} ${distanceUnit}, expand if stack runs out`}
               </span>
               <button
                 type="button"
                 role="switch"
                 aria-label="Show people further away if I run out of profiles"
-                aria-checked={!prefs.distanceOnlyInRange}
-                className={`velo-switch${!prefs.distanceOnlyInRange ? ' on' : ''}`}
+                aria-checked={isUnlimitedDistance(prefs.maxDistance) || !prefs.distanceOnlyInRange}
+                disabled={isUnlimitedDistance(prefs.maxDistance)}
+                className={`velo-switch${isUnlimitedDistance(prefs.maxDistance) || !prefs.distanceOnlyInRange ? ' on' : ''}`}
                 onClick={() => onChange({ ...prefs, distanceOnlyInRange: !prefs.distanceOnlyInRange })}
               />
             </div>

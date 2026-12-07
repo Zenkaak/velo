@@ -1,7 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import type { VeloPrefsState } from '@/lib/velo-local';
+import {
+  MAX_DISTANCE_SLIDER_KM,
+  MAX_DISTANCE_SLIDER_MI,
+  UNLIMITED_DISTANCE,
+  isUnlimitedDistance,
+  type VeloPrefsState,
+} from '@/lib/velo-local';
 
 type Props = {
   prefs: VeloPrefsState;
@@ -128,17 +134,44 @@ export default function LikesFilterModal({
 
         <div className="pref-card" style={{ display: 'grid', gap: 14 }}>
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13, marginBottom: 8, gap: 10 }}>
               <strong>Maximum Distance</strong>
-              <span className="tabular-nums" style={{ fontWeight: 700, color: '#e11d48' }}>
-                {draft.maxDistance} {distanceUnit}.
-              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <span className="tabular-nums" style={{ fontWeight: 700, color: '#e11d48' }}>
+                  {isUnlimitedDistance(draft.maxDistance)
+                    ? 'No limit (Worldwide)'
+                    : `${draft.maxDistance} ${distanceUnit}`}
+                </span>
+                <button
+                  type="button"
+                  className={`pref-chip${isUnlimitedDistance(draft.maxDistance) ? ' selected' : ''}`}
+                  style={{ minHeight: 28, padding: '3px 10px', fontSize: 12 }}
+                  onClick={() =>
+                    setDraft(prev => ({
+                      ...prev,
+                      maxDistance: isUnlimitedDistance(prev.maxDistance) ? 50 : UNLIMITED_DISTANCE,
+                      distanceOnlyInRange: isUnlimitedDistance(prev.maxDistance) ? true : false,
+                    }))
+                  }
+                >
+                  {isUnlimitedDistance(draft.maxDistance) ? 'Unlimited ✓' : 'No limit'}
+                </button>
+              </div>
             </div>
             <input
               type="range"
               min={5}
-              max={200}
-              value={draft.maxDistance}
+              max={distanceUnit === 'mi' ? MAX_DISTANCE_SLIDER_MI : MAX_DISTANCE_SLIDER_KM}
+              value={
+                isUnlimitedDistance(draft.maxDistance)
+                  ? distanceUnit === 'mi'
+                    ? MAX_DISTANCE_SLIDER_MI
+                    : MAX_DISTANCE_SLIDER_KM
+                  : Math.min(
+                      distanceUnit === 'mi' ? MAX_DISTANCE_SLIDER_MI : MAX_DISTANCE_SLIDER_KM,
+                      Math.max(5, draft.maxDistance)
+                    )
+              }
               className="velo-range"
               onChange={e => setDraft(prev => ({ ...prev, maxDistance: Number(e.target.value) }))}
               aria-label="Maximum distance"

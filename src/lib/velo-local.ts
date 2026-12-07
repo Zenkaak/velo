@@ -237,7 +237,20 @@ export function interestedInToAudience(interestedIn?: string[] | string | null):
   return 'Everyone';
 }
 
+export const UNLIMITED_DISTANCE = 0;
+export const MAX_DISTANCE_SLIDER_KM = 500;
+export const MAX_DISTANCE_SLIDER_MI = 310;
+
+export function isUnlimitedDistance(maxDistance?: number | null): boolean {
+  return typeof maxDistance === 'number' && Number.isFinite(maxDistance) && maxDistance <= 0;
+}
+
+export function formatDistanceLimit(maxDistance: number, unit: 'km' | 'mi'): string {
+  return isUnlimitedDistance(maxDistance) ? 'No limit' : `${maxDistance} ${unit}`;
+}
+
 export function maxDistanceToKm(maxDistance: number, unit: 'km' | 'mi'): number {
+  if (isUnlimitedDistance(maxDistance)) return Number.POSITIVE_INFINITY;
   const safe = Number.isFinite(maxDistance) ? Math.max(1, maxDistance) : 50;
   return unit === 'km' ? safe : safe * 1.60934;
 }
@@ -283,10 +296,18 @@ export function normalizePrefs(input: unknown): VeloPrefsState {
   const src = isPlainObject(input) ? input : {};
   const ageMin = toNumberValue(src.ageMin, DEFAULT_PREFS.ageMin, 18, 99);
   const ageMax = Math.max(ageMin, toNumberValue(src.ageMax, DEFAULT_PREFS.ageMax, 18, 100));
+  const hasExplicitDistance =
+    typeof src.maxDistance === 'number' ||
+    (typeof src.maxDistance === 'string' && src.maxDistance.trim().length > 0);
+  const parsedDistance = hasExplicitDistance ? Number(src.maxDistance) : Number.NaN;
+  const maxDistance =
+    Number.isFinite(parsedDistance) && parsedDistance <= 0
+      ? UNLIMITED_DISTANCE
+      : toNumberValue(src.maxDistance, DEFAULT_PREFS.maxDistance, 1, 25000);
   return {
     lookingForAudience: toStringValue(src.lookingForAudience, DEFAULT_PREFS.lookingForAudience),
     cityFilter: toStringValue(src.cityFilter, DEFAULT_PREFS.cityFilter),
-    maxDistance: toNumberValue(src.maxDistance, DEFAULT_PREFS.maxDistance, 1, 500),
+    maxDistance,
     distanceOnlyInRange: toBooleanValue(src.distanceOnlyInRange, DEFAULT_PREFS.distanceOnlyInRange),
     ageMin,
     ageMax,

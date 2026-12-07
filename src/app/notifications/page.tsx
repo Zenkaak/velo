@@ -19,6 +19,7 @@ import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import {
   DEFAULT_PREFS,
   DEFAULT_SETTINGS,
+  isUnlimitedDistance,
   normalizePrefs,
   normalizeSettings,
   type VeloPrefsState,
@@ -362,7 +363,7 @@ export default function NotificationsPage() {
         if (likesPrefs.lookingForAudience === 'Women' && person.gender !== 'woman') return false;
         if (likesPrefs.lookingForAudience === 'Men' && person.gender !== 'man') return false;
         if (likesPrefs.lookingForAudience === 'Non-binary' && person.gender !== 'non-binary') return false;
-        if (typeof person.distance_km === 'number' && !Number.isNaN(person.distance_km)) {
+        if (!isUnlimitedDistance(likesPrefs.maxDistance) && typeof person.distance_km === 'number' && !Number.isNaN(person.distance_km)) {
           const distInUnit = settings.distanceUnit === 'mi' ? person.distance_km * 0.621371 : person.distance_km;
           if (distInUnit > likesPrefs.maxDistance) return false;
         }

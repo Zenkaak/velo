@@ -46,6 +46,7 @@ import {
   audienceToInterestedIn,
   interestedInToAudience,
   isSafeImageUrl,
+  isUnlimitedDistance,
   maxDistanceToKm,
   normalizePrefs,
   normalizeProfileExtras,
@@ -706,6 +707,7 @@ function DiscoverContent() {
         if (g && g !== wantAudience) return false;
       }
       if (
+        Number.isFinite(limitKm) &&
         prefs.distanceOnlyInRange &&
         typeof person.distance_km === 'number' &&
         !Number.isNaN(person.distance_km) &&
@@ -801,12 +803,17 @@ function DiscoverContent() {
     });
 
     const outOfDistRank = (p: Member) =>
-      typeof p.distance_km === 'number' && !Number.isNaN(p.distance_km) && p.distance_km > limitKm ? 1 : 0;
+      Number.isFinite(limitKm) &&
+      typeof p.distance_km === 'number' &&
+      !Number.isNaN(p.distance_km) &&
+      p.distance_km > limitKm
+        ? 1
+        : 0;
     const outOfAgeRank = (p: Member) =>
       p.age < prefs.ageMin || p.age > prefs.ageMax ? 1 : 0;
 
     filtered.sort((a, b) => {
-      if (!prefs.distanceOnlyInRange) {
+      if (Number.isFinite(limitKm) && !prefs.distanceOnlyInRange) {
         const dDiff = outOfDistRank(a) - outOfDistRank(b);
         if (dDiff !== 0) return dDiff;
       }
@@ -2444,7 +2451,7 @@ function DiscoverContent() {
               {feedTag === 'top5'
                 ? 'Fresh curated compatibility picks arrive daily — keep browsing your For You feed in the meantime.'
                 : hasFilters
-                  ? `No profiles matched your current filters (within ${prefs.maxDistance} ${settings.distanceUnit}, ages ${prefs.ageMin}–${prefs.ageMax}). Widen your preferences or reset to see more people.`
+                  ? `No profiles matched your current filters (${isUnlimitedDistance(prefs.maxDistance) ? 'no distance limit' : `within ${prefs.maxDistance} ${settings.distanceUnit}`}, ages ${prefs.ageMin}–${prefs.ageMax}). Widen your preferences or reset to see more people.`
                   : 'Check your active matches, or unlock VELO Gold to rewind your last pass.'}
             </p>
             <div className="card-action-row" style={{ justifyContent: 'center' }}>

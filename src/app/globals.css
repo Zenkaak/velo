@@ -9570,7 +9570,8 @@ h2 em {
 .lp-btn-gold:focus-visible,
 .lp-btn-light:focus-visible,
 .lp-text-link:focus-visible,
-.lp-footer-links a:focus-visible,
+.lp-footer-list a:focus-visible,
+.lp-footer-cta:focus-visible,
 .lp-deck-wrap:focus-visible {
   outline: 2px solid #e11d2e;
   outline-offset: 3px;
@@ -11009,6 +11010,68 @@ h2 em {
   color: #62626a;
 }
 
+/* Transparent Pricing & Safety FAQ */
+.lp-faq-section {
+  padding-top: 12px;
+}
+
+.lp-faq-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 52px;
+  align-items: start;
+}
+
+.lp-faq-intro {
+  max-width: 420px;
+}
+
+.lp-faq-list {
+  border-top: 1px solid #dcdcda;
+}
+
+.lp-faq-item {
+  border-bottom: 1px solid #dcdcda;
+}
+
+.lp-faq-trigger {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 20px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  text-align: left;
+  font-family: inherit;
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #141416;
+  cursor: pointer;
+}
+
+.lp-faq-trigger:hover {
+  color: #e11d2e;
+}
+
+.lp-faq-icon {
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1;
+  color: #62626a;
+  flex-shrink: 0;
+}
+
+.lp-faq-answer {
+  margin: 0 0 20px;
+  font-size: 14.5px;
+  line-height: 1.62;
+  color: #4d4d54;
+  max-width: 62ch;
+}
+
 /* Closing Editorial Banner */
 .lp-closing-wrap {
   padding: 0 0 76px;
@@ -11068,37 +11131,101 @@ h2 em {
   gap: 16px;
 }
 
-/* Quiet Footer */
+/* Editorial Obsidian Footer */
 .lp-footer {
-  border-top: 1px solid #dcdcda;
-  padding: 32px 0 42px;
+  background: #0f0f13;
+  color: #f4f4f1;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 64px 0 36px;
 }
 
-.lp-footer-inner {
+.lp-footer-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1.45fr) repeat(3, minmax(0, 1fr));
+  gap: 40px 44px;
+  padding-bottom: 44px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.lp-footer-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.lp-footer-tagline {
+  margin: 0;
+  max-width: 340px;
+  font-size: 14px;
+  line-height: 1.62;
+  color: rgba(244, 244, 241, 0.72);
+}
+
+.lp-footer-brand-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 4px;
+}
+
+.lp-footer-cta {
+  color: #ffffff;
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  transition: color 160ms var(--ease-settle);
+}
+
+.lp-footer-cta:hover {
+  color: #ff6b7a;
+}
+
+.lp-footer-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lp-footer-heading {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(244, 244, 241, 0.5);
+}
+
+.lp-footer-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lp-footer-list a {
+  color: rgba(244, 244, 241, 0.86);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 160ms var(--ease-settle);
+}
+
+.lp-footer-list a:hover {
+  color: #ffffff;
+}
+
+.lp-footer-bottom {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-}
-
-.lp-footer-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 22px;
-}
-
-.lp-footer-links a {
-  color: #45454b;
-  text-decoration: none;
-  font-size: 13.5px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.lp-footer-links a:hover {
-  color: #141416;
+  gap: 12px 24px;
+  padding-top: 24px;
 }
 
 .lp-footer-meta {
@@ -11108,7 +11235,7 @@ h2 em {
   align-items: center;
   gap: 8px;
   font-size: 12.5px;
-  color: #6b6b72;
+  color: rgba(244, 244, 241, 0.56);
 }
 
 /* Responsive Breakpoints */
@@ -11151,6 +11278,20 @@ h2 em {
 
   .lp-story-portrait {
     aspect-ratio: 16 / 10;
+  }
+
+  .lp-faq-grid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  .lp-faq-intro {
+    max-width: 620px;
+  }
+
+  .lp-footer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 34px 28px;
   }
 }
 
@@ -11296,7 +11437,17 @@ h2 em {
     padding: 28px 22px;
   }
 
-  .lp-footer-inner {
+  .lp-footer {
+    padding: 48px 0 32px;
+  }
+
+  .lp-footer-grid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding-bottom: 32px;
+  }
+
+  .lp-footer-bottom {
     flex-direction: column;
     align-items: flex-start;
   }

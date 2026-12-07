@@ -15,7 +15,14 @@ import {
   type VeloTierId,
 } from '@/components/SwipeExtrasModals';
 import { VeloMark } from '@/components/VeloLogo';
-import type { VeloPrefsState, VeloSettingsState } from '@/lib/velo-local';
+import {
+  MAX_DISTANCE_SLIDER_KM,
+  MAX_DISTANCE_SLIDER_MI,
+  UNLIMITED_DISTANCE,
+  isUnlimitedDistance,
+  type VeloPrefsState,
+  type VeloSettingsState,
+} from '@/lib/velo-local';
 
 type Props = {
   userEmail: string;
@@ -308,7 +315,9 @@ export default function SettingsView({
     onPrefsChange({ ...prefs, [key]: prefs[key] === val ? '' : val });
   }
 
-  const distanceSuffix = settings.distanceUnit === 'km' ? 'km.' : 'mi.';
+  const distanceSuffix = settings.distanceUnit === 'km' ? ' km' : ' mi';
+  const distanceUnlimited = isUnlimitedDistance(prefs.maxDistance);
+  const distanceSliderMax = settings.distanceUnit === 'mi' ? MAX_DISTANCE_SLIDER_MI : MAX_DISTANCE_SLIDER_KM;
 
   return (
     <div className="settings-screen-root" style={{ paddingBottom: 32 }}>
@@ -490,26 +499,47 @@ export default function SettingsView({
         <div className="settings-card-box">
           <div className="settings-slider-head">
             <span className="settings-row-label">Maximum Distance</span>
-            <span className="settings-row-val tabular-nums">
-              {prefs.maxDistance}{distanceSuffix}
-            </span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <span className="settings-row-val tabular-nums">
+                {distanceUnlimited ? 'No limit' : `${prefs.maxDistance}${distanceSuffix}`}
+              </span>
+              <button
+                type="button"
+                className={`pref-chip${distanceUnlimited ? ' selected' : ''}`}
+                style={{ minHeight: 28, padding: '3px 10px', fontSize: 12 }}
+                onClick={() =>
+                  onPrefsChange({
+                    ...prefs,
+                    maxDistance: distanceUnlimited ? 50 : UNLIMITED_DISTANCE,
+                    distanceOnlyInRange: distanceUnlimited ? true : false,
+                  })
+                }
+              >
+                {distanceUnlimited ? 'Unlimited ✓' : 'No limit'}
+              </button>
+            </div>
           </div>
           <input
             type="range"
             min={5}
-            max={150}
-            value={prefs.maxDistance}
+            max={distanceSliderMax}
+            value={distanceUnlimited ? distanceSliderMax : Math.min(distanceSliderMax, Math.max(5, prefs.maxDistance))}
             className="velo-range"
             onChange={e => onPrefsChange({ ...prefs, maxDistance: Number(e.target.value) })}
             aria-label="Maximum distance"
           />
           <div className="settings-toggle-subrow">
-            <span>Show people further away if I run out of profiles to see</span>
+            <span>
+              {distanceUnlimited
+                ? 'Worldwide — no upper distance limit applied'
+                : 'Show people further away if I run out of profiles to see'}
+            </span>
             <button
               type="button"
               role="switch"
-              aria-checked={!prefs.distanceOnlyInRange}
-              className={`velo-switch${!prefs.distanceOnlyInRange ? ' on' : ''}`}
+              aria-checked={distanceUnlimited || !prefs.distanceOnlyInRange}
+              disabled={distanceUnlimited}
+              className={`velo-switch${distanceUnlimited || !prefs.distanceOnlyInRange ? ' on' : ''}`}
               onClick={() => onPrefsChange({ ...prefs, distanceOnlyInRange: !prefs.distanceOnlyInRange })}
             />
           </div>
@@ -987,8 +1017,12 @@ export default function SettingsView({
               className={settings.distanceUnit === 'km' ? 'active' : ''}
               onClick={() => {
                 if (settings.distanceUnit === 'km') return;
-                const converted = Math.min(200, Math.max(5, Math.round(prefs.maxDistance * 1.60934)));
                 onSettingsChange({ ...settings, distanceUnit: 'km' });
+                if (distanceUnlimited) {
+                  setFeedbackNotice('Distance unit set to kilometers (max distance: No limit).');
+                  return;
+                }
+                const converted = Math.max(5, Math.round(prefs.maxDistance * 1.60934));
                 onPrefsChange({ ...prefs, maxDistance: converted });
                 setFeedbackNotice(`Distance unit set to kilometers (max distance: ${converted} km).`);
               }}
@@ -1000,8 +1034,12 @@ export default function SettingsView({
               className={settings.distanceUnit === 'mi' ? 'active' : ''}
               onClick={() => {
                 if (settings.distanceUnit === 'mi') return;
-                const converted = Math.min(200, Math.max(5, Math.round(prefs.maxDistance / 1.60934)));
                 onSettingsChange({ ...settings, distanceUnit: 'mi' });
+                if (distanceUnlimited) {
+                  setFeedbackNotice('Distance unit set to miles (max distance: No limit).');
+                  return;
+                }
+                const converted = Math.max(5, Math.round(prefs.maxDistance / 1.60934));
                 onPrefsChange({ ...prefs, maxDistance: converted });
                 setFeedbackNotice(`Distance unit set to miles (max distance: ${converted} mi).`);
               }}
