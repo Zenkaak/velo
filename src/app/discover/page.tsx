@@ -448,68 +448,67 @@ function DiscoverContent() {
           p_explore_id: exploreDbId || null,
         });
 
-        let feedRes;
-        let loadedMemberSettings: Awaited<ReturnType<typeof loadMemberSettings>> | null = null;
+        // The discovery feed is the critical path. Load secondary account data in
+        // parallel, but never make the first deck wait for settings, perks or crew.
+        const feedRes = await rpcPromise;
+
         if (initial) {
-          const [fRes, memberSettings, impressionsResult, goldEntitlementResult, tierResult, crewResult] = await Promise.all([
-            rpcPromise,
+          void Promise.all([
             loadMemberSettings(supabase, session.user.id).catch(() => null),
-            Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
-            Promise.resolve(supabase.rpc('has_gold_access')).catch(() => ({ data: false, error: true })),
-            Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
-            Promise.resolve(supabase.rpc('get_my_double_date_crew')).catch(() => ({ data: null, error: true })),
-          ]);
-          feedRes = fRes;
-          loadedMemberSettings = memberSettings;
-          if (!crewResult.error) {
-            setDoubleDateCrew((crewResult.data ?? null) as DoubleDateCrewData | null);
-          }
-          const resolvedTier =
-            !tierResult.error &&
-            (tierResult.data === 'plus' || tierResult.data === 'gold' || tierResult.data === 'platinum')
-              ? tierResult.data
-              : 'free';
-          const hasGold =
-            (!goldEntitlementResult.error && goldEntitlementResult.data === true) ||
-            resolvedTier === 'gold' ||
-            resolvedTier === 'platinum';
-          setGoldUnlocked(hasGold);
-          setPassportUnlocked(hasGold || resolvedTier === 'plus');
-          if (!impressionsResult?.error) {
-            setImpressionsLeft(Number(impressionsResult?.data ?? 5));
-          }
+            supabase.rpc('get_first_impressions_remaining').catch(() => ({ data: 5, error: null })),
+            supabase.rpc('has_gold_access').catch(() => ({ data: false, error: true })),
+            supabase.rpc('get_my_membership_tier').catch(() => ({ data: 'free', error: true })),
+            supabase.rpc('get_my_double_date_crew').catch(() => ({ data: null, error: true })),
+          ]).then(([memberSettings, impressionsResult, goldEntitlementResult, tierResult, crewResult]) => {
+            if (reqId !== feedRequestSeq.current) return;
 
-          const initialPrefs = memberSettings?.preferences
-            ? normalizePrefs(memberSettings.preferences)
-            : DEFAULT_PREFS;
-          const initialSettings = memberSettings?.settings
-            ? normalizeSettings(memberSettings.settings)
-            : DEFAULT_SETTINGS;
-          const initialExtras = memberSettings?.profile_extras
-            ? normalizeProfileExtras(memberSettings.profile_extras)
-            : DEFAULT_PROFILE_EXTRAS;
-          const initialFriends = Array.isArray(memberSettings?.double_date_friends)
-            ? memberSettings.double_date_friends
-            : [];
+            if (!crewResult.error) {
+              setDoubleDateCrew((crewResult.data ?? null) as DoubleDateCrewData | null);
+            }
+            const resolvedTier =
+              !tierResult.error &&
+              (tierResult.data === 'plus' || tierResult.data === 'gold' || tierResult.data === 'platinum')
+                ? tierResult.data
+                : 'free';
+            const hasGold =
+              (!goldEntitlementResult.error && goldEntitlementResult.data === true) ||
+              resolvedTier === 'gold' ||
+              resolvedTier === 'platinum';
+            setGoldUnlocked(hasGold);
+            setPassportUnlocked(hasGold || resolvedTier === 'plus');
+            if (!impressionsResult?.error) {
+              setImpressionsLeft(Number(impressionsResult?.data ?? 5));
+            }
 
-          lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
-          setPrefs(initialPrefs);
-          setSettings(initialSettings);
-          applyAppearanceTheme(initialSettings.appearance);
-          setProfileExtras(initialExtras);
-          setFriends(initialFriends);
-          if (!memberSettings) {
-            void saveMemberSettings(supabase, session.user.id, {
-              preferences: initialPrefs,
-              settings: initialSettings,
-              profile_extras: cleanProfileExtras(initialExtras),
-              double_date_friends: initialFriends,
-            }).catch(() => undefined);
-          }
-        } else {
-          feedRes = await rpcPromise;
+            const initialPrefs = memberSettings?.preferences
+              ? normalizePrefs(memberSettings.preferences)
+              : DEFAULT_PREFS;
+            const initialSettings = memberSettings?.settings
+              ? normalizeSettings(memberSettings.settings)
+              : DEFAULT_SETTINGS;
+            const initialExtras = memberSettings?.profile_extras
+              ? normalizeProfileExtras(memberSettings.profile_extras)
+              : DEFAULT_PROFILE_EXTRAS;
+            const initialFriends = Array.isArray(memberSettings?.double_date_friends)
+              ? memberSettings.double_date_friends
+              : [];
+
+            lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
+            setPrefs(initialPrefs);
+            setSettings(initialSettings);
+            applyAppearanceTheme(initialSettings.appearance);
+            setProfileExtras(initialExtras);
+            setFriends(initialFriends);
+            if (!memberSettings) {
+              void saveMemberSettings(supabase, session.user.id, {
+                preferences: initialPrefs,
+                settings: initialSettings,
+                profile_extras: cleanProfileExtras(initialExtras),
+                double_date_friends: initialFriends,
+              }).catch(() => undefined);
+            }
+          }).catch(() => undefined);
         }
-
         if (feedRes.error) throw feedRes.error;
         if (!feedRes.data) throw new Error('Your discovery feed is unavailable. Please try again.');
 
@@ -534,7 +533,7 @@ function DiscoverContent() {
           city: null,
         };
 
-        if (initial && !loadedMemberSettings?.preferences?.lookingForAudience && me.interested_in?.length) {
+        if (initial && me.interested_in?.length) {
           const fromProfile = interestedInToAudience(me.interested_in);
           lastSavedAudienceRef.current = fromProfile;
           setPrefs(curr => ({ ...curr, lookingForAudience: fromProfile }));
