@@ -20271,3 +20271,30 @@ html[data-theme='dark'] .v4-nudge-pill {
     padding-top: 10px;
   }
 }
+
+
+/* Auth visibility: the mobile wordmark must contrast with the obsidian canvas. */
+@media (max-width: 900px) {
+  .auth-v2-mobile-wordmark {
+    color: #ffffff !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.22);
+  }
+
+  .auth-v2-mobile-wordmark span {
+    color: #ff5368 !important;
+  }
+
+  .auth-v2-mobile-tagline {
+    color: rgba(244, 244, 245, 0.72) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+
+  .auth-v2-mobile-brand {
+    color: #ffffff !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+}
