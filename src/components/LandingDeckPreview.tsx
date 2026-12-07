@@ -384,6 +384,8 @@ export default function LandingDeckPreview() {
                 <span>{current.distanceKm} km away</span>
                 <span aria-hidden="true">·</span>
                 <span>{current.goal}</span>
+                <span aria-hidden="true">·</span>
+                <span>Verified</span>
               </div>
               <h2 className="lp-card-name tabular-nums">
                 {current.name}, {current.age}

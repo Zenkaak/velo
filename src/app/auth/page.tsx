@@ -110,11 +110,12 @@ export default function AuthPage() {
     e.preventDefault();
     setBusy(true);
     setMessage('');
-    // Only sync an existing subscription silently during auth when permission
-    // is already granted; contextual opt-in prompts live inside Matches & Likes.
+    // Only sync an existing subscription silently during sign-in when permission
+    // is already granted; new signups register push cleanly after onboarding.
     const vapidKey = getVapidPublicKey();
     let devicePushSubscription: PushSubscription | null = null;
     if (
+      mode === 'signin' &&
       typeof window !== 'undefined' &&
       'Notification' in window &&
       Notification.permission === 'granted' &&
@@ -141,12 +142,17 @@ export default function AuthPage() {
     }
     try {
       const supabase = createClient();
+      const emailRedirectTo =
+        typeof window !== 'undefined' ? `${window.location.origin}/auth?mode=signin` : undefined;
       const result =
         mode === 'signup'
           ? await supabase.auth.signUp({
               email: email.trim(),
               password,
-              options: { data: { country_code: countryCode } },
+              options: {
+                data: { country_code: countryCode },
+                emailRedirectTo,
+              },
             })
           : await supabase.auth.signInWithPassword({ email: email.trim(), password });
 
@@ -161,12 +167,10 @@ export default function AuthPage() {
 
       if (!result.data.session) {
         setMessageTone('info');
-        setMessage('Account created. Confirm your email to finish signing in. Notifications will register when you sign in.');
+        setMessage('Account created. Confirm your email to finish signing in.');
         return;
       }
 
-      // Persist this browser/device subscription against the newly authenticated
-      // Supabase user immediately, rather than waiting for the app bootstrap.
       if (devicePushSubscription && result.data.session?.access_token) {
         try {
           await persistPushSubscription(devicePushSubscription, result.data.session.access_token);
@@ -176,7 +180,12 @@ export default function AuthPage() {
       }
 
       const safeNext = getSafeNextPath(window.location.search);
-      router.replace(safeNext || '/discover');
+      // Brand-new signups always enter Discover onboarding instead of a stale session thread
+      const target =
+        mode === 'signup' || (safeNext && safeNext.startsWith('/messages/'))
+          ? '/discover'
+          : safeNext || '/discover';
+      router.replace(target);
     } catch (error) {
       setMessageTone('error');
       setMessage(error instanceof Error ? error.message : 'Something went wrong.');
@@ -219,8 +228,8 @@ export default function AuthPage() {
         </div>
 
         <div className="auth-v2-brand-center">
-          <div className="auth-v2-emblem-frame" aria-hidden="true">
-            <VeloMark size={56} boxed />
+          <div className="auth-v2-emblem-frame is-mono" aria-hidden="true">
+            <VeloMark size={52} variant="light" boxed={false} />
           </div>
           <p className="auth-v2-kicker">Intentional dating</p>
           <h2 className="auth-v2-headline">
@@ -280,9 +289,11 @@ export default function AuthPage() {
         </header>
 
         <div className="auth-v2-form-wrap">
-          {/* Mobile-only crisp centered VELO emblem + wordmark */}
+          {/* Mobile-only quiet monochrome wordmark so the CTA owns full color focus */}
           <div className="auth-v2-mobile-brand">
-            <VeloMark size={52} boxed />
+            <span className="auth-v2-mobile-crest" aria-hidden="true">
+              <VeloMark size={26} variant="mono" boxed={false} />
+            </span>
             <div className="auth-v2-mobile-wordmark">
               VELO<span>.</span>
             </div>
@@ -435,6 +446,14 @@ export default function AuthPage() {
               </>
             )}
           </div>
+
+          <p className="auth-v2-trust-strip">
+            <span>Live 3D verified</span>
+            <span aria-hidden="true">·</span>
+            <span>M-Pesa &amp; Card</span>
+            <span aria-hidden="true">·</span>
+            <span>Mutual chat only</span>
+          </p>
 
           <div className="auth-v2-install-slot">
             <PWAInstallButton variant="auth" onlyWhenInstallable label="Install VELO app" />

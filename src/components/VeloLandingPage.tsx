@@ -5,14 +5,12 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { VeloLogo, VeloMark } from '@/components/VeloLogo';
+import LandingDeckPreview from '@/components/LandingDeckPreview';
 import PWAInstallButton from '@/components/PWAInstallButton';
 import { isRunningStandalonePWA } from '@/lib/pwa-install';
 import { createClient } from '@/lib/supabase/client';
 import brandEmblemImg from '@/assets/images/velo_brand_logo_1796417765112.jpg';
-import heroEditorialImg from '@/assets/images/landing_hero_rooftop_1796417767769.jpg';
-import gesturePortraitImg from '@/assets/images/hero_editorial_portrait_1796375634119.jpg';
 import coffeeDateImg from '@/assets/images/landing_coffee_date_1796417768725.jpg';
-import dinnerLoungeImg from '@/assets/images/landing_dinner_lounge_1796417770062.jpg';
 import closingTwilightImg from '@/assets/images/landing_closing_twilight_1796417770890.jpg';
 import storyPortraitOne from '@/assets/images/portrait_lady_park_1796396740673.jpg';
 import storyPortraitTwo from '@/assets/images/portrait_lady_studio_1796396741995.jpg';
@@ -133,9 +131,9 @@ export default function VeloLandingPage() {
       </header>
 
       <main>
-        {/* Clean Editorial Split Hero (no sample swipe card, no app preview) */}
+        {/* Real-Product Split Hero: single vivid CTA + live interactive VELO swipe deck */}
         <section className="lp-hero">
-          <div className="lp-container lp-hero-grid is-editorial">
+          <div className="lp-container lp-hero-grid">
             <div className="lp-hero-copy">
               <p className="lp-kicker">
                 <span>Nairobi</span>
@@ -161,10 +159,10 @@ export default function VeloLandingPage() {
                 <Link href="/auth" className="lp-btn-primary is-lg">
                   Join VELO free
                 </Link>
-                <PWAInstallButton variant="hero" label="Install app" />
-                <Link href="/auth?mode=signin" className="lp-btn-signin is-lg">
+                <Link href="/auth?mode=signin" className="lp-btn-signin is-quiet">
                   Sign in
                 </Link>
+                <PWAInstallButton variant="hero" label="Install app" />
               </div>
 
               <p className="lp-hero-footnote">
@@ -176,21 +174,8 @@ export default function VeloLandingPage() {
               </p>
             </div>
 
-            <div className="lp-hero-photo-frame">
-              {!brokenMedia.hero ? (
-                <Image
-                  src={heroEditorialImg}
-                  alt="A smiling couple sharing a quiet golden-hour moment on a city rooftop terrace"
-                  fill
-                  priority
-                  sizes="(max-width: 1024px) 100vw, 560px"
-                  style={{ objectFit: 'cover', objectPosition: 'center 24%' }}
-                  referrerPolicy="no-referrer"
-                  onError={() => setBrokenMedia(prev => ({ ...prev, hero: true }))}
-                />
-              ) : (
-                <div className="lp-media-fallback" />
-              )}
+            <div className="lp-hero-visual">
+              <LandingDeckPreview />
             </div>
           </div>
 
@@ -234,22 +219,28 @@ export default function VeloLandingPage() {
             </div>
 
             <div className="lp-bento">
-              {/* 01 — Wide Media Card (7 cols) */}
+              {/* 01 — Real Product UI: Live 3D Verification Check (7 cols) */}
               <article className="lp-bento-card is-span-7 is-photo-card">
-                <div className="lp-bento-media">
-                  {!brokenMedia.gesture ? (
-                    <Image
-                      src={gesturePortraitImg}
-                      alt="Warm editorial portrait of a VELO member in natural window light"
-                      fill
-                      sizes="(max-width: 960px) 100vw, 680px"
-                      style={{ objectFit: 'cover', objectPosition: 'center 22%' }}
-                      referrerPolicy="no-referrer"
-                      onError={() => setBrokenMedia(prev => ({ ...prev, gesture: true }))}
-                    />
-                  ) : (
-                    <div className="lp-media-fallback" />
-                  )}
+                <div className="lp-bento-media lp-ui-preview-stage" aria-label="Live 3D verification flow preview">
+                  <div className="lp-verify-preview">
+                    <div className="lp-verify-preview-frame">
+                      <div className="lp-verify-preview-ring" aria-hidden="true">
+                        <Image
+                          src={storyPortraitOne}
+                          alt="Live camera liveness check preview"
+                          fill
+                          sizes="160px"
+                          style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                      <div className="lp-verify-preview-steps">
+                        <strong>3-step camera liveness check</strong>
+                        <span>1. Center face · 2. Turn left · 3. Smile</span>
+                        <small>Verified tick active · Raw video discarded immediately</small>
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 <div className="lp-bento-body">
                   <p className="lp-card-index tabular-nums">01. Real people &amp; natural gestures</p>
@@ -379,22 +370,25 @@ export default function VeloLandingPage() {
                 </div>
               </article>
 
-              {/* 04 — Private Mutual Chat Card (7 cols) */}
+              {/* 04 — Real Product UI: Mutual Chat & Date Invite Preview (7 cols) */}
               <article className="lp-bento-card is-span-7 is-photo-card">
-                <div className="lp-bento-media">
-                  {!brokenMedia.dinner ? (
-                    <Image
-                      src={dinnerLoungeImg}
-                      alt="Couple laughing across a candlelit evening bistro table"
-                      fill
-                      sizes="(max-width: 960px) 100vw, 680px"
-                      style={{ objectFit: 'cover', objectPosition: 'center 30%' }}
-                      referrerPolicy="no-referrer"
-                      onError={() => setBrokenMedia(prev => ({ ...prev, dinner: true }))}
-                    />
-                  ) : (
-                    <div className="lp-media-fallback" />
-                  )}
+                <div className="lp-bento-media lp-ui-preview-stage" aria-label="Mutual chat and date invite preview">
+                  <div className="lp-chat-preview">
+                    <div className="lp-chat-preview-head">
+                      <strong>Amara · Nairobi · 4 km</strong>
+                      <span>Mutual match</span>
+                    </div>
+                    <div className="lp-chat-preview-bubble is-them">
+                      Saw your Sunday gallery prompt—still hitting Westlands for espresso?
+                    </div>
+                    <div className="lp-chat-preview-bubble is-me">
+                      Always. Want to pick a spot for Saturday afternoon?
+                    </div>
+                    <div className="lp-chat-preview-invite">
+                      <strong>Date invite · Spring Valley Coffee</strong>
+                      <span>Saturday, 4:00 PM · Safe check-in link ready</span>
+                    </div>
+                  </div>
                 </div>
                 <div className="lp-bento-body">
                   <p className="lp-card-index tabular-nums">04. Quiet inbox</p>
