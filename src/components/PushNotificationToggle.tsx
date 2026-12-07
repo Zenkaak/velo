@@ -34,11 +34,32 @@ export default function PushNotificationToggle() {
     let active = true;
     (async () => {
       try {
-        const reg = await navigator.serviceWorker.getRegistration('/sw.js');
-        const sub = await reg?.pushManager.getSubscription();
-        if (active && sub) setEnabled(true);
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub && Notification.permission === 'granted') {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(vapidKey),
+          });
+        }
+        if (sub) {
+          const { data: { user } } = await createClient().auth.getUser();
+          if (user) {
+            const json = sub.toJSON();
+            const p256dh = json.keys?.p256dh ?? '';
+            const auth = json.keys?.auth ?? '';
+            if (sub.endpoint && p256dh && auth) {
+              const { error } = await createClient().from('push_subscriptions').upsert(
+                { user_id: user.id, endpoint: sub.endpoint, p256dh, auth },
+                { onConflict: 'endpoint' }
+              );
+              if (error) throw error;
+            }
+          }
+          if (active) setEnabled(true);
+        }
       } catch {
-        // Ignore service worker lookup errors in restricted preview frames
+        // The browser may block auto-subscription; the member can enable it with the button.
       }
     })();
     return () => {
@@ -124,8 +145,10 @@ export default function PushNotificationToggle() {
   return (
     <div className="push-settings">
       <button type="button" className="btn-primary" onClick={toggle} disabled={busy}>
-        {busy ? 'Updating…' : enabled ? 'Turn off push alerts' : 'Enable push alerts ↗'}
+        {busy ? 'Updating…' : enabled ? 'Turn off push alerts' : Notification.permission === 'denied' ? 'Enable in device settings' : 'Enable push alerts ↗'}
       </button>
+      {!enabled && Notification.permission === 'default' && <p className="push-note">Push alerts are on by default in VELO. Allow notifications when your device asks so likes, matches, messages and calls can reach you.</p>}
+      {!enabled && Notification.permission === 'denied' && <p className="push-note">Notifications are blocked by your browser or device. Open site permissions in your browser settings and allow notifications for VELO.</p>}
       {note && <p className="push-note" role="status">{note}</p>}
     </div>
   );
