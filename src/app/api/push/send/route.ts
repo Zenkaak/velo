@@ -9,6 +9,10 @@ type PushEventType = 'new_message' | 'new_match' | 'new_like' | 'message_liked' 
 const notificationTitle = 'velo notifications';
 const notificationBody = (name?: string) => `${(name || 'Someone').trim().split(' ').filter(Boolean)[0] || 'Someone'} sent you a message`;
 
+// Ask push services to retain notifications for up to 28 days while a device is
+// offline, and deliver them with high urgency as soon as its connection returns.
+const PUSH_DELIVERY_OPTIONS = { TTL: 60 * 60 * 24 * 28, urgency: 'high' as const };
+
 type PushSubscriptionRow = {
   endpoint: string;
   p256dh: string;
@@ -81,7 +85,7 @@ export async function POST(request: NextRequest) {
     const rows = (subscriptions ?? []) as PushSubscriptionRow[];
     const results = await Promise.allSettled(
       rows.map(sub =>
-        webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
+        webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, PUSH_DELIVERY_OPTIONS)
       )
     );
     const delivered = results.filter(result => result.status === 'fulfilled').length;
@@ -104,7 +108,7 @@ export async function POST(request: NextRequest) {
       tag: `velo-message-liked-${body.message_id}`,
     });
     const results = await Promise.allSettled(rows.map(sub =>
-      webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
+      webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, PUSH_DELIVERY_OPTIONS)
     ));
     return NextResponse.json({ delivered: results.filter(result => result.status === 'fulfilled').length, attempted: rows.length });
   }
@@ -129,7 +133,7 @@ export async function POST(request: NextRequest) {
     });
     const results = await Promise.allSettled(
       rows.map(sub =>
-        webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
+        webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, PUSH_DELIVERY_OPTIONS)
       )
     );
     const delivered = results.filter(result => result.status === 'fulfilled').length;
@@ -157,7 +161,7 @@ export async function POST(request: NextRequest) {
     const rows = (subscriptions ?? []) as PushSubscriptionRow[];
     const results = await Promise.allSettled(
       rows.map(sub =>
-        webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
+        webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, PUSH_DELIVERY_OPTIONS)
       )
     );
     const delivered = results.filter(result => result.status === 'fulfilled').length;
@@ -199,7 +203,7 @@ export async function POST(request: NextRequest) {
       );
       return webpush.sendNotification(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-        payload
+        payload, PUSH_DELIVERY_OPTIONS
       );
     })
   );
