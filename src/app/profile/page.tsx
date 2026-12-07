@@ -19,6 +19,7 @@ import MyPhotosEditor from '@/components/MyPhotosEditor';
 import { isOptimizableImageUrl, optimizePhotoFile } from '@/lib/image-optimize';
 import { VOICE_INTROS_BUCKET, formatVoiceDuration, isSafeAudioUrl } from '@/lib/chat-media';
 import { applyAppearanceTheme } from '@/lib/theme';
+import { buildWhatsAppShareUrl } from '@/lib/social-helpers';
 import type { HighlightPickerKey, InterestTabKey } from '@/components/InterestTabsSheet';
 import {
   DEFAULT_PREFS,
@@ -73,6 +74,39 @@ type Profile = {
 
 type ProfileView = 'main' | 'preview' | 'edit' | 'settings';
 type StudioSectionTab = 'all' | 'photos' | 'story' | 'lifestyle';
+
+type ProfileVouchRow = {
+  id: string;
+  token: string;
+  friend_name: string | null;
+  relationship: string | null;
+  quote: string | null;
+  status: 'pending' | 'submitted' | 'approved' | 'hidden';
+  created_at: string;
+  submitted_at: string | null;
+};
+
+type RewardStatusPayload = {
+  super_likes_balance: number;
+  boost_credits: number;
+  weekly_perk: {
+    is_verified: boolean;
+    recent_messages_7d: number;
+    no_shows_90d: number;
+    last_claimed_at: string | null;
+    next_claim_at: string | null;
+    eligible_now: boolean;
+  };
+  milestones: Array<{
+    key: string;
+    title: string;
+    description: string;
+    reward_type: 'super_likes' | 'boost';
+    amount: number;
+    eligible: boolean;
+    claimed: boolean;
+  }>;
+};
 
 const MAX_PHOTO_SIZE = 5 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -163,6 +197,11 @@ export default function ProfilePage() {
   const [boostActivating, setBoostActivating] = useState(false);
   const [superLikesCount, setSuperLikesCount] = useState(0);
   const [nowTs, setNowTs] = useState(() => Date.now());
+  const [vouches, setVouches] = useState<ProfileVouchRow[]>([]);
+  const [vouchBusy, setVouchBusy] = useState(false);
+  const [vouchModeratingId, setVouchModeratingId] = useState<string | null>(null);
+  const [rewardStatus, setRewardStatus] = useState<RewardStatusPayload | null>(null);
+  const [claimingRewardKey, setClaimingRewardKey] = useState<string | null>(null);
 
   const [voiceRecording, setVoiceRecording] = useState(false);
   const [voiceUploading, setVoiceUploading] = useState(false);
@@ -774,7 +813,9 @@ export default function ProfilePage() {
       supabase.rpc('get_my_membership_tier'),
       supabase.rpc('get_discovery_feed', { p_limit: 1, p_offset: 0, p_feed_tag: 'foryou', p_explore_id: null }),
       supabase.rpc('get_velo_super_like_wallet'),
-    ]).then(([tierRes, feedRes, superRes]) => {
+      supabase.rpc('get_my_vouches'),
+      supabase.rpc('get_my_reward_status'),
+    ]).then(([tierRes, feedRes, superRes, vouchRes, rewardRes]) => {
       if (!active) return;
       if (!tierRes.error) {
         const t = tierRes.data;
@@ -790,9 +831,96 @@ export default function ProfilePage() {
       if (!superRes.error) {
         setSuperLikesCount(Math.max(0, Number(superRes.data ?? 0)));
       }
+      if (!vouchRes.error && Array.isArray(vouchRes.data)) {
+        setVouches(vouchRes.data as ProfileVouchRow[]);
+      }
+      if (!rewardRes.error && rewardRes.data && typeof rewardRes.data === 'object') {
+        setRewardStatus(rewardRes.data as RewardStatusPayload);
+      }
     });
     return () => { active = false; };
   }, [profile?.id]);
+
+  async function refreshCommunityState() {
+    const supabase = createClient();
+    const [vouchRes, rewardRes] = await Promise.all([
+      supabase.rpc('get_my_vouches'),
+      supabase.rpc('get_my_reward_status'),
+    ]);
+    if (!vouchRes.error && Array.isArray(vouchRes.data)) {
+      setVouches(vouchRes.data as ProfileVouchRow[]);
+    }
+    if (!rewardRes.error && rewardRes.data && typeof rewardRes.data === 'object') {
+      const parsed = rewardRes.data as RewardStatusPayload;
+      setRewardStatus(parsed);
+      setSuperLikesCount(Math.max(0, Number(parsed.super_likes_balance ?? 0)));
+      setBoostCredits(Math.max(0, Number(parsed.boost_credits ?? 0)));
+    }
+  }
+
+  async function handleCreateVouchInvite() {
+    if (vouchBusy) return;
+    setVouchBusy(true);
+    setMessage('');
+    try {
+      const { error } = await createClient().rpc('create_vouch_invite', { p_force_new: true });
+      if (error) throw error;
+      await refreshCommunityState();
+      setMessage('Friend Wingman Vouch link ready — send it via WhatsApp or copy below.');
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Could not create friend vouch link.');
+    } finally {
+      setVouchBusy(false);
+    }
+  }
+
+  async function handleModerateVouch(vouchId: string, action: 'approve' | 'hide' | 'delete') {
+    if (vouchModeratingId) return;
+    setVouchModeratingId(vouchId);
+    setMessage('');
+    try {
+      const { error } = await createClient().rpc('moderate_my_vouch', {
+        p_vouch_id: vouchId,
+        p_action: action,
+      });
+      if (error) throw error;
+      await refreshCommunityState();
+      setMessage(
+        action === 'approve'
+          ? 'Wingman vouch published to your profile!'
+          : action === 'hide'
+            ? 'Wingman vouch hidden from your profile.'
+            : 'Wingman vouch removed.'
+      );
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Could not update friend vouch.');
+    } finally {
+      setVouchModeratingId(null);
+    }
+  }
+
+  async function handleClaimReward(rewardKey: string) {
+    if (claimingRewardKey) return;
+    setClaimingRewardKey(rewardKey);
+    setMessage('');
+    try {
+      const { data, error } = await createClient().rpc('claim_community_reward', {
+        p_reward_key: rewardKey,
+      });
+      if (error) throw error;
+      const res = (data ?? {}) as { reward_type?: string; amount?: number };
+      await refreshCommunityState();
+      setMessage(
+        res.reward_type === 'boost'
+          ? `Claimed +${res.amount ?? 1} free Boost credit!`
+          : `Claimed +${res.amount ?? 2} free Super Likes!`
+      );
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Reward not available yet.');
+    } finally {
+      setClaimingRewardKey(null);
+    }
+  }
 
   useEffect(() => {
     if (!boostExpiresAt) return;
@@ -1394,6 +1522,78 @@ export default function ProfilePage() {
                   </button>
                 </div>
               </section>
+
+              {rewardStatus && (
+                <section className="v4-rewards-rail-card" aria-label="Earnable Good-Behavior Perks">
+                  <div className="v4-rewards-head">
+                    <div>
+                      <span className="eyebrow-line">Good-Behavior Perks</span>
+                      <h3>Earn free Super Likes &amp; Boosts</h3>
+                    </div>
+                  </div>
+                  <div className="v4-weekly-perk-box">
+                    <div className="v4-weekly-perk-meta">
+                      <strong>Weekly Verified &amp; Reliable Reward</strong>
+                      <span>
+                        {rewardStatus.weekly_perk.eligible_now
+                          ? 'Unlocked! Pick +2 Super Likes or +1 Boost free every 7 days.'
+                          : !rewardStatus.weekly_perk.is_verified
+                            ? 'Complete 3D video check + send 1 thoughtful reply to unlock.'
+                            : rewardStatus.weekly_perk.next_claim_at &&
+                                new Date(rewardStatus.weekly_perk.next_claim_at).getTime() > nowTs
+                              ? `Next weekly reward ${new Date(rewardStatus.weekly_perk.next_claim_at).toLocaleDateString()}`
+                              : `Send ${Math.max(0, 1 - rewardStatus.weekly_perk.recent_messages_7d)} active reply this week to unlock.`}
+                      </span>
+                    </div>
+                    <div className="v4-weekly-perk-btns">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={!rewardStatus.weekly_perk.eligible_now || Boolean(claimingRewardKey)}
+                        onClick={() => void handleClaimReward('weekly_super_likes')}
+                      >
+                        {claimingRewardKey === 'weekly_super_likes' ? 'Claiming…' : '+2 Super Likes'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={!rewardStatus.weekly_perk.eligible_now || Boolean(claimingRewardKey)}
+                        onClick={() => void handleClaimReward('weekly_boost')}
+                      >
+                        {claimingRewardKey === 'weekly_boost' ? 'Claiming…' : '+1 Free Boost'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="v4-milestones-list">
+                    {rewardStatus.milestones.map(m => (
+                      <div key={m.key} className="v4-milestone-row">
+                        <div>
+                          <strong>{m.title}</strong>
+                          <span>{m.description}</span>
+                        </div>
+                        {m.claimed ? (
+                          <span className="v4-milestone-claimed">Claimed ✓</span>
+                        ) : m.eligible ? (
+                          <button
+                            type="button"
+                            className="v4-claim-pill"
+                            disabled={Boolean(claimingRewardKey)}
+                            onClick={() => void handleClaimReward(m.key)}
+                          >
+                            {claimingRewardKey === m.key
+                              ? '…'
+                              : `Claim +${m.amount} ${m.reward_type === 'boost' ? 'Boost' : '★'}`}
+                          </button>
+                        ) : (
+                          <span className="v4-milestone-locked">
+                            +{m.amount} {m.reward_type === 'boost' ? 'Boost' : '★'}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </aside>
 
             <div className="profile-studio-main">
@@ -1704,6 +1904,132 @@ export default function ProfilePage() {
                     <span className="profile-prompt-edit">Edit</span>
                   </button>
                 </div>
+              </section>
+
+              <section className="profile-studio-section v4-vouches-section" aria-label="Friend Wingman Vouches">
+                <div className="profile-studio-sec-head">
+                  <div>
+                    <h2>Friend Wingman Vouches</h2>
+                    <p className="profile-studio-subhead">
+                      Invite 1–2 real friends to leave a 1-line quote on your card. Approved vouches build instant trust.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={vouchBusy}
+                    onClick={() => void handleCreateVouchInvite()}
+                  >
+                    {vouchBusy ? 'Creating…' : '+ Create vouch link'}
+                  </button>
+                </div>
+
+                {vouches.length === 0 ? (
+                  <p className="v4-vouch-empty-note">
+                    No friend vouches yet — generate a link above and drop it to a friend on WhatsApp.
+                  </p>
+                ) : (
+                  <div className="v4-vouch-admin-list">
+                    {vouches.map(vouch => {
+                      const shareUrl =
+                        typeof window !== 'undefined'
+                          ? `${window.location.origin}/vouch/${vouch.token}`
+                          : `/vouch/${vouch.token}`;
+                      if (vouch.status === 'pending') {
+                        return (
+                          <div key={vouch.id} className="v4-vouch-admin-card is-pending">
+                            <div>
+                              <span className="v4-vouch-status-pill is-pending">Waiting for friend</span>
+                              <p className="v4-vouch-link-preview">{shareUrl}</p>
+                            </div>
+                            <div className="v4-vouch-admin-actions">
+                              <a
+                                href={buildWhatsAppShareUrl(
+                                  `Hey! Write a 1-line Wingman Vouch for my VELO profile (takes 15 seconds, no signup needed): ${shareUrl}`
+                                )}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="v4-whatsapp-chip"
+                              >
+                                WhatsApp ↗
+                              </a>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => {
+                                  if (navigator.clipboard) {
+                                    void navigator.clipboard.writeText(shareUrl);
+                                    setMessage('Friend vouch link copied!');
+                                  }
+                                }}
+                              >
+                                Copy
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-text-action"
+                                disabled={vouchModeratingId === vouch.id}
+                                onClick={() => void handleModerateVouch(vouch.id, 'delete')}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div key={vouch.id} className={`v4-vouch-admin-card is-${vouch.status}`}>
+                          <div>
+                            <div className="v4-vouch-status-row">
+                              <span className={`v4-vouch-status-pill is-${vouch.status}`}>
+                                {vouch.status === 'approved'
+                                  ? 'Live on card ✓'
+                                  : vouch.status === 'submitted'
+                                    ? 'Needs approval'
+                                    : 'Hidden'}
+                              </span>
+                              <small>
+                                {vouch.friend_name || 'Friend'}
+                                {vouch.relationship ? ` · ${vouch.relationship}` : ''}
+                              </small>
+                            </div>
+                            {vouch.quote && <p className="v4-vouch-quote-text">“{vouch.quote}”</p>}
+                          </div>
+                          <div className="v4-vouch-admin-actions">
+                            {vouch.status !== 'approved' && (
+                              <button
+                                type="button"
+                                className="btn-primary"
+                                disabled={vouchModeratingId === vouch.id}
+                                onClick={() => void handleModerateVouch(vouch.id, 'approve')}
+                              >
+                                Approve
+                              </button>
+                            )}
+                            {vouch.status === 'approved' && (
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                disabled={vouchModeratingId === vouch.id}
+                                onClick={() => void handleModerateVouch(vouch.id, 'hide')}
+                              >
+                                Hide
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn-text-action"
+                              disabled={vouchModeratingId === vouch.id}
+                              onClick={() => void handleModerateVouch(vouch.id, 'delete')}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
               </>
               )}
@@ -2153,6 +2479,7 @@ export default function ProfilePage() {
               if (nextProfile) setProfile(nextProfile);
               setExtras(nextExtras);
               setMessage('Video verification passed — your blue verified tick is now active.');
+              void refreshCommunityState();
             }}
           />
         )}

@@ -88,9 +88,14 @@ export type VeloSettingsState = {
   boostExpiresAt: string;
   freeTonightUntil: string;
   freeTonightVibe: string;
+  freeTonightWindow: '' | 'tonight' | 'weekend' | 'week';
   membershipTier: 'free' | 'plus' | 'gold' | 'platinum';
   mutedMatchIds: string[];
   autoArchiveSilentChats: boolean;
+  autoArchiveHours: 48 | 168;
+  activeCapEnabled: boolean;
+  trustedContactName: string;
+  trustedContactPhone: string;
 };
 
 export type VeloFriend = {
@@ -188,9 +193,14 @@ export const DEFAULT_SETTINGS: VeloSettingsState = {
   boostExpiresAt: '',
   freeTonightUntil: '',
   freeTonightVibe: '',
+  freeTonightWindow: '',
   membershipTier: 'free',
   mutedMatchIds: [],
   autoArchiveSilentChats: true,
+  autoArchiveHours: 48,
+  activeCapEnabled: false,
+  trustedContactName: '',
+  trustedContactPhone: '',
 };
 
 export const PREFS_STORAGE_KEY = 'velo_prefs_state_v1';
@@ -204,6 +214,7 @@ const VALID_VISIBILITY = new Set<VeloSettingsState['visibility']>(['standard', '
 const VALID_APPEARANCE = new Set<VeloSettingsState['appearance']>(['system', 'light', 'dark']);
 const VALID_AUTOPLAY = new Set<VeloSettingsState['autoplayVideos']>(['wifi_mobile', 'wifi', 'never']);
 const VALID_DISTANCE_UNITS = new Set<VeloSettingsState['distanceUnit']>(['km', 'mi']);
+const VALID_IRL_WINDOWS = new Set<VeloSettingsState['freeTonightWindow']>(['', 'tonight', 'weekend', 'week']);
 
 export function hasGoldAccess(tier?: VeloSettingsState['membershipTier'] | string | null): boolean {
   return tier === 'gold' || tier === 'platinum';
@@ -389,9 +400,18 @@ export function normalizeSettings(input: unknown): VeloSettingsState {
     boostExpiresAt: toStringValue(src.boostExpiresAt, DEFAULT_SETTINGS.boostExpiresAt),
     freeTonightUntil: toStringValue(src.freeTonightUntil, DEFAULT_SETTINGS.freeTonightUntil),
     freeTonightVibe: toStringValue(src.freeTonightVibe, DEFAULT_SETTINGS.freeTonightVibe),
+    freeTonightWindow:
+      typeof src.freeTonightWindow === 'string' &&
+      VALID_IRL_WINDOWS.has(src.freeTonightWindow as VeloSettingsState['freeTonightWindow'])
+        ? (src.freeTonightWindow as VeloSettingsState['freeTonightWindow'])
+        : DEFAULT_SETTINGS.freeTonightWindow,
     membershipTier: tier,
     mutedMatchIds: toStringArray(src.mutedMatchIds, DEFAULT_SETTINGS.mutedMatchIds),
     autoArchiveSilentChats: toBooleanValue(src.autoArchiveSilentChats, DEFAULT_SETTINGS.autoArchiveSilentChats),
+    autoArchiveHours: src.autoArchiveHours === 168 ? 168 : 48,
+    activeCapEnabled: toBooleanValue(src.activeCapEnabled, DEFAULT_SETTINGS.activeCapEnabled),
+    trustedContactName: toStringValue(src.trustedContactName, DEFAULT_SETTINGS.trustedContactName).slice(0, 60),
+    trustedContactPhone: toStringValue(src.trustedContactPhone, DEFAULT_SETTINGS.trustedContactPhone).slice(0, 32),
   };
 }
 

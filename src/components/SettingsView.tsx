@@ -709,13 +709,16 @@ export default function SettingsView({
         When turned off, your profile will be hidden from the card stack and Discovery will be disabled. People you have already Liked may still see and match with you.
       </p>
 
-      <p className="settings-group-label">Control Who Messages You</p>
+      <p className="settings-group-label">Control Who Messages You &amp; Focus</p>
       <div className="settings-menu-card">
         <div className="settings-menu-row">
           <div className="settings-row-stack">
-            <span className="settings-row-label">Photo Verified Chat</span>
+            <span className="settings-row-title-inline">
+              <span className="settings-row-label">Verified-Only Inbox &amp; Discovery</span>
+              <span className="v4-free-safety-tag">FREE SAFETY</span>
+            </span>
             <span className="settings-row-sub">
-              Photo Verified members can enable this to only receive messages from other Photo Verified profiles.
+              Free for everyone: only be seen by and receive likes or messages from 3D-verified members.
             </span>
           </div>
           <button
@@ -723,25 +726,92 @@ export default function SettingsView({
             role="switch"
             aria-checked={settings.photoVerifiedChat}
             className={`velo-switch${settings.photoVerifiedChat ? ' on' : ''}`}
-            onClick={() => onSettingsChange({ ...settings, photoVerifiedChat: !settings.photoVerifiedChat })}
+            onClick={() => {
+              const nextVal = !settings.photoVerifiedChat;
+              onSettingsChange({ ...settings, photoVerifiedChat: nextVal });
+              onPrefsChange({ ...prefs, verifiedOnly: nextVal });
+            }}
           />
         </div>
         <div className="settings-menu-row">
           <div className="settings-row-stack">
-            <span className="settings-row-label">Quiet Silent Chats (7d+)</span>
+            <span className="settings-row-label">Active 5 Focus Limit</span>
             <span className="settings-row-sub">
-              Automatically tuck inactive 7+ day read conversations into a collapsible Quiet folder.
+              Pause new outgoing likes once you have 5 active conversations so every match gets real attention.
             </span>
           </div>
           <button
             type="button"
             role="switch"
-            aria-checked={settings.autoArchiveSilentChats}
-            className={`velo-switch${settings.autoArchiveSilentChats ? ' on' : ''}`}
-            onClick={() =>
-              onSettingsChange({ ...settings, autoArchiveSilentChats: !settings.autoArchiveSilentChats })
-            }
+            aria-checked={settings.activeCapEnabled}
+            className={`velo-switch${settings.activeCapEnabled ? ' on' : ''}`}
+            onClick={() => onSettingsChange({ ...settings, activeCapEnabled: !settings.activeCapEnabled })}
           />
+        </div>
+        <div className="settings-menu-row">
+          <div className="settings-row-stack">
+            <span className="settings-row-label">Anti-Ghosting Quiet Folder</span>
+            <span className="settings-row-sub">
+              Auto-tuck silent threads into Quiet after {settings.autoArchiveHours === 48 ? '48 hours' : '7 days'} of inactivity.
+            </span>
+          </div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            {settings.autoArchiveSilentChats && (
+              <select
+                aria-label="Quiet archive delay"
+                className="settings-inline-select"
+                value={String(settings.autoArchiveHours)}
+                onChange={e =>
+                  onSettingsChange({
+                    ...settings,
+                    autoArchiveHours: Number(e.target.value) === 168 ? 168 : 48,
+                  })
+                }
+              >
+                <option value="48">48h</option>
+                <option value="168">7d</option>
+              </select>
+            )}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.autoArchiveSilentChats}
+              className={`velo-switch${settings.autoArchiveSilentChats ? ' on' : ''}`}
+              onClick={() =>
+                onSettingsChange({ ...settings, autoArchiveSilentChats: !settings.autoArchiveSilentChats })
+              }
+            />
+          </div>
+        </div>
+      </div>
+
+      <p className="settings-group-label">Trusted Contact Safety Check-In</p>
+      <div className="settings-menu-card">
+        <div className="settings-menu-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+          <div className="settings-row-stack">
+            <span className="settings-row-label">Emergency / Trusted Friend</span>
+            <span className="settings-row-sub">
+              Confirming any Date Invite automatically generates a private check-in link ready for 1-tap WhatsApp or SMS sharing.
+            </span>
+          </div>
+          <div className="v4-trusted-grid">
+            <input
+              type="text"
+              maxLength={60}
+              placeholder="Trusted contact name (e.g. Faith)"
+              aria-label="Trusted contact name"
+              value={settings.trustedContactName}
+              onChange={e => onSettingsChange({ ...settings, trustedContactName: e.target.value })}
+            />
+            <input
+              type="tel"
+              maxLength={32}
+              placeholder="WhatsApp / SMS number (e.g. +2547...)"
+              aria-label="Trusted contact phone number"
+              value={settings.trustedContactPhone}
+              onChange={e => onSettingsChange({ ...settings, trustedContactPhone: e.target.value })}
+            />
+          </div>
         </div>
       </div>
 
@@ -1670,15 +1740,19 @@ export default function SettingsView({
                 <div className="settings-menu-card" style={{ marginBottom: 14 }}>
                   <div className="settings-menu-row">
                     <div>
-                      <strong>Photo Verified Chat</strong>
-                      <span>Only receive messages from complete verified profiles</span>
+                      <strong>Verified-Only Inbox (Free)</strong>
+                      <span>Only be seen by and receive messages from 3D-verified profiles</span>
                     </div>
                     <button
                       type="button"
                       role="switch"
                       aria-checked={settings.photoVerifiedChat}
                       className={`velo-switch${settings.photoVerifiedChat ? ' on' : ''}`}
-                      onClick={() => onSettingsChange({ ...settings, photoVerifiedChat: !settings.photoVerifiedChat })}
+                      onClick={() => {
+                        const nextVal = !settings.photoVerifiedChat;
+                        onSettingsChange({ ...settings, photoVerifiedChat: nextVal });
+                        onPrefsChange({ ...prefs, verifiedOnly: nextVal });
+                      }}
                     />
                   </div>
                   <div className="settings-menu-row">

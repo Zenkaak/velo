@@ -8,6 +8,7 @@ import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.j
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
 import { isSafeImageUrl, type VeloFriend } from '@/lib/velo-local';
+import { buildWhatsAppShareUrl } from '@/lib/social-helpers';
 import { HangoutsSkeleton } from '@/components/VeloLoader';
 import { VeloMark } from '@/components/VeloLogo';
 
@@ -595,6 +596,18 @@ export function FriendsSheet({
               >
                 {creatingInvite ? 'Generating invite…' : 'Create & Share Invite Link'}
               </button>
+              {inviteUrl && (
+                <a
+                  href={buildWhatsAppShareUrl(
+                    `Hey! Join my VELO Double Date crew (${vibeDraft.trim() || 'Rooftop drinks & trivia'}) so we can browse together: ${inviteUrl}`
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="v4-whatsapp-btn"
+                >
+                  Send Double Date Invite on WhatsApp ↗
+                </a>
+              )}
             </div>
           </div>
         ) : (
@@ -675,12 +688,24 @@ export function FriendsSheet({
                 </button>
               </div>
               {inviteUrl ? (
-                <div className="dd-invite-copy-row">
-                  <input type="text" readOnly value={inviteUrl} aria-label="Double Date invite link" />
-                  <button type="button" className="btn-secondary" onClick={() => void handleCopyExistingLink()}>
-                    Copy
-                  </button>
-                </div>
+                <>
+                  <div className="dd-invite-copy-row">
+                    <input type="text" readOnly value={inviteUrl} aria-label="Double Date invite link" />
+                    <button type="button" className="btn-secondary" onClick={() => void handleCopyExistingLink()}>
+                      Copy
+                    </button>
+                  </div>
+                  <a
+                    href={buildWhatsAppShareUrl(
+                      `Join my VELO Double Date crew (${crew?.vibe || vibeDraft.trim() || 'Good vibes'}): ${inviteUrl}`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="v4-whatsapp-btn"
+                  >
+                    Share on WhatsApp ↗
+                  </a>
+                </>
               ) : (
                 <button
                   type="button"
@@ -1579,6 +1604,16 @@ export function BoostSheet({
             </p>
           )}
 
+          <div className="v4-earnable-inline">
+            <div>
+              <strong>Earn free weekly Boosts</strong>
+              <span>3D-verified, active members with zero no-shows can claim free Boost credits weekly.</span>
+            </div>
+            <Link href="/profile" onClick={onClose}>
+              Rewards →
+            </Link>
+          </div>
+
           {checkoutNotice && (
             <div className="upsell-inline-notice" role="status" aria-live="polite">
               <p>{checkoutNotice}</p>
@@ -2221,6 +2256,16 @@ export function SuperLikesSheet({
             >
               Select
             </button>
+          </div>
+
+          <div className="v4-earnable-inline">
+            <div>
+              <strong>Earnable Good-Behavior Perks</strong>
+              <span>Verified &amp; responsive? Claim 2 free Super Likes every week inside Profile.</span>
+            </div>
+            <Link href="/profile" onClick={onClose}>
+              Claim →
+            </Link>
           </div>
 
           <p className="plan-terms-copy">

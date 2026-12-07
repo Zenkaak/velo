@@ -336,7 +336,9 @@ export default function MatchesPage() {
     : matches;
   const newMatches = filteredMatches.filter(match => !match.latestMessage);
   const conversations = filteredMatches.filter(match => Boolean(match.latestMessage));
-  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+  const quietHours = settings.autoArchiveHours === 168 ? 168 : 48;
+  const quietThresholdMs = quietHours * 60 * 60 * 1000;
+  const fortyEightHoursMs = 48 * 60 * 60 * 1000;
   const isQuietThread = (match: MatchCard) => {
     if (!settings.autoArchiveSilentChats || Boolean(normalizedQuery) || match.unreadCount > 0) {
       return false;
@@ -344,10 +346,15 @@ export default function MatchesPage() {
     const ts = match.latestMessage?.created_at
       ? new Date(match.latestMessage.created_at).getTime()
       : 0;
-    return ts > 0 && nowMs - ts >= sevenDaysMs;
+    return ts > 0 && nowMs - ts >= quietThresholdMs;
   };
   const quietConversations = conversations.filter(isQuietThread);
   const activeConversations = conversations.filter(match => !isQuietThread(match));
+  const recentActiveThreadCount = matches.filter(match => {
+    const ts = match.latestMessage?.created_at ? new Date(match.latestMessage.created_at).getTime() : 0;
+    const baseTs = ts || new Date(match.created_at).getTime();
+    return baseTs > 0 && nowMs - baseTs < 7 * 24 * 60 * 60 * 1000;
+  }).length;
 
   const placeholderSlots = Math.max(0, 3 - newMatches.length);
 
@@ -437,8 +444,17 @@ export default function MatchesPage() {
         <div className="chat-thread-end">
           {!sentByMe && match.latestMessage && (
             <span className="chat-your-turn-pill" aria-label="Your turn to reply">
-              Your Turn
+              {msgTs > 0 && nowMs - msgTs >= fortyEightHoursMs ? 'Your Turn · 48h+' : 'Your Turn'}
             </span>
+          )}
+          {sentByMe && match.latestMessage && msgTs > 0 && nowMs - msgTs >= fortyEightHoursMs && (
+            <Link
+              href={`/messages/${match.id}?icebreaker=1`}
+              className="chat-your-turn-pill v4-nudge-pill"
+              title="Thread quiet for 48+ hours — open with a smart icebreaker"
+            >
+              48h+ · Nudge
+            </Link>
           )}
           <div className="inbox-menu-wrap">
             <button
@@ -682,7 +698,14 @@ export default function MatchesPage() {
         </div>
 
         <section className="chat-messages-sheet" aria-label="Messages">
-          <h2 className="chat-section-heading chat-sheet-heading">Messages</h2>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingInline: 20 }}>
+            <h2 className="chat-section-heading chat-sheet-heading" style={{ paddingInline: 0 }}>Messages</h2>
+            {settings.activeCapEnabled && (
+              <span className="v4-active-cap-pill tabular-nums" title="Active 5 Focus Limit enabled in Settings">
+                Active 5 Focus · {recentActiveThreadCount}/5
+              </span>
+            )}
+          </div>
 
           {loading ? (
             <div className="chat-skeleton-list" aria-busy="true">
@@ -759,7 +782,9 @@ export default function MatchesPage() {
                     aria-expanded={quietOpen}
                     onClick={() => setQuietOpen(open => !open)}
                   >
-                    <span>Quiet ({quietConversations.length}) · 7+ days inactive</span>
+                    <span>
+                      Quiet ({quietConversations.length}) · {quietHours === 48 ? '48h+' : '7+ days'} inactive
+                    </span>
                     <span aria-hidden="true">{quietOpen ? '▾' : '▸'}</span>
                   </button>
                   {quietOpen && quietConversations.map(renderConversationRow)}

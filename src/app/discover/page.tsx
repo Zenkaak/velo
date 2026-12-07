@@ -56,6 +56,11 @@ import {
   type VeloSettingsState,
 } from '@/lib/velo-local';
 import { isSafeAudioUrl } from '@/lib/chat-media';
+import {
+  IRL_WINDOW_PRESETS,
+  SPEED_DATE_TOPICS,
+  isSpeedDatePeakHour,
+} from '@/lib/social-helpers';
 
 type Member = MemberProfileModalData & {
   age: number;
@@ -65,9 +70,45 @@ type Member = MemberProfileModalData & {
   bio: string;
   boosted?: boolean;
   reply_badge?: string | null;
+  reliability_badge?: string | null;
   free_tonight_until?: string | null;
   free_tonight_vibe?: string | null;
+  free_tonight_window?: string | null;
+  approved_vouches?: Array<{
+    id?: string;
+    friend_name: string;
+    relationship?: string | null;
+    quote: string;
+  }>;
 };
+
+type SpeedDatePartner = {
+  id: string;
+  display_name: string;
+  age: number;
+  city: string;
+  avatar_url: string | null;
+  is_verified?: boolean;
+};
+
+type SpeedDateStage = 'idle' | 'waiting' | 'connecting' | 'live' | 'ended';
+
+const SPEED_DATE_RTC_CONFIG: RTCConfiguration = {
+  iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }],
+};
+
+function formatIrlWindowLabel(windowType?: string | null): string {
+  if (windowType === 'week') return 'Free this week';
+  if (windowType === 'weekend') return 'Free this weekend';
+  return 'Free tonight';
+}
+
+function formatTimerSecs(total: number): string {
+  const safe = Math.max(0, Math.floor(total));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
 
 type HangoutEvent = {
   id: string;
@@ -94,6 +135,8 @@ type MyProfile = {
   boost_credits?: number;
   free_tonight_until?: string | null;
   free_tonight_vibe?: string | null;
+  free_tonight_window?: string | null;
+  active_chats_count?: number;
 };
 
 type ExploreCounts = {
@@ -239,8 +282,31 @@ function DiscoverContent() {
   const [boostActivating, setBoostActivating] = useState(false);
   const [freeTonightUntil, setFreeTonightUntil] = useState<string | null>(null);
   const [freeTonightVibe, setFreeTonightVibe] = useState('');
+  const [freeTonightWindow, setFreeTonightWindow] = useState<'tonight' | 'weekend' | 'week'>('tonight');
+  const [freeTonightCustom, setFreeTonightCustom] = useState('');
   const [freeTonightOpen, setFreeTonightOpen] = useState(false);
   const [freeTonightSaving, setFreeTonightSaving] = useState(false);
+  const [activeChatsCount, setActiveChatsCount] = useState(0);
+  const [speedDateOpen, setSpeedDateOpen] = useState(false);
+  const [speedDateTopic, setSpeedDateTopic] = useState<string>(SPEED_DATE_TOPICS[0]);
+  const [speedDateStage, setSpeedDateStage] = useState<SpeedDateStage>('idle');
+  const [speedDateWaitingCount, setSpeedDateWaitingCount] = useState(0);
+  const [speedDateMatchId, setSpeedDateMatchId] = useState<string | null>(null);
+  const [speedDatePartner, setSpeedDatePartner] = useState<SpeedDatePartner | null>(null);
+  const [speedDateSecondsLeft, setSpeedDateSecondsLeft] = useState(180);
+  const [speedDateMuted, setSpeedDateMuted] = useState(false);
+  const [speedDateError, setSpeedDateError] = useState('');
+  const [speedDateBusy, setSpeedDateBusy] = useState(false);
+  const speedDateAudioRef = useRef<HTMLAudioElement | null>(null);
+  const speedDatePcRef = useRef<RTCPeerConnection | null>(null);
+  const speedDateLocalStreamRef = useRef<MediaStream | null>(null);
+  const speedDateRemoteStreamRef = useRef<MediaStream | null>(null);
+  const speedDateChannelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null);
+  const speedDatePollRef = useRef<number | null>(null);
+  const speedDateTimerRef = useRef<number | null>(null);
+  const speedDateReadyTimerRef = useRef<number | null>(null);
+  const speedDatePendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const speedDateActiveMatchRef = useRef<string | null>(null);
   const [nowTs, setNowTs] = useState(() => Date.now());
   const [superLikesOpen, setSuperLikesOpen] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
@@ -473,6 +539,14 @@ function DiscoverContent() {
         setBoostExpiresAt(me.boost_expires_at ?? null);
         setFreeTonightUntil(me.free_tonight_until ?? null);
         setFreeTonightVibe(me.free_tonight_vibe ?? '');
+        if (
+          me.free_tonight_window === 'tonight' ||
+          me.free_tonight_window === 'weekend' ||
+          me.free_tonight_window === 'week'
+        ) {
+          setFreeTonightWindow(me.free_tonight_window);
+        }
+        setActiveChatsCount(Math.max(0, Number(me.active_chats_count ?? 0)));
         setNowTs(Date.now());
         setTotalAvailable(Number(feed.total_available ?? feed.people?.length ?? 0));
         if (feed.explore_counts) setExploreCounts(feed.explore_counts);
@@ -815,31 +889,431 @@ function DiscoverContent() {
   }, [boostActivating]);
 
   const toggleFreeTonight = useCallback(
-    async (active: boolean, vibe?: string) => {
+    async (active: boolean, vibe?: string, windowOverride?: 'tonight' | 'weekend' | 'week') => {
       if (freeTonightSaving) return;
+      const targetWindow = windowOverride ?? freeTonightWindow;
       setFreeTonightSaving(true);
       setError('');
       try {
         const { data, error: ftError } = await createClient().rpc('set_free_tonight_status', {
           p_active: active,
           p_vibe: vibe || null,
+          p_window_type: targetWindow,
         });
         if (ftError) throw ftError;
-        const res = data as { free_tonight_until?: string | null; free_tonight_vibe?: string } | null;
+        const res = data as {
+          free_tonight_until?: string | null;
+          free_tonight_vibe?: string;
+          free_tonight_window?: 'tonight' | 'weekend' | 'week' | null;
+        } | null;
         setFreeTonightUntil(res?.free_tonight_until ?? null);
         setFreeTonightVibe(res?.free_tonight_vibe ?? '');
+        if (res?.free_tonight_window) {
+          setFreeTonightWindow(res.free_tonight_window);
+        }
         setNowTs(Date.now());
         setFreeTonightOpen(false);
-        setLikeToast(active ? 'Free Tonight active for 4 hours!' : 'Free Tonight status turned off.');
+        const windowText =
+          targetWindow === 'week'
+            ? 'Free This Week active (7 days)!'
+            : targetWindow === 'weekend'
+              ? 'Free This Weekend active!'
+              : 'Free Tonight active for 4 hours!';
+        setLikeToast(active ? windowText : 'IRL availability window turned off.');
         if (likeToastTimer.current) clearTimeout(likeToastTimer.current);
-        likeToastTimer.current = setTimeout(() => setLikeToast(''), 3200);
+        likeToastTimer.current = setTimeout(() => setLikeToast(''), 3400);
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Could not update Free Tonight status.');
+        setError(e instanceof Error ? e.message : 'Could not update your availability window.');
       } finally {
         setFreeTonightSaving(false);
       }
     },
-    [freeTonightSaving]
+    [freeTonightSaving, freeTonightWindow]
+  );
+
+  const cleanupSpeedDateMedia = useCallback(() => {
+    if (speedDatePollRef.current !== null) {
+      window.clearInterval(speedDatePollRef.current);
+      speedDatePollRef.current = null;
+    }
+    if (speedDateTimerRef.current !== null) {
+      window.clearInterval(speedDateTimerRef.current);
+      speedDateTimerRef.current = null;
+    }
+    if (speedDateReadyTimerRef.current !== null) {
+      window.clearInterval(speedDateReadyTimerRef.current);
+      speedDateReadyTimerRef.current = null;
+    }
+    if (speedDatePcRef.current) {
+      speedDatePcRef.current.ontrack = null;
+      speedDatePcRef.current.onicecandidate = null;
+      speedDatePcRef.current.onconnectionstatechange = null;
+      speedDatePcRef.current.close();
+      speedDatePcRef.current = null;
+    }
+    if (speedDateLocalStreamRef.current) {
+      speedDateLocalStreamRef.current.getTracks().forEach(track => track.stop());
+      speedDateLocalStreamRef.current = null;
+    }
+    if (speedDateRemoteStreamRef.current) {
+      speedDateRemoteStreamRef.current.getTracks().forEach(track => track.stop());
+      speedDateRemoteStreamRef.current = null;
+    }
+    if (speedDateChannelRef.current) {
+      void createClient().removeChannel(speedDateChannelRef.current);
+      speedDateChannelRef.current = null;
+    }
+    if (speedDateAudioRef.current) {
+      speedDateAudioRef.current.srcObject = null;
+    }
+    speedDatePendingIceRef.current = [];
+    speedDateActiveMatchRef.current = null;
+    setSpeedDateMuted(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cleanupSpeedDateMedia();
+    };
+  }, [cleanupSpeedDateMedia]);
+
+  const endSpeedDateCall = useCallback(
+    (broadcastHangup = true) => {
+      const mId = speedDateActiveMatchRef.current;
+      if (broadcastHangup && mId && speedDateChannelRef.current && memberIdRef.current) {
+        void speedDateChannelRef.current.send({
+          type: 'broadcast',
+          event: 'sd:hangup',
+          payload: { matchId: mId, senderId: memberIdRef.current },
+        });
+      }
+      cleanupSpeedDateMedia();
+      setSpeedDateStage('ended');
+    },
+    [cleanupSpeedDateMedia]
+  );
+
+  const startSpeedDateRtc = useCallback(
+    async (matchId: string, partner: SpeedDatePartner, isCaller: boolean) => {
+      if (speedDateActiveMatchRef.current === matchId) return;
+      cleanupSpeedDateMedia();
+      speedDateActiveMatchRef.current = matchId;
+      setSpeedDateMatchId(matchId);
+      setSpeedDatePartner(partner);
+      setSpeedDateSecondsLeft(180);
+      setSpeedDateError('');
+      setSpeedDateStage('connecting');
+
+      const userId = memberIdRef.current;
+      if (!userId) {
+        setSpeedDateError('Please sign in again to connect audio.');
+        setSpeedDateStage('ended');
+        return;
+      }
+
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setSpeedDateError('Audio Speed Dates require microphone access in your browser.');
+        setSpeedDateStage('ended');
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        if (speedDateActiveMatchRef.current !== matchId) {
+          stream.getTracks().forEach(t => t.stop());
+          return;
+        }
+        speedDateLocalStreamRef.current = stream;
+
+        let rtcConfig = SPEED_DATE_RTC_CONFIG;
+        if (accessTokenRef.current) {
+          try {
+            const iceRes = await fetch('/api/calls/ice', {
+              headers: { Authorization: `Bearer ${accessTokenRef.current}` },
+              cache: 'no-store',
+              signal: AbortSignal.timeout(4000),
+            });
+            if (iceRes.ok) {
+              const iceBody = (await iceRes.json().catch(() => null)) as { iceServers?: RTCIceServer[] } | null;
+              if (iceBody?.iceServers?.length) rtcConfig = { iceServers: iceBody.iceServers };
+            }
+          } catch {
+            // STUN fallback
+          }
+        }
+
+        const pc = new RTCPeerConnection(rtcConfig);
+        const remoteStream = new MediaStream();
+        speedDatePcRef.current = pc;
+        speedDateRemoteStreamRef.current = remoteStream;
+        stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+        pc.ontrack = event => {
+          const incoming = event.streams?.[0] ? event.streams[0].getTracks() : [event.track];
+          incoming.forEach(track => {
+            if (!remoteStream.getTracks().some(t => t.id === track.id)) {
+              remoteStream.addTrack(track);
+            }
+          });
+          if (speedDateAudioRef.current) {
+            speedDateAudioRef.current.srcObject = remoteStream;
+            void speedDateAudioRef.current.play().catch(() => undefined);
+          }
+        };
+
+        const supabase = createClient();
+        const channel = supabase.channel(`speed-date-${matchId}`, {
+          config: { broadcast: { self: false } },
+        });
+        speedDateChannelRef.current = channel;
+
+        pc.onicecandidate = event => {
+          if (!event.candidate || !speedDateChannelRef.current) return;
+          void speedDateChannelRef.current.send({
+            type: 'broadcast',
+            event: 'sd:ice',
+            payload: { matchId, senderId: userId, candidate: event.candidate.toJSON() },
+          });
+        };
+
+        pc.onconnectionstatechange = () => {
+          if (speedDateActiveMatchRef.current !== matchId) return;
+          if (pc.connectionState === 'connected') {
+            if (speedDateReadyTimerRef.current !== null) {
+              window.clearInterval(speedDateReadyTimerRef.current);
+              speedDateReadyTimerRef.current = null;
+            }
+            setSpeedDateStage('live');
+            if (speedDateTimerRef.current === null) {
+              speedDateTimerRef.current = window.setInterval(() => {
+                setSpeedDateSecondsLeft(prev => {
+                  if (prev <= 1) {
+                    endSpeedDateCall(true);
+                    return 0;
+                  }
+                  return prev - 1;
+                });
+              }, 1000);
+            }
+          } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+            endSpeedDateCall(false);
+          }
+        };
+
+        const sendOfferIfNeeded = async () => {
+          if (pc.signalingState !== 'stable' || pc.remoteDescription) return;
+          try {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            await channel.send({
+              type: 'broadcast',
+              event: 'sd:offer',
+              payload: { matchId, senderId: userId, sdp: offer },
+            });
+          } catch {
+            // Retry on ready signal
+          }
+        };
+
+        channel
+          .on('broadcast', { event: 'sd:ready' }, ({ payload }) => {
+            const p = payload as { matchId?: string; senderId?: string } | null;
+            if (!p || p.matchId !== matchId || p.senderId === userId) return;
+            if (isCaller) void sendOfferIfNeeded();
+          })
+          .on('broadcast', { event: 'sd:offer' }, async ({ payload }) => {
+            const p = payload as { matchId?: string; senderId?: string; sdp?: RTCSessionDescriptionInit } | null;
+            if (!p || p.matchId !== matchId || p.senderId === userId || !p.sdp) return;
+            try {
+              if (speedDateReadyTimerRef.current !== null) {
+                window.clearInterval(speedDateReadyTimerRef.current);
+                speedDateReadyTimerRef.current = null;
+              }
+              await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+              for (const cand of speedDatePendingIceRef.current) {
+                try {
+                  await pc.addIceCandidate(new RTCIceCandidate(cand));
+                } catch {
+                  // Ignore stale ICE
+                }
+              }
+              speedDatePendingIceRef.current = [];
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              await channel.send({
+                type: 'broadcast',
+                event: 'sd:answer',
+                payload: { matchId, senderId: userId, sdp: answer },
+              });
+            } catch {
+              setSpeedDateError('Audio handshake failed — you can still decide below.');
+              endSpeedDateCall(false);
+            }
+          })
+          .on('broadcast', { event: 'sd:answer' }, async ({ payload }) => {
+            const p = payload as { matchId?: string; senderId?: string; sdp?: RTCSessionDescriptionInit } | null;
+            if (!p || p.matchId !== matchId || p.senderId === userId || !p.sdp) return;
+            try {
+              if (!pc.remoteDescription) {
+                await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+                for (const cand of speedDatePendingIceRef.current) {
+                  try {
+                    await pc.addIceCandidate(new RTCIceCandidate(cand));
+                  } catch {
+                    // Ignore stale ICE
+                  }
+                }
+                speedDatePendingIceRef.current = [];
+              }
+            } catch {
+              // Ignore duplicate answer
+            }
+          })
+          .on('broadcast', { event: 'sd:ice' }, async ({ payload }) => {
+            const p = payload as { matchId?: string; senderId?: string; candidate?: RTCIceCandidateInit } | null;
+            if (!p || p.matchId !== matchId || p.senderId === userId || !p.candidate) return;
+            if (pc.remoteDescription) {
+              try {
+                await pc.addIceCandidate(new RTCIceCandidate(p.candidate));
+              } catch {
+                // Ignore stale ICE
+              }
+            } else {
+              speedDatePendingIceRef.current.push(p.candidate);
+            }
+          })
+          .on('broadcast', { event: 'sd:hangup' }, ({ payload }) => {
+            const p = payload as { matchId?: string; senderId?: string } | null;
+            if (!p || p.matchId !== matchId || p.senderId === userId) return;
+            endSpeedDateCall(false);
+          })
+          .subscribe(status => {
+            if (status !== 'SUBSCRIBED') return;
+            if (isCaller) {
+              void sendOfferIfNeeded();
+              speedDateReadyTimerRef.current = window.setInterval(() => {
+                if (!pc.remoteDescription) {
+                  void channel.send({
+                    type: 'broadcast',
+                    event: 'sd:offer',
+                    payload: pc.localDescription ? { matchId, senderId: userId, sdp: pc.localDescription } : {},
+                  });
+                }
+              }, 2000);
+            } else {
+              const sendReady = () => {
+                void channel.send({
+                  type: 'broadcast',
+                  event: 'sd:ready',
+                  payload: { matchId, senderId: userId },
+                });
+              };
+              sendReady();
+              speedDateReadyTimerRef.current = window.setInterval(sendReady, 1200);
+            }
+          });
+      } catch (e) {
+        setSpeedDateError(e instanceof Error ? e.message : 'Microphone unavailable for Audio Speed Date.');
+        endSpeedDateCall(false);
+      }
+    },
+    [cleanupSpeedDateMedia, endSpeedDateCall]
+  );
+
+  const enterSpeedDateQueue = useCallback(async () => {
+    if (speedDateBusy) return;
+    setSpeedDateBusy(true);
+    setSpeedDateError('');
+    try {
+      const supabase = createClient();
+      const { data, error: joinErr } = await supabase.rpc('join_speed_date_lounge', {
+        p_topic: speedDateTopic,
+      });
+      if (joinErr) throw joinErr;
+      const res = data as {
+        status?: string;
+        match_id?: string;
+        is_caller?: boolean;
+        waiting_count?: number;
+        partner?: SpeedDatePartner | null;
+      } | null;
+      if (res?.status === 'matched' && res.match_id && res.partner) {
+        await startSpeedDateRtc(res.match_id, res.partner, Boolean(res.is_caller));
+      } else {
+        setSpeedDateWaitingCount(Math.max(1, Number(res?.waiting_count ?? 1)));
+        setSpeedDateStage('waiting');
+        if (speedDatePollRef.current !== null) window.clearInterval(speedDatePollRef.current);
+        speedDatePollRef.current = window.setInterval(() => {
+          void supabase.rpc('poll_speed_date_lounge').then(({ data: pollData, error: pollErr }) => {
+            if (pollErr || !pollData) return;
+            const pollRes = pollData as {
+              status?: string;
+              match_id?: string;
+              is_caller?: boolean;
+              waiting_count?: number;
+              partner?: SpeedDatePartner | null;
+            };
+            if (typeof pollRes.waiting_count === 'number') {
+              setSpeedDateWaitingCount(pollRes.waiting_count);
+            }
+            if (pollRes.status === 'matched' && pollRes.match_id && pollRes.partner) {
+              if (speedDatePollRef.current !== null) {
+                window.clearInterval(speedDatePollRef.current);
+                speedDatePollRef.current = null;
+              }
+              void startSpeedDateRtc(pollRes.match_id, pollRes.partner, Boolean(pollRes.is_caller));
+            }
+          });
+        }, 2500);
+      }
+    } catch (e) {
+      setSpeedDateError(e instanceof Error ? e.message : 'Could not join Speed Date lounge right now.');
+    } finally {
+      setSpeedDateBusy(false);
+    }
+  }, [speedDateBusy, speedDateTopic, startSpeedDateRtc]);
+
+  const closeSpeedDateModal = useCallback(async () => {
+    cleanupSpeedDateMedia();
+    try {
+      await createClient().rpc('leave_speed_date_lounge');
+    } catch {
+      // Ignore cleanup error
+    }
+    setSpeedDateStage('idle');
+    setSpeedDateMatchId(null);
+    setSpeedDatePartner(null);
+    setSpeedDateError('');
+    setSpeedDateOpen(false);
+  }, [cleanupSpeedDateMedia]);
+
+  const handleSpeedDateDecision = useCallback(
+    async (keep: boolean) => {
+      const mId = speedDateMatchId;
+      cleanupSpeedDateMedia();
+      try {
+        await createClient().rpc('leave_speed_date_lounge');
+      } catch {
+        // Ignore cleanup error
+      }
+      if (keep && mId) {
+        setSpeedDateOpen(false);
+        setSpeedDateStage('idle');
+        router.push(`/messages/${mId}`);
+        return;
+      }
+      if (!keep && mId) {
+        try {
+          await createClient().rpc('unmatch_member', { p_match_id: mId });
+        } catch {
+          // Non-blocking
+        }
+      }
+      setSpeedDateMatchId(null);
+      setSpeedDatePartner(null);
+      setSpeedDateStage('idle');
+    },
+    [cleanupSpeedDateMedia, router, speedDateMatchId]
   );
 
   function toggleCardVoiceIntro(personId: string, url: string) {
@@ -944,6 +1418,7 @@ function DiscoverContent() {
         if (res?.matched && res.match_id) {
           setMatchedChat({ matchId: String(res.match_id), name: person.display_name, avatarUrl: person.avatar_url || null, myAvatarUrl: myProfile?.avatar_url || null });
           setMatchMessageDraft('');
+          setActiveChatsCount(c => c + 1);
         }
 
         const pushBody =
@@ -960,6 +1435,8 @@ function DiscoverContent() {
           .join(' — ') || (e instanceof Error ? e.message : 'Could not send your like. Please try again.');
         if (/super like credit/i.test(msg)) {
           setSuperLikesOpen(true);
+        } else if (/active 5|active focus/i.test(msg)) {
+          setError(`${msg} Open Messages to wrap up or archive an older thread.`);
         } else if (/daily like limit|velo gold/i.test(msg)) {
           openGoldPrompt(msg);
         } else if (/complete your profile/i.test(msg)) {
@@ -1084,7 +1561,7 @@ function DiscoverContent() {
   );
 
   useEffect(() => {
-    if (viewMode !== 'deck' || loading || !topCard || reportingPerson || blockingPerson || impressionPerson || prefsOpen || detailMember) {
+    if (viewMode !== 'deck' || loading || !topCard || reportingPerson || blockingPerson || impressionPerson || prefsOpen || detailMember || speedDateOpen) {
       return;
     }
     function handleKeyDown(event: KeyboardEvent) {
@@ -1114,7 +1591,7 @@ function DiscoverContent() {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [blockingPerson, detailMember, impressionPerson, like, loading, prefsOpen, reportingPerson, rewindLastPass, sessionPassHistory.length, slideTotal, topCard, triggerAnimatedSwipe, viewMode]);
+  }, [blockingPerson, detailMember, impressionPerson, like, loading, prefsOpen, reportingPerson, rewindLastPass, sessionPassHistory.length, slideTotal, speedDateOpen, topCard, triggerAnimatedSwipe, viewMode]);
 
   async function confirmBlock(person: Member) {
     setBusyId(person.id);
@@ -1568,14 +2045,35 @@ function DiscoverContent() {
                 </div>
                 {isDarkStage && (
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                    {settings.activeCapEnabled && (
+                      <Link href="/matches" className="v4-active-cap-pill" title="Active 5 Focus limit">
+                        Focus {activeChatsCount}/5
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      className={`ft-bar-btn${isSpeedDatePeakHour().active ? ' is-peak' : ''}`}
+                      aria-label="Peak-hour 3-minute audio speed date"
+                      onClick={() => setSpeedDateOpen(true)}
+                    >
+                      <span>🎙 Speed Date</span>
+                    </button>
                     <button
                       type="button"
                       className={`ft-bar-btn${freeTonightActive ? ' active' : ''}`}
-                      aria-label="Free Tonight status"
+                      aria-label="Free This Week or Tonight IRL status"
                       aria-expanded={freeTonightOpen}
                       onClick={() => setFreeTonightOpen(curr => !curr)}
                     >
-                      <span>{freeTonightActive ? 'Tonight · On' : 'Free Tonight'}</span>
+                      <span>
+                        {freeTonightActive
+                          ? freeTonightWindow === 'week'
+                            ? 'Week · On'
+                            : freeTonightWindow === 'weekend'
+                              ? 'Weekend · On'
+                              : 'Tonight · On'
+                          : 'Free IRL'}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1664,27 +2162,83 @@ function DiscoverContent() {
         )}
 
         {viewMode === 'deck' && !exploreTag && freeTonightOpen && (
-          <div className="mode-context-bar" role="region" aria-label="Free Tonight 4-hour status">
-            {['Coffee tonight', 'Rooftop drinks', 'Dinner & walk', 'Live music'].map(vibe => (
-              <button
-                key={vibe}
-                type="button"
-                disabled={freeTonightSaving}
-                className={`mode-context-pill${freeTonightActive && freeTonightVibe === vibe ? ' active' : ''}`}
-                onClick={() => void toggleFreeTonight(true, vibe)}
-              >
-                {vibe}
-              </button>
-            ))}
-            {freeTonightActive && (
-              <button
-                type="button"
-                disabled={freeTonightSaving}
-                className="mode-context-pill"
-                onClick={() => void toggleFreeTonight(false)}
-              >
-                Turn off
-              </button>
+          <div className="v4-irl-panel" role="region" aria-label="Verified IRL Availability Window">
+            {!myProfile?.is_verified ? (
+              <div className="v4-irl-verify-gate">
+                <span>Complete 10s Video Verification so verified members know you&apos;re ready to meet IRL.</span>
+                <Link href="/profile?verify=1" className="btn-primary">
+                  Verify free →
+                </Link>
+              </div>
+            ) : (
+              <>
+                <div className="v4-irl-window-tabs" role="group" aria-label="Availability window duration">
+                  {(
+                    [
+                      { id: 'tonight', label: 'Tonight · 4h' },
+                      { id: 'weekend', label: 'This Weekend' },
+                      { id: 'week', label: 'This Week' },
+                    ] as const
+                  ).map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      className={`mode-context-pill${freeTonightWindow === tab.id ? ' active' : ''}`}
+                      onClick={() => setFreeTonightWindow(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                  {freeTonightActive && (
+                    <button
+                      type="button"
+                      disabled={freeTonightSaving}
+                      className="mode-context-pill"
+                      onClick={() => void toggleFreeTonight(false)}
+                    >
+                      Turn off
+                    </button>
+                  )}
+                </div>
+
+                <div className="v4-irl-presets">
+                  {IRL_WINDOW_PRESETS.map(preset => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      disabled={freeTonightSaving}
+                      className={`mode-context-pill${freeTonightActive && freeTonightVibe === preset.vibe ? ' active' : ''}`}
+                      onClick={() => {
+                        setFreeTonightWindow(preset.window);
+                        void toggleFreeTonight(true, preset.vibe, preset.window);
+                      }}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                <form
+                  className="v4-irl-custom-form"
+                  onSubmit={event => {
+                    event.preventDefault();
+                    const note = freeTonightCustom.trim();
+                    if (!note) return;
+                    void toggleFreeTonight(true, note, freeTonightWindow);
+                  }}
+                >
+                  <input
+                    type="text"
+                    value={freeTonightCustom}
+                    onChange={e => setFreeTonightCustom(e.target.value)}
+                    placeholder={`e.g. Coffee in ${myProfile?.city || 'Westlands'} · Sat afternoon`}
+                    maxLength={60}
+                  />
+                  <button type="submit" disabled={freeTonightSaving || !freeTonightCustom.trim()}>
+                    {freeTonightSaving ? 'Saving…' : 'Set IRL Plan'}
+                  </button>
+                </form>
+              </>
             )}
           </div>
         )}
@@ -2187,10 +2741,12 @@ function DiscoverContent() {
                           <span>
                             {formatRelativeActive(topCard.last_active_at)}
                             {topCard.reply_badge ? ` · ${topCard.reply_badge}` : ''}
+                            {topCard.reliability_badge ? ` · ✓ ${topCard.reliability_badge}` : ''}
                           </span>
                           {topCard.free_tonight_until && new Date(topCard.free_tonight_until).getTime() > nowTs && (
                             <span className="swipe-tonight-cue">
-                              · Free tonight{topCard.free_tonight_vibe ? ` · ${topCard.free_tonight_vibe}` : ''}
+                              · {formatIrlWindowLabel(topCard.free_tonight_window)}
+                              {topCard.free_tonight_vibe ? ` · ${topCard.free_tonight_vibe}` : ''}
                             </span>
                           )}
                         </div>
@@ -2316,6 +2872,13 @@ function DiscoverContent() {
                               {(topCard.interests ?? []).slice(0, 2).map(interest => (
                                 <span key={interest} className="swipe-card-chip">{interest}</span>
                               ))}
+                            </div>
+                          )}
+                          {topCard.approved_vouches && topCard.approved_vouches.length > 0 && (
+                            <div className="v4-card-vouch" onClick={() => setDetailMember(topCard)}>
+                              <span>
+                                “{topCard.approved_vouches[0].quote}” — {topCard.approved_vouches[0].friend_name}
+                              </span>
                             </div>
                           )}
                         </>
@@ -2589,6 +3152,11 @@ function DiscoverContent() {
                         person.profile_extras?.verificationEngine === 'mediapipe_face_landmarker')
                   ),
                   boosted: Boolean(person.boosted),
+                  replyBadge: person.reply_badge ?? person.reliability_badge ?? null,
+                  freeTonightLabel:
+                    person.free_tonight_until && new Date(person.free_tonight_until).getTime() > nowTs
+                      ? person.free_tonight_vibe || formatIrlWindowLabel(person.free_tonight_window)
+                      : null,
                 };
               })}
               categoryTitle={exploreTag?.title}
@@ -2999,6 +3567,191 @@ function DiscoverContent() {
                   </button>
                 </div>
               </div>
+            </section>
+          </div>
+        )}
+
+        {speedDateOpen && (
+          <div
+            className="report-backdrop is-sheet"
+            role="presentation"
+            onMouseDown={event => {
+              if (event.target === event.currentTarget && speedDateStage === 'idle') {
+                void closeSpeedDateModal();
+              }
+            }}
+          >
+            <section
+              className="report-dialog is-sheet v4-speeddate-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="speed-date-title"
+            >
+              <audio ref={speedDateAudioRef} autoPlay playsInline style={{ display: 'none' }} />
+              <span className="settings-modal-handle" aria-hidden="true" />
+              <div className="settings-modal-head">
+                <div>
+                  <span className="v4-free-safety-tag">{isSpeedDatePeakHour().label}</span>
+                  <h2 id="speed-date-title">3-Minute Audio Speed Date</h2>
+                </div>
+                <button
+                  type="button"
+                  className="report-close"
+                  onClick={() => void closeSpeedDateModal()}
+                  aria-label="Close Speed Date lounge"
+                >
+                  ×
+                </button>
+              </div>
+
+              {speedDateError && (
+                <p className="banner-error" role="alert" style={{ marginBottom: 10 }}>
+                  {speedDateError}
+                </p>
+              )}
+
+              {speedDateStage === 'idle' && (
+                <div className="v4-speeddate-body">
+                  <p className="report-lead">
+                    Skip 3 days of awkward small talk. Get paired live with a compatible member for a crisp 3-minute audio call — keep the match or pass cleanly when the timer ends.
+                  </p>
+                  <div className="v4-speeddate-topics" role="group" aria-label="Conversation topic">
+                    {SPEED_DATE_TOPICS.map(topic => (
+                      <button
+                        key={topic}
+                        type="button"
+                        className={`dm-spot-chip${speedDateTopic === topic ? ' active' : ''}`}
+                        onClick={() => setSpeedDateTopic(topic)}
+                      >
+                        {topic}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="report-dialog-buttons is-full">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void closeSpeedDateModal()}
+                    >
+                      Not now
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-dark-pill"
+                      disabled={speedDateBusy}
+                      onClick={() => void enterSpeedDateQueue()}
+                    >
+                      {speedDateBusy ? 'Joining lounge…' : 'Enter 3-Min Lounge'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {speedDateStage === 'waiting' && (
+                <div className="v4-speeddate-waiting">
+                  <VeloInlineSpinner size={24} label="Matching you with someone compatible…" />
+                  <p>
+                    Topic: <strong>{speedDateTopic}</strong> · {speedDateWaitingCount} waiting now
+                  </p>
+                  <p className="v4-speeddate-sub">
+                    Honoring your Verified-Only &amp; discovery preferences automatically.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void closeSpeedDateModal()}
+                  >
+                    Leave queue
+                  </button>
+                </div>
+              )}
+
+              {(speedDateStage === 'connecting' || speedDateStage === 'live') && speedDatePartner && (
+                <div className="v4-speeddate-live">
+                  <div className="v4-speeddate-timer-pill tabular-nums">
+                    {formatTimerSecs(speedDateSecondsLeft)}
+                  </div>
+                  <div className="v4-speeddate-partner">
+                    <span className="v4-speeddate-avatar">
+                      {speedDatePartner.avatar_url ? (
+                        <Image
+                          unoptimized={!isOptimizableImageUrl(speedDatePartner.avatar_url)}
+                          width={140}
+                          height={140}
+                          src={speedDatePartner.avatar_url}
+                          alt={speedDatePartner.display_name}
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <span>{speedDatePartner.display_name.slice(0, 1).toUpperCase()}</span>
+                      )}
+                    </span>
+                    <strong>
+                      {speedDatePartner.display_name}, {speedDatePartner.age}
+                    </strong>
+                    <span>
+                      {speedDatePartner.city}
+                      {speedDatePartner.is_verified ? ' · Verified' : ''}
+                    </span>
+                    <small>
+                      {speedDateStage === 'connecting'
+                        ? 'Connecting encrypted voice…'
+                        : `Live · ${speedDateTopic}`}
+                    </small>
+                  </div>
+                  <div className="v4-speeddate-controls">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        const nextMuted = !speedDateMuted;
+                        setSpeedDateMuted(nextMuted);
+                        speedDateLocalStreamRef.current?.getAudioTracks().forEach(t => {
+                          t.enabled = !nextMuted;
+                        });
+                      }}
+                    >
+                      {speedDateMuted ? 'Unmute Mic' : 'Mute Mic'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-dark-pill"
+                      onClick={() => endSpeedDateCall(true)}
+                    >
+                      Finish &amp; Decide
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {speedDateStage === 'ended' && (
+                <div className="v4-speeddate-ended">
+                  <strong>
+                    {speedDatePartner
+                      ? `How was the spark with ${speedDatePartner.display_name.split(' ')[0]}?`
+                      : '3-Minute Speed Date finished'}
+                  </strong>
+                  <p>
+                    Keep the match to open your private chat &amp; plan a real date, or pass cleanly.
+                  </p>
+                  <div className="report-dialog-buttons is-full">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void handleSpeedDateDecision(false)}
+                    >
+                      Pass &amp; Next
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-dark-pill"
+                      onClick={() => void handleSpeedDateDecision(true)}
+                    >
+                      Keep Match &amp; Chat
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
           </div>
         )}

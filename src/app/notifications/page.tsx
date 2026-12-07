@@ -12,7 +12,7 @@ import MemberProfileModal, {
   type MemberProfileModalData,
 } from '@/components/MemberProfileModal';
 import { TierPerksSheet } from '@/components/SwipeExtrasModals';
-import { loadMemberSettings } from '@/lib/member-settings';
+import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 import { triggerPushNotification } from '@/lib/push-client';
 import { AlertsListSkeleton, LikesGridSkeleton } from '@/components/VeloLoader';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
@@ -99,6 +99,7 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [matchedBanner, setMatchedBanner] = useState<{ matchId: string; name: string } | null>(null);
   const [needsProfileComplete, setNeedsProfileComplete] = useState(false);
+  const [verifiedToggleBusy, setVerifiedToggleBusy] = useState(false);
   const [error, setError] = useState('');
 
   const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
@@ -329,6 +330,28 @@ export default function NotificationsPage() {
     );
   }
 
+  async function toggleVerifiedOnlyInbox() {
+    if (!memberIdRef.current || verifiedToggleBusy) return;
+    const nextVal = !settings.photoVerifiedChat;
+    const nextSettings = { ...settings, photoVerifiedChat: nextVal };
+    const nextPrefs = { ...discoveryPrefs, verifiedOnly: nextVal };
+    setVerifiedToggleBusy(true);
+    setSettings(nextSettings);
+    setDiscoveryPrefs(nextPrefs);
+    setError('');
+    try {
+      await saveMemberSettings(createClient(), memberIdRef.current, {
+        settings: nextSettings,
+        preferences: nextPrefs,
+      });
+      await load(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update Verified-Only filter.');
+    } finally {
+      setVerifiedToggleBusy(false);
+    }
+  }
+
   const unreadCount = items.filter(item => !item.read_at).length;
 
   const visibleLikes = useMemo(() => {
@@ -488,6 +511,16 @@ export default function NotificationsPage() {
             onClick={() => setTab('alerts')}
           >
             Alerts{unreadCount > 0 ? ` · ${unreadCount}` : ''}
+          </button>
+          <button
+            type="button"
+            disabled={verifiedToggleBusy}
+            aria-pressed={settings.photoVerifiedChat}
+            className={`likes-filter-pill v4-verified-filter-pill${settings.photoVerifiedChat ? ' active' : ''}`}
+            onClick={() => void toggleVerifiedOnlyInbox()}
+            title="Free safety filter: only receive likes and visibility from 3D-verified profiles"
+          >
+            {settings.photoVerifiedChat ? '✓ Verified-Only · Free' : 'Verified-Only · Free'}
           </button>
         </div>
 

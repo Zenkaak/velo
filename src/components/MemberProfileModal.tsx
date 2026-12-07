@@ -58,6 +58,17 @@ export type MemberProfileModalData = {
   first_impression_context?: string | null;
   match_reasons?: string[] | null;
   is_verified?: boolean | null;
+  reply_badge?: string | null;
+  reliability_badge?: string | null;
+  free_tonight_until?: string | null;
+  free_tonight_vibe?: string | null;
+  free_tonight_window?: string | null;
+  approved_vouches?: Array<{
+    id: string;
+    friend_name?: string | null;
+    relationship?: string | null;
+    quote: string;
+  }> | null;
 };
 
 export function formatRelativeActive(lastActiveAt?: string | null) {
@@ -317,6 +328,27 @@ export default function MemberProfileModal({
             {distanceText && <span className="tabular-nums">· {distanceText}</span>}
           </div>
 
+          {(member.reply_badge ||
+            member.reliability_badge ||
+            (member.free_tonight_until && new Date(member.free_tonight_until).getTime() > Date.now())) && (
+            <div className="v4-modal-trust-row">
+              {member.free_tonight_until && new Date(member.free_tonight_until).getTime() > Date.now() && (
+                <span className="v4-trust-pill is-irl">
+                  {member.free_tonight_window === 'weekend'
+                    ? 'Free This Weekend'
+                    : member.free_tonight_window === 'week'
+                      ? 'Free This Week'
+                      : 'Free Tonight'}
+                  {member.free_tonight_vibe ? ` · ${member.free_tonight_vibe}` : ''}
+                </span>
+              )}
+              {member.reply_badge && <span className="v4-trust-pill is-reply">{member.reply_badge}</span>}
+              {member.reliability_badge && (
+                <span className="v4-trust-pill is-reliable">{member.reliability_badge}</span>
+              )}
+            </div>
+          )}
+
           {Array.isArray(member.match_reasons) && member.match_reasons.length > 0 && (
             <p className="member-detail-reasons">
               {member.match_reasons.slice(0, 3).join(' · ')}
@@ -411,6 +443,23 @@ export default function MemberProfileModal({
                   <p>{extras.prompt3Answer}</p>
                 </div>
               )}
+            </div>
+          )}
+
+          {Array.isArray(member.approved_vouches) && member.approved_vouches.length > 0 && (
+            <div className="member-detail-section">
+              <h3>Friend Wingman Vouches</h3>
+              <div className="v4-vouch-stack">
+                {member.approved_vouches.slice(0, 2).map(vouch => (
+                  <blockquote key={vouch.id} className="v4-vouch-quote-card">
+                    <p>“{vouch.quote}”</p>
+                    <footer>
+                      — {vouch.friend_name || 'Verified friend'}
+                      {vouch.relationship ? ` · ${vouch.relationship}` : ''}
+                    </footer>
+                  </blockquote>
+                ))}
+              </div>
             </div>
           )}
 

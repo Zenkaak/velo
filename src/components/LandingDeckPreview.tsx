@@ -4,12 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Image, { type StaticImageData } from 'next/image';
 import Link from 'next/link';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
-import amaraSecond from '@/assets/images/portrait_lady_gallery_1796396740886.jpg';
-import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
-import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
-import zuriSecond from '@/assets/images/portrait_lady_cafe_1796396740809.jpg';
-import niaPortrait from '@/assets/images/portrait_lady_rooftop_1796396739990.jpg';
-import niaSecond from '@/assets/images/portrait_lady_coastal_1796396740867.jpg';
+import nairobiRooftopPortrait from '@/assets/images/portrait_lady_rooftop_1796396739990.jpg';
+import tariqPortrait from '@/assets/images/kenyan_man_coast_1796660536379.jpg';
+import zuriCafePortrait from '@/assets/images/portrait_lady_cafe_1796396740809.jpg';
+import claireGalleryPortrait from '@/assets/images/portrait_lady_gallery_1796396740886.jpg';
+import claireCoastalPortrait from '@/assets/images/portrait_lady_coastal_1796396740867.jpg';
 
 type SampleProfile = {
   id: string;
@@ -17,10 +16,11 @@ type SampleProfile = {
   age: number;
   city: string;
   distanceKm: number;
-  goal: string;
+  irlWindow: string;
+  reliability: string;
   photos: Array<{ src: StaticImageData; alt: string }>;
-  promptLabel: string;
-  promptAnswer: string;
+  vouchAuthor: string;
+  vouchQuote: string;
 };
 
 const sampleProfiles: SampleProfile[] = [
@@ -30,52 +30,56 @@ const sampleProfiles: SampleProfile[] = [
     age: 26,
     city: 'Nairobi',
     distanceKm: 4,
-    goal: 'Long-term partner',
+    irlWindow: 'Free Sat afternoon · Coffee in Westlands',
+    reliability: 'Replies fast',
     photos: [
       { src: amaraPortrait, alt: 'Amara seated in a sunlit gallery cafe in Nairobi' },
-      { src: amaraSecond, alt: 'Amara visiting a contemporary art exhibition' },
+      { src: nairobiRooftopPortrait, alt: 'Amara on a rooftop terrace overlooking Nairobi at golden hour' },
     ],
-    promptLabel: 'Ideal Sunday',
-    promptAnswer: 'Quiet gallery mornings, single-origin espresso, and a walk with no hurry.',
+    vouchAuthor: 'Vouch by Wanjiku',
+    vouchQuote: 'Best playlist curator in Westlands—zero small talk, always shows up.',
   },
   {
-    id: 'ethan',
-    name: 'Ethan',
+    id: 'tariq',
+    name: 'Tariq',
     age: 29,
     city: 'Mombasa',
     distanceKm: 7,
-    goal: 'Serious commitment',
-    photos: [{ src: ethanPortrait, alt: 'Ethan on a coastal stone terrace at twilight in Mombasa' }],
-    promptLabel: 'Known for',
-    promptAnswer: 'Cooking coastal seafood from scratch and remembering small details.',
+    irlWindow: 'Free tonight · Sunset walk in Nyali',
+    reliability: 'Reliable plans',
+    photos: [{ src: tariqPortrait, alt: 'Tariq on a coastal stone terrace at twilight in Mombasa' }],
+    vouchAuthor: 'Vouch by Hassan',
+    vouchQuote: 'Cooks coastal seafood from scratch and remembers every small detail.',
   },
   {
     id: 'zuri',
     name: 'Zuri',
     age: 25,
-    city: 'Kisumu',
+    city: 'Nairobi',
     distanceKm: 3,
-    goal: 'Coffee date',
+    irlWindow: 'Free Sun morning · Garden espresso',
+    reliability: 'Replies fast',
     photos: [
-      { src: zuriPortrait, alt: 'Zuri inside a warm vinyl listening lounge in Kisumu' },
-      { src: zuriSecond, alt: 'Zuri smiling over morning coffee by the window' },
+      { src: zuriCafePortrait, alt: 'Zuri smiling over morning espresso in a sunlit Nairobi garden cafe' },
+      { src: nairobiRooftopPortrait, alt: 'Zuri enjoying golden hour on a Westlands rooftop' },
     ],
-    promptLabel: 'Looking for',
-    promptAnswer: 'Weekend road trips, warm jazz records, and skipping small talk.',
+    vouchAuthor: 'Vouch by Muthoni',
+    vouchQuote: 'Turns a quick espresso into a two-hour conversation without effort.',
   },
   {
-    id: 'nia',
-    name: 'Nia',
+    id: 'claire',
+    name: 'Claire',
     age: 27,
-    city: 'Nairobi',
+    city: 'London',
     distanceKm: 6,
-    goal: 'Date night',
+    irlWindow: 'Free Fri evening · Soho aperitivo',
+    reliability: 'Voice verified',
     photos: [
-      { src: niaPortrait, alt: 'Nia on a rooftop terrace overlooking the skyline at sunset' },
-      { src: niaSecond, alt: 'Nia strolling along the coastline at golden hour' },
+      { src: claireGalleryPortrait, alt: 'Claire visiting a contemporary art gallery in London' },
+      { src: claireCoastalPortrait, alt: 'Claire strolling along the waterfront at golden hour' },
     ],
-    promptLabel: 'Green flag',
-    promptAnswer: 'Showing up on time with a good dinner recommendation already booked.',
+    vouchAuthor: 'Vouch by Maya',
+    vouchQuote: 'Never flakes, picks great spots, and hates endless texting.',
   },
 ];
 
@@ -141,9 +145,12 @@ export default function LandingDeckPreview() {
           const nextLikes = likesCount + 1;
           setLikesCount(nextLikes);
           if (nextLikes % 2 === 0) {
-            setLastFeedback({ kind: 'match', text: `Mutual match with ${current.name}` });
+            setLastFeedback({
+              kind: 'match',
+              text: `Mutual match with ${current.name} · 1-tap date spot ready`,
+            });
           } else {
-            setLastFeedback({ kind: 'like', text: `Liked ${current.name}` });
+            setLastFeedback({ kind: 'like', text: `Liked ${current.name} · IRL window synced` });
           }
         } else {
           setLastFeedback({ kind: 'pass', text: `Passed on ${current.name}` });
@@ -160,7 +167,10 @@ export default function LandingDeckPreview() {
   function handleGoldPerk(perk: 'Rewind' | 'Super Like') {
     setLastFeedback({
       kind: 'gold',
-      text: `${perk} is included with VELO Gold alongside See Who Likes You.`,
+      text:
+        perk === 'Super Like'
+          ? 'Earn free weekly Super Likes for verified replies, or get unlimited via VELO Gold.'
+          : 'Rewind recovers accidental passes anytime inside VELO Gold.',
     });
   }
 
@@ -381,18 +391,18 @@ export default function LandingDeckPreview() {
               <div className="lp-card-meta tabular-nums">
                 <span>{current.city}</span>
                 <span aria-hidden="true">·</span>
-                <span>{current.distanceKm} km away</span>
+                <span>{current.distanceKm} km</span>
                 <span aria-hidden="true">·</span>
-                <span>{current.goal}</span>
+                <span>{current.reliability}</span>
                 <span aria-hidden="true">·</span>
-                <span>Verified</span>
+                <span>3D Verified</span>
               </div>
               <h2 className="lp-card-name tabular-nums">
                 {current.name}, {current.age}
               </h2>
+              <p className="lp-card-irl">{current.irlWindow}</p>
               <p className="lp-card-prompt">
-                <strong>{current.promptLabel} — </strong>
-                {current.promptAnswer}
+                <strong>{current.vouchAuthor}: </strong>“{current.vouchQuote}”
               </p>
             </div>
           </div>
@@ -427,8 +437,8 @@ export default function LandingDeckPreview() {
               type="button"
               className="lp-dock-btn is-sm is-super"
               onClick={() => handleGoldPerk('Super Like')}
-              aria-label={`Super Like ${current.name} (VELO Gold)`}
-              title="Super Like · VELO Gold"
+              aria-label={`Super Like ${current.name}`}
+              title="Super Like · Earn weekly or VELO Gold"
             >
               <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
                 <path d="m12 2.4 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.3l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9L12 2.4Z" />
@@ -455,7 +465,7 @@ export default function LandingDeckPreview() {
           <div className="lp-deck-match-bar">
             <span>{lastFeedback.text}</span>
             <Link href="/auth" className="lp-inline-cta">
-              Start chatting ↗
+              Open chat ↗
             </Link>
           </div>
         ) : lastFeedback ? (

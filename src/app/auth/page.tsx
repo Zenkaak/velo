@@ -63,9 +63,6 @@ export default function AuthPage() {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [phone, setPhone] = useState('+254');
-  const [otpCode, setOtpCode] = useState('');
-  const [signupStep, setSignupStep] = useState<'details' | 'verify'>('details');
   const [countryCode, setCountryCode] = useState('KE');
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState('');
@@ -145,24 +142,34 @@ export default function AuthPage() {
     }
     try {
       const supabase = createClient();
-      if (mode === 'signup') {
-        if (signupStep === 'verify') {
-          const verifyResponse = await fetch('/api/auth/otp/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose: 'signup', email: email.trim(), code: otpCode }) });
-          const verifyPayload = await verifyResponse.json();
-          if (!verifyResponse.ok) throw new Error(verifyPayload.error || 'Could not verify phone.');
-          const signInResult = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-          if (signInResult.error) throw signInResult.error;
-          setMessageTone('info'); setMessage('Phone verified. Opening VELO…'); router.replace('/discover'); return;
-        }
-        const sendResponse = await fetch('/api/auth/otp/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purpose: 'signup', email: email.trim(), password, phone, countryCode }) });
-        const sendPayload = await sendResponse.json();
-        if (!sendResponse.ok) throw new Error(sendPayload.error || 'Could not send verification code.');
-        setSignupStep('verify'); setMessageTone('info'); setMessage('We sent a 6-digit verification code to your phone. Enter it below to activate your account.'); return;
-      }
-      const result = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      const emailRedirectTo =
+        typeof window !== 'undefined' ? `${window.location.origin}/auth?mode=signin` : undefined;
+      const result =
+        mode === 'signup'
+          ? await supabase.auth.signUp({
+              email: email.trim(),
+              password,
+              options: {
+                data: { country_code: countryCode },
+                emailRedirectTo,
+              },
+            })
+          : await supabase.auth.signInWithPassword({ email: email.trim(), password });
 
       if (result.error) throw result.error;
 
+      if (mode === 'signup' && result.data.user && result.data.session) {
+        const { error: profileError } = await supabase
+          .from('profiles')
+          .upsert({ id: result.data.user.id, country_code: countryCode }, { onConflict: 'id' });
+        if (profileError) throw profileError;
+      }
+
+      if (!result.data.session) {
+        setMessageTone('info');
+        setMessage('Account created. Confirm your email to finish signing in.');
+        return;
+      }
 
       if (devicePushSubscription && result.data.session?.access_token) {
         try {
@@ -174,7 +181,10 @@ export default function AuthPage() {
 
       const safeNext = getSafeNextPath(window.location.search);
       // Brand-new signups always enter Discover onboarding instead of a stale session thread
-      const target = safeNext && !safeNext.startsWith('/messages/') ? safeNext : '/discover';
+      const target =
+        mode === 'signup' || (safeNext && safeNext.startsWith('/messages/'))
+          ? '/discover'
+          : safeNext || '/discover';
       router.replace(target);
     } catch (error) {
       setMessageTone('error');
@@ -328,7 +338,7 @@ export default function AuthPage() {
           </div>
 
           <form className="auth-v2-form" onSubmit={submit}>
-            {mode === 'signup' && signupStep === 'details' && (
+            {mode === 'signup' && (
               <div className="auth-v2-field">
                 <label htmlFor="auth-country">Country of residence</label>
                 <select
@@ -347,8 +357,6 @@ export default function AuthPage() {
               </div>
             )}
 
-            {mode === 'signup' && signupStep === 'details' && <div className="auth-v2-field"><label htmlFor="auth-phone">Mobile phone number</label><input id="auth-phone" type="tel" autoComplete="tel" inputMode="tel" required value={phone} onChange={e => setPhone(e.target.value)} placeholder="+254712345678" /><small>We’ll send a one-time code to verify this number.</small></div>}
-
             <div className="auth-v2-field">
               <label htmlFor="auth-email">Email address</label>
               <input
@@ -357,21 +365,20 @@ export default function AuthPage() {
                 autoComplete="email"
                 inputMode="email"
                 required
-                disabled={mode === 'signup' && signupStep === 'verify'}
                 value={email}
                 onChange={e => setEmail(e.target.value)}
                 placeholder="you@example.com"
               />
             </div>
 
-            {mode === 'signup' && signupStep === 'verify' ? <div className="auth-v2-field"><label htmlFor="auth-otp">6-digit SMS verification code</label><input id="auth-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={otpCode} onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" /><small>Code expires in 10 minutes.</small></div> : <div className="auth-v2-field">
+            <div className="auth-v2-field">
               <label htmlFor="auth-password">Password</label>
               <div className="auth-v2-password-wrap">
                 <input
                   id="auth-password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  minLength={mode === 'signup' ? 8 : 6}
+                  minLength={6}
                   required
                   value={password}
                   onChange={e => setPassword(e.target.value)}
@@ -386,7 +393,7 @@ export default function AuthPage() {
                   {showPassword ? 'Hide' : 'Show'}
                 </button>
               </div>
-            </div>}
+            </div>
 
             {message && (
               <p
@@ -398,12 +405,18 @@ export default function AuthPage() {
             )}
 
             <button className="auth-v2-submit" type="submit" disabled={busy}>
-              {busy ? <VeloInlineSpinner label={mode === 'signup' ? (signupStep === 'verify' ? 'Verifying…' : 'Sending code…') : 'Signing in…'} /> : mode === 'signup' ? (signupStep === 'verify' ? 'Verify phone & create account' : 'Send verification code') : 'Sign in'}
+              {busy ? (
+                <VeloInlineSpinner
+                  label={mode === 'signup' ? 'Creating account…' : 'Signing in…'}
+                />
+              ) : mode === 'signup' ? (
+                'Create account'
+              ) : (
+                'Sign in'
+              )}
             </button>
           </form>
 
-          {mode === 'signin' && <p className="auth-v2-legal"><Link href="/forgot-password">Forgot password?</Link></p>}
-          {mode === 'signup' && signupStep === 'verify' && <p className="auth-v2-legal"><button type="button" onClick={() => { setSignupStep('details'); setOtpCode(''); setMessage(''); }}>Change signup details</button></p>}
           <div className="auth-v2-alt-row">
             {mode === 'signin' ? (
               <>
@@ -454,11 +467,7 @@ export default function AuthPage() {
         </div>
 
         <footer className="auth-v2-stage-foot">
-          <span className="auth-v2-trust-line">3D Verified · Mutual Chat · Encrypted</span>
-          <span className="auth-v2-foot-links">
-            <Link href="/privacy">Privacy</Link>
-            <Link href="/terms">Terms</Link>
-          </span>
+          <span className="auth-v2-trust-line">© 2026 VELO · 3D Verified · Mutual Chat · Encrypted</span>
         </footer>
       </section>
     </main>

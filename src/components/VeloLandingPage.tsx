@@ -7,51 +7,45 @@ import { useRouter } from 'next/navigation';
 import { VeloLogo, VeloMark } from '@/components/VeloLogo';
 import LandingDeckPreview from '@/components/LandingDeckPreview';
 import PWAInstallButton from '@/components/PWAInstallButton';
+import { getCuratedSpotsForCity } from '@/lib/curated-date-spots';
 import { isRunningStandalonePWA } from '@/lib/pwa-install';
 import { createClient } from '@/lib/supabase/client';
 import brandEmblemImg from '@/assets/images/velo_brand_logo_1796417765112.jpg';
 import coffeeDateImg from '@/assets/images/landing_coffee_date_1796417768725.jpg';
 import closingTwilightImg from '@/assets/images/landing_closing_twilight_1796417770890.jpg';
-import storyPortraitOne from '@/assets/images/portrait_lady_park_1796396740673.jpg';
-import storyPortraitTwo from '@/assets/images/portrait_lady_studio_1796396741995.jpg';
-import storyPortraitThree from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
+import storyPortraitOne from '@/assets/images/portrait_lady_cafe_1796396740809.jpg';
+import storyCoupleTwo from '@/assets/images/kenyan_couple_dinner_1796660533794.jpg';
+import storyPortraitThree from '@/assets/images/kenyan_man_coast_1796660536379.jpg';
 
-const EXPLORE_MODES = [
-  { label: 'Coffee Date', count: '471 nearby' },
-  { label: 'Long-term partner', count: '663 nearby' },
-  { label: 'Date Night', count: '703 nearby' },
-  { label: 'Serious commitment', count: '1.0K nearby' },
-  { label: 'Travel & Coast', count: '520 nearby' },
-  { label: 'Video Verified', count: 'Real checks' },
-];
+const SPOT_CITIES = ['Nairobi', 'Mombasa', 'Lagos', 'London', 'New York'] as const;
 
 const MEMBER_STORIES = [
   {
     name: 'Wanjiku Kamau',
-    meta: 'Product Designer · Nairobi · Matched via Coffee Date',
+    meta: 'Product Designer · Nairobi · Matched via IRL Coffee Window',
     quote:
-      'Other apps kept showing people three cities away. Setting a strict 25 km radius meant every match was someone I could actually meet for morning espresso before work.',
-    outcome: 'Together 8 months after their first Saturday coffee in Westlands.',
+      'I toggled Free Saturday afternoon and matched with someone 4 km away who had the same window open. Two taps picked Spring Valley Coffee and skipped three days of small talk.',
+    outcome: 'Met within 48 hours of matching; together 8 months.',
     image: storyPortraitOne,
-    alt: 'Portrait of Wanjiku smiling outdoors in soft afternoon light',
+    alt: 'Portrait of Wanjiku smiling over espresso in a sunlit garden cafe in Nairobi',
   },
   {
-    name: 'Amina Osei',
-    meta: 'Creative Director · Mombasa · Matched via Long-term',
+    name: 'Amina & Tariq',
+    meta: 'Creative Director & Architect · Mombasa · Verified-Only Inbox',
     quote:
-      'Knowing every blue tick passed a live video check gave me real peace of mind. Filtering by relationship intent and languages cut straight to people wanting the same pace.',
-    outcome: 'Turned her third mutual match into an unhurried dinner by the coast.',
-    image: storyPortraitTwo,
-    alt: 'Editorial studio portrait of Amina in neutral attire',
+      'Having the Verified-Only filter free meant I only heard from real people, and sending my sister a one-tap safety check-in before dinner took any awkwardness out of a first meeting.',
+    outcome: 'Matched on a Thursday 3-minute audio call; met on Saturday.',
+    image: storyCoupleTwo,
+    alt: 'Amina and Tariq laughing together over candlelit dinner by the Mombasa coast',
   },
   {
     name: 'Daniel Mutua',
-    meta: 'Coastal Architect · Kilifi · VELO Gold Member',
+    meta: 'Coastal Architect · Kilifi · VELO Gold & Wingman Vouch',
     quote:
-      'I accidentally swiped left on a profile with the exact same taste in jazz and architecture. Rewind saved the introduction, and we talked for four hours the same night.',
-    outcome: 'Used Rewind and Super Like to send the message that started their story.',
+      'My friend’s two-line Wingman Vouch broke the ice faster than any bio I ever wrote. When I accidentally swiped left, Rewind saved the match and we met that weekend.',
+    outcome: 'Started with a peer vouch and a Double Date coffee invite.',
     image: storyPortraitThree,
-    alt: 'Portrait of Daniel on a coastal terrace at twilight',
+    alt: 'Portrait of Daniel on a coastal terrace overlooking the ocean at twilight',
   },
 ];
 
@@ -59,9 +53,14 @@ export default function VeloLandingPage() {
   const router = useRouter();
   const [standaloneRedirecting, setStandaloneRedirecting] = useState(false);
   const [unit, setUnit] = useState<'km' | 'mi'>('km');
-  const [distance, setDistance] = useState(50);
+  const [distance, setDistance] = useState(25);
   const [strictRange, setStrictRange] = useState(true);
   const [ageBand, setAgeBand] = useState<'21–29' | '25–34' | '30–42'>('25–34');
+  const [irlWindow, setIrlWindow] = useState<'Tonight' | 'This Week' | 'Anytime'>('This Week');
+  const [verifiedOnlyPreview, setVerifiedOnlyPreview] = useState(true);
+  const [selectedCity, setSelectedCity] = useState<(typeof SPOT_CITIES)[number]>('Nairobi');
+  const [chemistryTab, setChemistryTab] = useState<'speed-date' | 'vouch-double'>('speed-date');
+  const [speedDateChoice, setSpeedDateChoice] = useState<'idle' | 'keep' | 'pass'>('idle');
   const [brokenMedia, setBrokenMedia] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -96,6 +95,8 @@ export default function VeloLandingPage() {
   }
 
   const maxSlider = unit === 'km' ? 200 : 125;
+  const curatedCity = getCuratedSpotsForCity(selectedCity);
+  const citySpots = curatedCity.spots.slice(0, 3);
 
   if (standaloneRedirecting) {
     return (
@@ -116,22 +117,24 @@ export default function VeloLandingPage() {
 
           <nav className="lp-nav" aria-label="Primary">
             <a href="#how-it-works">How it works</a>
-            <a href="#explore">Explore</a>
-            <a href="#membership">Membership</a>
+            <a href="#date-spots">Date spots</a>
+            <a href="#membership">Fairness &amp; Gold</a>
             <a href="#stories">Stories</a>
           </nav>
 
           <div className="lp-header-cta">
-            <PWAInstallButton variant="header" label="Install app" />
+            <Link href="/auth?mode=signin" className="lp-header-signin">
+              Sign in
+            </Link>
             <Link href="/auth" className="lp-btn-primary">
-              Create account
+              Join free
             </Link>
           </div>
         </div>
       </header>
 
       <main>
-        {/* Real-Product Split Hero: single vivid CTA + live interactive VELO swipe deck */}
+        {/* Real-Product Split Hero */}
         <section className="lp-hero">
           <div className="lp-container lp-hero-grid">
             <div className="lp-hero-copy">
@@ -140,24 +143,26 @@ export default function VeloLandingPage() {
                 <span aria-hidden="true">·</span>
                 <span>Mombasa</span>
                 <span aria-hidden="true">·</span>
-                <span>Kisumu</span>
+                <span>Lagos</span>
                 <span aria-hidden="true">·</span>
                 <span>London</span>
+                <span aria-hidden="true">·</span>
+                <span>New York</span>
               </p>
 
               <h1 className="lp-hero-title">
-                Meet people worth the evening<span className="lp-accent-dot">.</span>
+                Real chemistry. Zero match graveyards<span className="lp-accent-dot">.</span>
               </h1>
 
               <p className="lp-hero-lead">
-                Thoughtful introductions shaped by your exact distance, age range, and relationship
-                goals. Complete a quick live video check to earn your verified tick, swipe naturally,
-                and talk privately once the interest is mutual.
+                Live 3D verification, free Verified-Only inbox protection, Tonight &amp; This Week
+                IRL windows, and 1-tap city date spots—built to turn mutual matches into real
+                in-person plans instead of dead chats.
               </p>
 
               <div className="lp-hero-actions">
                 <Link href="/auth" className="lp-btn-primary is-lg">
-                  Join VELO free
+                  Create free profile
                 </Link>
                 <Link href="/auth?mode=signin" className="lp-btn-signin is-quiet">
                   Sign in
@@ -166,11 +171,11 @@ export default function VeloLandingPage() {
               </div>
 
               <p className="lp-hero-footnote">
-                <span>18+ community</span>
+                <span>18+ verified community</span>
                 <span aria-hidden="true">·</span>
-                <span>Live video verification</span>
+                <span>$0 Verified-Only filter</span>
                 <span aria-hidden="true">·</span>
-                <span>Private mutual chat</span>
+                <span>Trusted contact safety check-ins</span>
               </p>
             </div>
 
@@ -179,28 +184,28 @@ export default function VeloLandingPage() {
             </div>
           </div>
 
-          {/* Full-width 4-column Fact Strip below Hero Split */}
+          {/* Full-width 4-column Outcome Fact Strip */}
           <div className="lp-container">
             <dl className="lp-fact-strip">
               <div className="lp-fact-item">
-                <dt>Distance control</dt>
-                <dd className="tabular-nums">1–200 km</dd>
-                <p>Exact radius enforcement in km or miles</p>
+                <dt>Verified-Only filter</dt>
+                <dd className="tabular-nums">$0 free</dd>
+                <p>Block unverified likes and bots without a paid tier</p>
               </div>
               <div className="lp-fact-item">
-                <dt>Messaging gate</dt>
-                <dd className="tabular-nums">Mutual only</dd>
-                <p>Zero unsolicited inbox clutter</p>
+                <dt>IRL intent windows</dt>
+                <dd className="tabular-nums">Tonight / Week</dd>
+                <p>See people actually free to meet up nearby first</p>
               </div>
               <div className="lp-fact-item">
-                <dt>Verified tick</dt>
-                <dd className="tabular-nums">Live video</dd>
-                <p>Automated camera liveness check in seconds</p>
+                <dt>Peak-hour chemistry</dt>
+                <dd className="tabular-nums">3 min audio</dd>
+                <p>8–10 PM opt-in voice speed dates before endless texting</p>
               </div>
               <div className="lp-fact-item">
-                <dt>Discovery modes</dt>
-                <dd className="tabular-nums">5 feeds</dd>
-                <p>For You, Double Date, Explore, Music, Recent</p>
+                <dt>Anti-ghosting focus</dt>
+                <dd className="tabular-nums">Active 5 cap</dd>
+                <p>48-hour Your Turn prompts &amp; 14-day ghost-card pruning</p>
               </div>
             </dl>
           </div>
@@ -210,63 +215,110 @@ export default function VeloLandingPage() {
         <section id="how-it-works" className="lp-section">
           <div className="lp-container">
             <div className="lp-section-head">
-              <p className="lp-kicker">How VELO works</p>
-              <h2 className="lp-section-title">Designed for unhurried chemistry.</h2>
+              <p className="lp-kicker">Why people switch to VELO</p>
+              <h2 className="lp-section-title">Built to get you off the app and onto a real table.</h2>
               <p className="lp-section-lead">
-                Every gesture, verification check, and preference translates directly into who
-                appears on your deck—no cluttered feeds, no ignored sliders.
+                Every safety tool stays free, inactive ghost profiles are quietly paused after 14
+                days, and matches move cleanly from voice or prompt to a vetted local spot.
               </p>
             </div>
 
             <div className="lp-bento">
-              {/* 01 — Real Product UI: Live 3D Verification Check (7 cols) */}
+              {/* 01 — Free Safety & 3D Liveness + Verified-Only Toggle Preview (7 cols) */}
               <article className="lp-bento-card is-span-7 is-photo-card">
-                <div className="lp-bento-media lp-ui-preview-stage" aria-label="Live 3D verification flow preview">
-                  <div className="lp-verify-preview">
-                    <div className="lp-verify-preview-frame">
-                      <div className="lp-verify-preview-ring" aria-hidden="true">
-                        <Image
-                          src={storyPortraitOne}
-                          alt="Live camera liveness check preview"
-                          fill
-                          sizes="160px"
-                          style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
-                          referrerPolicy="no-referrer"
-                        />
+                <div
+                  className="lp-bento-media lp-ui-preview-stage"
+                  aria-label="Live 3D verification and free Verified-Only toggle preview"
+                >
+                  <div className="lp-verify-stack">
+                    <div className="lp-verify-preview">
+                      <div className="lp-verify-preview-frame">
+                        <div className="lp-verify-preview-ring" aria-hidden="true">
+                          <Image
+                            src={storyPortraitOne}
+                            alt="Live camera liveness check preview"
+                            fill
+                            sizes="160px"
+                            style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <div className="lp-verify-preview-steps">
+                          <strong>10-second 3D camera check</strong>
+                          <span>1. Center face · 2. Turn left · 3. Smile</span>
+                          <small>Verified tick active · Raw video discarded immediately</small>
+                        </div>
                       </div>
-                      <div className="lp-verify-preview-steps">
-                        <strong>3-step camera liveness check</strong>
-                        <span>1. Center face · 2. Turn left · 3. Smile</span>
-                        <small>Verified tick active · Raw video discarded immediately</small>
+                    </div>
+
+                    <div className="lp-safety-controls-preview">
+                      <div className="lp-safety-toggle-row">
+                        <div>
+                          <strong>Verified-Only inbox &amp; deck ($0)</strong>
+                          <span>
+                            {verifiedOnlyPreview
+                              ? 'Active — only 3D-verified members can see or like you'
+                              : 'Off — open to all local profiles'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={verifiedOnlyPreview}
+                          aria-label="Preview free Verified-Only filter"
+                          className={`lp-switch${verifiedOnlyPreview ? ' is-on' : ''}`}
+                          onClick={() => setVerifiedOnlyPreview(prev => !prev)}
+                        >
+                          <span className="lp-switch-thumb" />
+                        </button>
                       </div>
+                      <p className="lp-safety-checkin-note">
+                        Trusted contact check-in: Confirming a Date Invite prepares a 1-tap WhatsApp
+                        / SMS venue &amp; time link automatically.
+                      </p>
                     </div>
                   </div>
                 </div>
                 <div className="lp-bento-body">
-                  <p className="lp-card-index tabular-nums">01. Real people &amp; natural gestures</p>
-                  <h3>Automated video verification paired with effortless left/right swiping.</h3>
+                  <p className="lp-card-index tabular-nums">01. Unpaywalled safety &amp; real people</p>
+                  <h3>Verified-Only protection is free for everyone—never locked behind Gold.</h3>
                   <p>
-                    The blue verified tick is earned through a live three-step camera check that
-                    verifies real movement and discards video immediately. Browse profiles by
-                    swiping left or right, tapping through photos, or using quick actions.
+                    Mainstream apps charge extra just to filter out bots and catfishes. On VELO, a
+                    quick 3D camera check earns your tick and unlocks free Verified-Only filtering
+                    plus automatic trusted-contact check-in links before any date.
                   </p>
                 </div>
               </article>
 
-              {/* 02 — Interactive Filter Demo Card (5 cols) */}
+              {/* 02 — Interactive Filter & IRL Window Sandbox (5 cols) */}
               <article className="lp-bento-card is-span-5 is-control-card">
                 <div className="lp-bento-body">
-                  <p className="lp-card-index tabular-nums">02. Real database filters</p>
-                  <h3>Preferences that actually take effect.</h3>
+                  <p className="lp-card-index tabular-nums">02. IRL windows &amp; exact filters</p>
+                  <h3>Meet people who are actually free this week.</h3>
                   <p>
-                    Choose your distance limit, age range, languages, lifestyle habits, and minimum
-                    photo count. Every change saves straight to your account and reshapes your live
-                    suggestions.
+                    Toggle a lightweight Tonight or This Week intent alongside strict km/mi radius
+                    and age controls so active, available people rise to the top of your deck.
                   </p>
                 </div>
 
                 <div className="lp-filter-sandbox" aria-label="Interactive preference example">
                   <div className="lp-sandbox-row">
+                    <span className="lp-sandbox-label">IRL availability</span>
+                    <div className="lp-sandbox-unit" role="group" aria-label="IRL availability window">
+                      {(['Tonight', 'This Week', 'Anytime'] as const).map(windowOption => (
+                        <button
+                          key={windowOption}
+                          type="button"
+                          className={irlWindow === windowOption ? 'is-active' : ''}
+                          onClick={() => setIrlWindow(windowOption)}
+                        >
+                          {windowOption}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="lp-sandbox-row is-spaced">
                     <span className="lp-sandbox-label">Maximum distance</span>
                     <div className="lp-sandbox-unit" role="group" aria-label="Distance unit">
                       <button
@@ -321,6 +373,7 @@ export default function VeloLandingPage() {
                       type="button"
                       role="switch"
                       aria-checked={strictRange}
+                      aria-label="Toggle strict distance range"
                       className={`lp-switch${strictRange ? ' is-on' : ''}`}
                       onClick={() => setStrictRange(prev => !prev)}
                     >
@@ -330,14 +383,14 @@ export default function VeloLandingPage() {
 
                   <p className="lp-sandbox-summary tabular-nums">
                     {strictRange
-                      ? `Only showing profiles aged ${ageBand} inside ${distance} ${unit}.`
-                      : `Prioritizing profiles aged ${ageBand} inside ${distance} ${unit} first.`}
+                      ? `Showing active ${irlWindow === 'Anytime' ? '' : `${irlWindow.toLowerCase()} `}profiles aged ${ageBand} strictly within ${distance} ${unit}.`
+                      : `Prioritizing ${irlWindow.toLowerCase()} availability aged ${ageBand} inside ${distance} ${unit}.`}
                   </p>
                 </div>
               </article>
 
-              {/* 03 — Explore Moods Card (5 cols) */}
-              <article id="explore" className="lp-bento-card is-span-5 is-photo-card">
+              {/* 03 — 1-Tap Curated City Date Spots (5 cols) */}
+              <article id="date-spots" className="lp-bento-card is-span-5 is-photo-card">
                 <div className="lp-bento-media is-compact">
                   {!brokenMedia.coffee ? (
                     <Image
@@ -354,49 +407,144 @@ export default function VeloLandingPage() {
                   )}
                 </div>
                 <div className="lp-bento-body">
-                  <p className="lp-card-index tabular-nums">03. Explore by mood</p>
-                  <h3>Start where you already share intent.</h3>
+                  <p className="lp-card-index tabular-nums">03. 1-tap curated city date spots</p>
+                  <h3>Skip 20 messages of “idk, where do you want to go?”</h3>
+
+                  <div className="lp-city-switcher" role="group" aria-label="Select city date spots">
+                    {SPOT_CITIES.map(city => (
+                      <button
+                        key={city}
+                        type="button"
+                        className={selectedCity === city ? 'is-active' : ''}
+                        onClick={() => setSelectedCity(city)}
+                      >
+                        {city}
+                      </button>
+                    ))}
+                  </div>
+
                   <ul className="lp-explore-list">
-                    {EXPLORE_MODES.map(item => (
-                      <li key={item.label}>
-                        <span>{item.label}</span>
-                        <span className="lp-explore-count tabular-nums">{item.count}</span>
+                    {citySpots.map(spot => (
+                      <li key={spot.id}>
+                        <div className="lp-spot-main">
+                          <strong>{spot.name}</strong>
+                          <span>
+                            {spot.neighborhood} · {spot.vibe}
+                          </span>
+                        </div>
+                        <span className="lp-explore-count tabular-nums">
+                          {spot.activity} · {spot.priceTier}
+                        </span>
                       </li>
                     ))}
                   </ul>
                   <Link href="/auth" className="lp-text-link lp-card-link">
-                    Join to explore categories ↗
+                    Send 1-tap date invites in {curatedCity.cityLabel} ↗
                   </Link>
                 </div>
               </article>
 
-              {/* 04 — Real Product UI: Mutual Chat & Date Invite Preview (7 cols) */}
+              {/* 04 — 3-Min Audio Speed Dates + Wingman Vouches & Double Dates (7 cols) */}
               <article className="lp-bento-card is-span-7 is-photo-card">
-                <div className="lp-bento-media lp-ui-preview-stage" aria-label="Mutual chat and date invite preview">
-                  <div className="lp-chat-preview">
-                    <div className="lp-chat-preview-head">
-                      <strong>Amara · Nairobi · 4 km</strong>
-                      <span>Mutual match</span>
+                <div
+                  className="lp-bento-media lp-ui-preview-stage is-tall"
+                  aria-label="Peak-hour audio speed dates and Wingman Vouch preview"
+                >
+                  <div className="lp-chemistry-stage">
+                    <div className="lp-chemistry-tabs" role="tablist" aria-label="Preview chemistry flows">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={chemistryTab === 'speed-date'}
+                        className={chemistryTab === 'speed-date' ? 'is-active' : ''}
+                        onClick={() => setChemistryTab('speed-date')}
+                      >
+                        8–10 PM Speed Date
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={chemistryTab === 'vouch-double'}
+                        className={chemistryTab === 'vouch-double' ? 'is-active' : ''}
+                        onClick={() => setChemistryTab('vouch-double')}
+                      >
+                        Wingman Vouch &amp; Double Date
+                      </button>
                     </div>
-                    <div className="lp-chat-preview-bubble is-them">
-                      Saw your Sunday gallery prompt—still hitting Westlands for espresso?
-                    </div>
-                    <div className="lp-chat-preview-bubble is-me">
-                      Always. Want to pick a spot for Saturday afternoon?
-                    </div>
-                    <div className="lp-chat-preview-invite">
-                      <strong>Date invite · Spring Valley Coffee</strong>
-                      <span>Saturday, 4:00 PM · Safe check-in link ready</span>
-                    </div>
+
+                    {chemistryTab === 'speed-date' ? (
+                      <div className="lp-chat-preview">
+                        <div className="lp-chat-preview-head">
+                          <strong>Voice Speed Date · Amara, 26</strong>
+                          <span className="tabular-nums">02:18 left</span>
+                        </div>
+                        <p className="lp-speed-sub">
+                          Westlands · Free Sat afternoon · 3D Verified
+                        </p>
+                        <div className="lp-speed-wave" aria-hidden="true">
+                          <span style={{ height: '38%' }} />
+                          <span style={{ height: '74%' }} />
+                          <span style={{ height: '56%' }} />
+                          <span style={{ height: '92%' }} />
+                          <span style={{ height: '48%' }} />
+                          <span style={{ height: '82%' }} />
+                          <span style={{ height: '60%' }} />
+                          <span style={{ height: '40%' }} />
+                          <span style={{ height: '86%' }} />
+                          <span style={{ height: '52%' }} />
+                        </div>
+                        <div className="lp-speed-actions">
+                          <button
+                            type="button"
+                            className={`lp-speed-btn is-keep${speedDateChoice === 'keep' ? ' is-selected' : ''}`}
+                            onClick={() => setSpeedDateChoice('keep')}
+                          >
+                            Keep match &amp; pick spot
+                          </button>
+                          <button
+                            type="button"
+                            className={`lp-speed-btn is-pass${speedDateChoice === 'pass' ? ' is-selected' : ''}`}
+                            onClick={() => setSpeedDateChoice('pass')}
+                          >
+                            Pass politely
+                          </button>
+                        </div>
+                        <p className="lp-speed-foot">
+                          {speedDateChoice === 'keep'
+                            ? 'Matched — Spring Valley Coffee invite unlocked with 48h Your Turn guard.'
+                            : speedDateChoice === 'pass'
+                              ? 'Passed kindly — queued up your next verified match.'
+                              : 'Both say Keep to open private chat + Active 5 focus protection.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="lp-chat-preview">
+                        <div className="lp-chat-preview-head">
+                          <strong>Friend Wingman Vouch</strong>
+                          <span>Verified peer blurb</span>
+                        </div>
+                        <blockquote className="lp-vouch-quote">
+                          “Best playlist curator in Nairobi, remembers your coffee order, and zero
+                          small talk.”
+                          <footer>— Wanjiku, Friend since 2021</footer>
+                        </blockquote>
+                        <div className="lp-chat-preview-invite">
+                          <strong>WhatsApp Double Date Invite · Ready</strong>
+                          <span>
+                            You + Sam × Amara + Maya · Botanica Kitchen, Saturday 5:30 PM
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="lp-bento-body">
-                  <p className="lp-card-index tabular-nums">04. Quiet inbox</p>
-                  <h3>Conversations open only when both people say yes.</h3>
+                  <p className="lp-card-index tabular-nums">04. Voice chemistry, vouches &amp; Active 5 focus</p>
+                  <h3>Hear the spark in 3 minutes. Bring real friends into the loop.</h3>
                   <p>
-                    See new matches in a dedicated top rail, attach an optional first impression
-                    when you like someone, and rely on built-in blocking, reporting, and active
-                    moderation tools whenever you need them.
+                    Skip week-long pen-pal threads with nightly 8–10 PM audio speed dates, ask 1–2
+                    trusted friends for a Wingman Vouch quote, share a 1-tap WhatsApp Double Date
+                    invite, and stay present with an optional Active 5 focus limit.
                   </p>
                 </div>
               </article>
@@ -404,7 +552,7 @@ export default function VeloLandingPage() {
           </div>
         </section>
 
-        {/* Obsidian Brand & Membership Band */}
+        {/* Obsidian Brand, Fairness & Membership Band */}
         <section id="membership" className="lp-dark-band">
           <div className="lp-container">
             <div className="lp-brand-showcase">
@@ -425,13 +573,13 @@ export default function VeloLandingPage() {
               </div>
 
               <div className="lp-brand-showcase-copy">
-                <p className="lp-kicker is-dark">Membership</p>
+                <p className="lp-kicker is-dark">Fairness &amp; Membership</p>
                 <h2 className="lp-section-title is-dark">
-                  Everything essential is free. Extra control lives in VELO Gold.
+                  Safety stays free. Good behavior earns weekly perks.
                 </h2>
                 <p className="lp-section-lead is-dark">
-                  No hidden micro-tiers or split add-ons. See Who Likes You, Unlimited Rewinds, and
-                  Super Likes sit together inside one straightforward package.
+                  Verified, responsive members earn free weekly Super Likes and Boosts just by
+                  showing up sincerely. VELO Gold exists strictly for time-saving power tools.
                 </p>
               </div>
             </div>
@@ -443,40 +591,64 @@ export default function VeloLandingPage() {
                   <span className="lp-tier-price tabular-nums">$0 / month</span>
                 </div>
                 <p className="lp-tier-desc">
-                  Join, verify your profile, match, and talk privately without paying to start a
-                  conversation.
+                  Everything needed for safe, real-world dating—including tools competitors put
+                  behind $30/month subscriptions.
                 </p>
                 <ul className="lp-tier-list">
-                  <li>Swipe left and right across your daily discovery deck</li>
-                  <li>Free live video verification for your blue verified tick</li>
-                  <li>Full km/mi distance, age, language, and lifestyle filters</li>
-                  <li>Access to Explore mood boards and Double Date view</li>
-                  <li>Unlimited private chat with every mutual match</li>
-                  <li>Profile privacy controls, block, and safety reporting</li>
+                  <li>
+                    <strong>Free Verified-Only toggle</strong> — only be seen by or match with
+                    3D-verified members
+                  </li>
+                  <li>
+                    <strong>IRL windows &amp; curated spots</strong> — Tonight / This Week intent +
+                    1-tap local date invites
+                  </li>
+                  <li>
+                    <strong>3-minute Audio Speed Dates</strong> — nightly 8–10 PM voice chemistry
+                    calls
+                  </li>
+                  <li>
+                    <strong>Wingman Vouches &amp; Double Dates</strong> — friend quotes + WhatsApp
+                    group invite links
+                  </li>
+                  <li>
+                    <strong>Trusted Contact Check-In</strong> — 1-tap safety link shared on every
+                    date confirmation
+                  </li>
+                  <li>
+                    <strong>Earnable weekly perks</strong> — verify &amp; reply reliably to earn free
+                    Super Likes and Boosts
+                  </li>
                 </ul>
               </div>
 
               <div className="lp-tier-col is-gold">
                 <div className="lp-tier-head">
                   <h3>VELO Gold</h3>
-                  <span className="lp-tier-price is-gold">All-in-one perks</span>
+                  <span className="lp-tier-price is-gold">Optional power tools</span>
                 </div>
                 <p className="lp-tier-desc">
-                  Built for members who want to save time and never miss a great introduction.
+                  For members who want instant clarity on admirers and travel-ahead control.
                 </p>
                 <ul className="lp-tier-list">
                   <li>
                     <strong>See Who Likes You</strong> — view every admirer clearly and match back
-                    instantly
+                    in one tap
                   </li>
                   <li>
-                    <strong>Unlimited Rewinds</strong> — bring back your last left swipe anytime
+                    <strong>Unlimited Rewinds</strong> — bring back an accidental pass anytime
                   </li>
                   <li>
-                    <strong>Super Likes</strong> — place your like at the very top of their queue
+                    <strong>Priority Super Likes &amp; Boosts</strong> — stand out immediately in
+                    high-intent local decks
                   </li>
-                  <li>Incognito visibility so only people you like can see your profile</li>
-                  <li>Live preference sync across web and mobile PWA</li>
+                  <li>
+                    <strong>Incognito mode</strong> — appear only to people you explicitly like
+                  </li>
+                  <li>
+                    <strong>Passport city switch</strong> — line up coffee or gallery dates before
+                    you land
+                  </li>
                 </ul>
                 <div className="lp-tier-action">
                   <Link href="/auth" className="lp-btn-gold">
@@ -488,12 +660,12 @@ export default function VeloLandingPage() {
           </div>
         </section>
 
-        {/* Proof — Member Stories */}
+        {/* Proof — Attributable Member Stories */}
         <section id="stories" className="lp-section">
           <div className="lp-container">
             <div className="lp-section-head">
               <p className="lp-kicker">Member notes</p>
-              <h2 className="lp-section-title">Less scrolling. Better first dates.</h2>
+              <h2 className="lp-section-title">Less scrolling. More real Saturday plans.</h2>
             </div>
 
             <div className="lp-stories-grid">
@@ -546,17 +718,17 @@ export default function VeloLandingPage() {
               <div className="lp-closing-scrim" aria-hidden="true" />
               <div className="lp-closing-copy">
                 <p className="lp-kicker is-dark">Ready when you are</p>
-                <h2>Make room for someone real.</h2>
+                <h2>Meet someone worth your week.</h2>
                 <p>
-                  Set up your profile in two minutes, verify with a quick video check, and meet
-                  people who match your intent.
+                  Build your profile in two minutes, complete a 10-second 3D check, and start with
+                  verified people who actually show up.
                 </p>
                 <div className="lp-closing-actions">
                   <Link href="/auth" className="lp-btn-light">
-                    Create your profile
+                    Create profile
                   </Link>
                   <PWAInstallButton variant="closing" label="Install app" />
-                  <Link href="/auth?mode=signin" className="lp-btn-signin is-closing">
+                  <Link href="/auth?mode=signin" className="lp-text-link is-light">
                     Sign in ↗
                   </Link>
                 </div>
@@ -566,7 +738,7 @@ export default function VeloLandingPage() {
         </section>
       </main>
 
-      {/* Quiet Editorial Footer */}
+      {/* Quiet Footer */}
       <footer className="lp-footer">
         <div className="lp-container lp-footer-inner">
           <Link href="/" className="lp-brand-link" aria-label="VELO Home">
@@ -584,9 +756,9 @@ export default function VeloLandingPage() {
           <p className="lp-footer-meta">
             <span>© 2026 VELO</span>
             <span aria-hidden="true">·</span>
-            <span>18+ community</span>
+            <span>18+ verified community</span>
             <span aria-hidden="true">·</span>
-            <span>Block &amp; report protected</span>
+            <span>Safety check-ins &amp; moderation</span>
           </p>
         </div>
       </footer>

@@ -21,6 +21,12 @@ import {
   writeLocalState,
   type VeloSettingsState,
 } from '@/lib/velo-local';
+import { getCuratedSpotsForCity, type CuratedDateSpot } from '@/lib/curated-date-spots';
+import {
+  buildSmsShareUrl,
+  buildWhatsAppShareUrl,
+  generateQuietThreadIcebreaker,
+} from '@/lib/social-helpers';
 
 type Message = {
   id: string;
@@ -102,46 +108,10 @@ const DATE_ACTIVITIES = [
   'Game Night',
 ] as const;
 
-const CURATED_DATE_SPOTS: Record<string, string[]> = {
-  nairobi: [
-    'Spring Valley Coffee, Westlands',
-    'The Alchemist, Westlands',
-    'Cultiva Farm, Karen',
-    'Karura Forest Cafe',
-  ],
-  mombasa: [
-    'Tamarind Dhow, Nyali',
-    'Café Mocha, Nyali',
-    'Forodhani Courtyard, Old Town',
-  ],
-  kisumu: [
-    'Dunga Hill Camp',
-    'Kiboko Bay Bistro',
-    'Milimani Coffee House',
-  ],
-  london: [
-    'Monmouth Coffee, Borough',
-    'Dishoom, Shoreditch',
-    'Southbank Book Market',
-  ],
-  'new york': [
-    'Stumptown Roasters, Village',
-    'Brooklyn Botanic Walk',
-    'Bryant Park Cafe',
-  ],
-  default: [
-    'Neighborhood specialty coffee shop',
-    'Botanical garden walk',
-    'Courtyard bistro',
-  ],
-};
-
-function getCuratedSpotsForCity(city?: string | null): string[] {
-  const key = (city ?? '').trim().toLowerCase();
-  for (const [k, spots] of Object.entries(CURATED_DATE_SPOTS)) {
-    if (k !== 'default' && key.includes(k)) return spots;
-  }
-  return CURATED_DATE_SPOTS.default;
+function mapSpotActivityToForm(activity: CuratedDateSpot['activity']): string {
+  if (activity === 'Walk' || activity === 'Gallery') return 'Gallery / Walk';
+  if (activity === 'Activity') return 'Game Night';
+  return activity;
 }
 
 const VIBE_CHECK_MAX_SECONDS = 300;
@@ -278,6 +248,8 @@ export default function ConversationPage() {
   const [busySafetyId, setBusySafetyId] = useState<string | null>(null);
   const [busyFeedbackId, setBusyFeedbackId] = useState<string | null>(null);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
+  const [icebreakerDismissed, setIcebreakerDismissed] = useState(false);
+  const [openIcebreakerFromUrl, setOpenIcebreakerFromUrl] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [reportOpen, setReportOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
@@ -289,6 +261,12 @@ export default function ConversationPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setOpenIcebreakerFromUrl(new URLSearchParams(window.location.search).get('icebreaker') === '1');
+    }
+  }, []);
 
   // 5-minute Audio / Video Vibe Check WebRTC state
   const [callState, setCallState] = useState<VibeCallState>('idle');
@@ -1403,6 +1381,52 @@ export default function ConversationPage() {
     }
   }
 
+  async function sendCuratedSpotInvite(spot: CuratedDateSpot) {
+    if (!userId || !matchId || busyDate) return;
+    const parsedWhen = new Date(dateWhen);
+    const whenIso = Number.isNaN(parsedWhen.getTime())
+      ? new Date(defaultDateTimeValue()).toISOString()
+      : parsedWhen.toISOString();
+    setBusyDate(true);
+    setError('');
+    try {
+      const placeLabel = `${spot.name}, ${spot.neighborhood}`;
+      const { data, error: inviteError } = await createClient()
+        .from('date_invites')
+        .insert({
+          match_id: matchId,
+          sender_id: userId,
+          activity: mapSpotActivityToForm(spot.activity),
+          place: placeLabel,
+          proposed_at: whenIso,
+          note: dateNote.trim().slice(0, 240) || spot.suggestedNote,
+        })
+        .select('*')
+        .single();
+      if (inviteError) throw inviteError;
+      const created = data as DateInvite;
+      setDateInvites(curr => (curr.some(i => i.id === created.id) ? curr : [...curr, created]));
+      setDatePlace('');
+      setDateNote('');
+      setDateWhen(defaultDateTimeValue());
+      setDateSheetOpen(false);
+      setNotice(`Date invite sent for ${spot.name}!`);
+      void triggerPushNotification(
+        {
+          type: 'date_invite',
+          match_id: matchId,
+          invite_id: created.id,
+          preview: created.place,
+        },
+        accessTokenRef.current
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not send curated date invite.');
+    } finally {
+      setBusyDate(false);
+    }
+  }
+
   async function respondToDateInvite(inviteId: string, nextStatus: 'accepted' | 'declined' | 'cancelled') {
     if (!userId || busyInviteId) return;
     setBusyInviteId(inviteId);
@@ -1414,8 +1438,30 @@ export default function ConversationPage() {
       });
       if (rpcError) throw rpcError;
       if (data) {
-        const updated = data as DateInvite;
+        const rawPayload = data as DateInvite & { auto_checkin?: DateSafetyCheckinItem | null };
+        const autoCheckin = rawPayload.auto_checkin ?? null;
+        const updated: DateInvite = {
+          id: rawPayload.id,
+          match_id: rawPayload.match_id,
+          sender_id: rawPayload.sender_id,
+          activity: rawPayload.activity,
+          place: rawPayload.place,
+          proposed_at: rawPayload.proposed_at,
+          note: rawPayload.note ?? null,
+          status: rawPayload.status,
+          responder_id: rawPayload.responder_id ?? null,
+          created_at: rawPayload.created_at,
+          updated_at: rawPayload.updated_at,
+        };
         setDateInvites(curr => curr.map(i => (i.id === updated.id ? updated : i)));
+        if (autoCheckin?.token) {
+          setDateCheckinsByInvite(curr => ({ ...curr, [updated.id]: autoCheckin }));
+          setNotice(
+            settings.trustedContactName
+              ? `Date confirmed — trusted contact check-in prepared for ${settings.trustedContactName}.`
+              : 'Date confirmed — your safe check-in link is ready below.'
+          );
+        }
         if (nextStatus === 'accepted' || nextStatus === 'declined') {
           void triggerPushNotification(
             {
@@ -1763,6 +1809,24 @@ export default function ConversationPage() {
       ? 'Muted'
       : [person?.city, person?.is_verified ? 'Verified' : null].filter(Boolean).join(' · ') || 'View profile';
 
+  const lastThreadMessage = messages.length > 0 ? messages[messages.length - 1] : null;
+  const quietHours = lastThreadMessage
+    ? (nowMs - new Date(lastThreadMessage.created_at).getTime()) / (60 * 60 * 1000)
+    : 0;
+  const isQuiet48h = Boolean(lastThreadMessage && quietHours >= 48);
+  const showIcebreakerBanner =
+    Boolean(person) && !icebreakerDismissed && (isQuiet48h || openIcebreakerFromUrl);
+  const smartIcebreaker = person
+    ? generateQuietThreadIcebreaker({
+        firstName,
+        city: person.city,
+        interests: person.interests,
+        relationshipGoal: personLookingFor || null,
+        lastMessageBody: lastThreadMessage?.body ?? null,
+      })
+    : '';
+  const curatedCitySpots = person ? getCuratedSpotsForCity(person.city) : null;
+
   return (
     <div
       className="dm-screen"
@@ -2060,6 +2124,12 @@ export default function ConversationPage() {
                           const checkin = dateCheckinsByInvite[invite.id];
                           const feedback = dateFeedbackByInvite[invite.id];
                           const isPast = new Date(invite.proposed_at).getTime() < nowMs;
+                          const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                          const checkinUrl = checkin ? `${origin}/checkin/${checkin.token}` : '';
+                          const trustedName = settings.trustedContactName || checkin?.contact_label || 'trusted contact';
+                          const checkInText = checkin
+                            ? `VELO Safe Date Check-In: Meeting ${firstName} for ${invite.activity} at ${invite.place} (${formatDateInviteTime(invite.proposed_at)}). Live status: ${checkinUrl}`
+                            : '';
                           return (
                             <>
                               <div className="dm-checkin-bar">
@@ -2072,9 +2142,29 @@ export default function ConversationPage() {
                                   {busySafetyId === invite.id
                                     ? 'Preparing…'
                                     : checkin
-                                      ? 'Copy safety link'
-                                      : 'Share safe check-in'}
+                                      ? 'Copy check-in link'
+                                      : settings.trustedContactName
+                                        ? `Prepare check-in (${settings.trustedContactName})`
+                                        : 'Prepare safe check-in'}
                                 </button>
+                                {checkin && (
+                                  <>
+                                    <a
+                                      href={buildWhatsAppShareUrl(checkInText, settings.trustedContactPhone)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="dm-checkin-btn v4-whatsapp-link"
+                                    >
+                                      WhatsApp {trustedName} ↗
+                                    </a>
+                                    <a
+                                      href={buildSmsShareUrl(checkInText, settings.trustedContactPhone)}
+                                      className="dm-checkin-btn"
+                                    >
+                                      SMS ↗
+                                    </a>
+                                  </>
+                                )}
                                 {checkin && !checkin.safe_confirmed_at && (
                                   <button
                                     type="button"
@@ -2089,6 +2179,12 @@ export default function ConversationPage() {
                                   <span className="dm-checkin-confirmed">Safe check-in confirmed ✓</span>
                                 )}
                               </div>
+                              {checkin && (settings.trustedContactName || settings.trustedContactPhone) && (
+                                <p className="v4-trusted-checkin-note">
+                                  Auto-armed for {settings.trustedContactName || 'Trusted contact'}
+                                  {settings.trustedContactPhone ? ` (${settings.trustedContactPhone})` : ''} · 1-tap WhatsApp or SMS above
+                                </p>
+                              )}
 
                               {isPast &&
                                 (feedback ? (
@@ -2317,6 +2413,57 @@ export default function ConversationPage() {
                       {starter}
                     </button>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {showIcebreakerBanner && smartIcebreaker && (
+              <div className="v4-icebreaker-banner" role="region" aria-label="Revive quiet thread">
+                <div className="v4-icebreaker-head">
+                  <strong>
+                    {isQuiet48h
+                      ? `Thread quiet ${Math.max(48, Math.floor(quietHours))}h — spark a real plan`
+                      : `Smart opener for ${firstName}`}
+                  </strong>
+                  <button
+                    type="button"
+                    className="v4-icebreaker-close"
+                    onClick={() => setIcebreakerDismissed(true)}
+                    aria-label="Dismiss smart icebreaker"
+                  >
+                    ×
+                  </button>
+                </div>
+                <p className="v4-icebreaker-quote">“{smartIcebreaker}”</p>
+                <div className="v4-icebreaker-actions">
+                  <button
+                    type="button"
+                    className="dm-date-btn is-accept"
+                    onClick={() => {
+                      setDraft(smartIcebreaker);
+                      setIcebreakerDismissed(true);
+                      composerRef.current?.focus();
+                    }}
+                  >
+                    Use in reply
+                  </button>
+                  <button
+                    type="button"
+                    className="dm-date-btn"
+                    onClick={() => {
+                      setIcebreakerDismissed(true);
+                      void deliverMessage(smartIcebreaker, false);
+                    }}
+                  >
+                    Send now
+                  </button>
+                  <button
+                    type="button"
+                    className="dm-date-btn"
+                    onClick={() => setDateSheetOpen(true)}
+                  >
+                    Pick city date spot
+                  </button>
                 </div>
               </div>
             )}
@@ -2570,6 +2717,50 @@ export default function ConversationPage() {
               Send a low-pressure invite right inside your thread so both of you can confirm the plan.
             </p>
             <form className="dm-date-form" onSubmit={proposeDateInvite}>
+              {curatedCitySpots && (
+                <div className="v4-spots-section">
+                  <div className="v4-spots-header">
+                    <strong>1-Tap Curated Spots · {curatedCitySpots.cityLabel}</strong>
+                    <span>Vetted low-pressure spots</span>
+                  </div>
+                  <div className="v4-spots-grid" aria-label="Curated first-date spots">
+                    {curatedCitySpots.spots.map(spot => (
+                      <div key={spot.id} className="v4-spot-card">
+                        <div className="v4-spot-top">
+                          <div>
+                            <strong>{spot.name}</strong>
+                            <span>{spot.neighborhood} · {spot.activity}</span>
+                          </div>
+                          <span className="v4-spot-price">{spot.priceTier}</span>
+                        </div>
+                        <p className="v4-spot-vibe">{spot.vibe}</p>
+                        <div className="v4-spot-actions">
+                          <button
+                            type="button"
+                            className="dm-date-btn is-accept"
+                            disabled={busyDate}
+                            onClick={() => void sendCuratedSpotInvite(spot)}
+                          >
+                            {busyDate ? 'Sending…' : '1-Tap Invite'}
+                          </button>
+                          <button
+                            type="button"
+                            className="dm-date-btn"
+                            onClick={() => {
+                              setDateActivity(mapSpotActivityToForm(spot.activity));
+                              setDatePlace(`${spot.name}, ${spot.neighborhood}`);
+                              setDateNote(spot.suggestedNote);
+                            }}
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="dm-date-activity-row" role="group" aria-label="Activity">
                 {DATE_ACTIVITIES.map(act => (
                   <button
@@ -2579,18 +2770,6 @@ export default function ConversationPage() {
                     onClick={() => setDateActivity(act)}
                   >
                     {act}
-                  </button>
-                ))}
-              </div>
-              <div className="dm-spots-row" aria-label="Curated first-date spots">
-                {getCuratedSpotsForCity(person.city).map(spot => (
-                  <button
-                    key={spot}
-                    type="button"
-                    className="dm-spot-chip"
-                    onClick={() => setDatePlace(spot)}
-                  >
-                    {spot}
                   </button>
                 ))}
               </div>

@@ -512,7 +512,7 @@ export default function PreferencesSheet({
               onClick={() => onChange({ ...prefs, verifiedOnly: !prefs.verifiedOnly })}
             >
               <span className="pref-chip-ico"><PrefChipIcon name="Verified" /></span>
-              <span>Verified Only</span>
+              <span>Verified Only · Free</span>
               <span className="pref-chip-plus" aria-hidden="true">{prefs.verifiedOnly ? '✓' : '+'}</span>
             </button>
             <button

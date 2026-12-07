@@ -21,6 +21,8 @@ export type ExplorePersonCardItem = {
   verified?: boolean;
   boosted?: boolean;
   firstImpression?: string | null;
+  replyBadge?: string | null;
+  freeTonightLabel?: string | null;
 };
 
 type QuickFilter = 'all' | 'active' | 'nearby' | 'photos';
@@ -366,11 +368,18 @@ export default function ExplorePeopleGrid({
                   )}
 
                   <div className="exp-person-top-meta">
-                    {person.isActiveNow ? (
+                    {person.freeTonightLabel ? (
+                      <span className="exp-live-tag v4-exp-irl-tag">
+                        <span className="exp-live-dot" aria-hidden="true" />
+                        {person.freeTonightLabel}
+                      </span>
+                    ) : person.isActiveNow ? (
                       <span className="exp-live-tag">
                         <span className="exp-live-dot" aria-hidden="true" />
-                        Active
+                        Active{person.replyBadge ? ` · ${person.replyBadge}` : ''}
                       </span>
+                    ) : person.replyBadge ? (
+                      <span className="exp-live-tag">{person.replyBadge}</span>
                     ) : (
                       <span />
                     )}
