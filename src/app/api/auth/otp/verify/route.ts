@@ -9,8 +9,8 @@ function json(body: Record<string, unknown>, status = 200) {
 }
 
 async function findUserByEmail(admin: ReturnType<typeof getAdminClient>, email: string) {
-  for (let page = 1; page <= 20; page += 1) {
-    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+  for (let page = 1; page <= 100; page += 1) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 100 });
     if (error) throw error;
     const user = data.users.find(item => item.email?.toLowerCase() === email);
     if (user) return user;
