@@ -455,10 +455,10 @@ function DiscoverContent() {
         if (initial) {
           void Promise.all([
             loadMemberSettings(supabase, session.user.id).catch(() => null),
-            supabase.rpc('get_first_impressions_remaining').catch(() => ({ data: 5, error: null })),
-            supabase.rpc('has_gold_access').catch(() => ({ data: false, error: true })),
-            supabase.rpc('get_my_membership_tier').catch(() => ({ data: 'free', error: true })),
-            supabase.rpc('get_my_double_date_crew').catch(() => ({ data: null, error: true })),
+            Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
+            Promise.resolve(supabase.rpc('has_gold_access')).catch(() => ({ data: false, error: true })),
+            Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
+            Promise.resolve(supabase.rpc('get_my_double_date_crew')).catch(() => ({ data: null, error: true })),
           ]).then(([memberSettings, impressionsResult, goldEntitlementResult, tierResult, crewResult]) => {
             if (reqId !== feedRequestSeq.current) return;
 
