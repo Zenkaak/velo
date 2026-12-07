@@ -18,6 +18,7 @@ import { ProfilePageSkeleton, SettingsSkeleton } from '@/components/VeloLoader';
 import MyPhotosEditor from '@/components/MyPhotosEditor';
 import { isOptimizableImageUrl, optimizePhotoFile } from '@/lib/image-optimize';
 import { VOICE_INTROS_BUCKET, formatVoiceDuration, isSafeAudioUrl } from '@/lib/chat-media';
+import { applyAppearanceTheme } from '@/lib/theme';
 import type { HighlightPickerKey, InterestTabKey } from '@/components/InterestTabsSheet';
 import {
   DEFAULT_PREFS,
@@ -172,6 +173,11 @@ export default function ProfilePage() {
   const voiceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const voiceSecondsRef = useRef(0);
 
+  const [paymentBanner, setPaymentBanner] = useState<{
+    tone: 'pending' | 'success' | 'error';
+    text: string;
+  } | null>(null);
+
   useEffect(() => {
     setMounted(true);
     setMaxBirthDate(eighteenYearsAgo());
@@ -179,6 +185,80 @@ export default function ProfilePage() {
     if (params.get('verify') === '1') {
       setVerifyModalOpen(true);
     }
+    if (params.get('payment') !== 'processing') return;
+
+    const ref = params.get('reference') || '';
+    window.history.replaceState({}, '', window.location.pathname);
+    setPaymentBanner({
+      tone: 'pending',
+      text: 'Confirming your VELO payment… Your perks will unlock automatically in a few seconds.',
+    });
+
+    let active = true;
+    let attempts = 0;
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const supabase = createClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!active || !session?.access_token) return;
+
+        if (ref) {
+          const res = await fetch(`/api/payments/paystack/status?reference=${encodeURIComponent(ref)}`, {
+            headers: { Authorization: `Bearer ${session.access_token}` },
+            cache: 'no-store',
+          });
+          const body = (await res.json().catch(() => ({}))) as { status?: string; error?: string };
+          if (!active) return;
+          if (body.status === 'succeeded') {
+            const { data: tierData } = await supabase.rpc('get_my_membership_tier');
+            if (tierData === 'plus' || tierData === 'gold' || tierData === 'platinum') {
+              setVerifiedTier(tierData);
+            }
+            setPaymentBanner({
+              tone: 'success',
+              text: 'Payment confirmed! Your VELO membership and perks are now active.',
+            });
+            return;
+          }
+          if (body.status === 'failed' || body.status === 'cancelled') {
+            setPaymentBanner({
+              tone: 'error',
+              text: 'Payment was not completed. No charges were applied.',
+            });
+            return;
+          }
+        } else {
+          const { data: tierData } = await supabase.rpc('get_my_membership_tier');
+          if (!active) return;
+          if (tierData === 'plus' || tierData === 'gold' || tierData === 'platinum') {
+            setVerifiedTier(tierData);
+            setPaymentBanner({
+              tone: 'success',
+              text: `VELO ${tierData.charAt(0).toUpperCase() + tierData.slice(1)} is active on your account.`,
+            });
+            return;
+          }
+        }
+
+        if (attempts < 6 && active) {
+          window.setTimeout(() => void poll(), 2500);
+        } else if (active) {
+          setPaymentBanner({
+            tone: 'pending',
+            text: 'Payment is still processing. Refresh this page in a moment if your perks have not updated yet.',
+          });
+        }
+      } catch {
+        // Retry quietly
+      }
+    };
+    void poll();
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -486,6 +566,7 @@ export default function ProfilePage() {
         const initialExtras = normalizeProfileExtras(memberSettings?.profile_extras ?? DEFAULT_PROFILE_EXTRAS);
         setPrefs(initialPrefs);
         setSettings(initialSettings);
+        applyAppearanceTheme(initialSettings.appearance);
         setExtras(initialExtras);
         setPreviewError(false);
         setBrokenExtraUrls({});
@@ -962,6 +1043,7 @@ export default function ProfilePage() {
                   ? { ...next, visibility: 'standard' as const }
                   : next;
               setSettings(sanitizedSettings);
+              applyAppearanceTheme(sanitizedSettings.appearance);
               if (!profile?.id) {
                 setMessage('Sign in again before changing settings.');
                 return;
@@ -1072,6 +1154,27 @@ export default function ProfilePage() {
           </>
         ) : (
           <>
+          {paymentBanner && (
+            <div
+              className={
+                paymentBanner.tone === 'error'
+                  ? 'banner-error'
+                  : 'velo-payment-status-banner'
+              }
+              role="status"
+              style={{ marginBottom: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+            >
+              <span>{paymentBanner.text}</span>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setPaymentBanner(null)}
+                aria-label="Dismiss payment status"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           <div className="profile-studio-shell">
             <aside className="profile-studio-rail" aria-label="Profile overview">
               <section className="profile-hero-card">

@@ -239,25 +239,27 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
         </div>
       </header>
 
-      <nav className={`mobile-tabbar${darkClass}`} aria-label="Mobile navigation">
-        {navItems.map(item => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={item.active ? 'mobile-tab active' : 'mobile-tab'}
-          >
-            <span className="mobile-tab-icon">
-              <TabIcon name={item.icon} filled={item.active} />
-              {item.badge && item.badge > 0 ? (
-                <span className="mobile-tab-count tabular-nums">
-                  {item.badge > 99 ? '99+' : item.badge}
-                </span>
-              ) : null}
-            </span>
-            <span>{item.label}</span>
-          </Link>
-        ))}
-      </nav>
+      {!pathname.startsWith('/messages/') && (
+        <nav className={`mobile-tabbar${darkClass}`} aria-label="Mobile navigation">
+          {navItems.map(item => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={item.active ? 'mobile-tab active' : 'mobile-tab'}
+            >
+              <span className="mobile-tab-icon">
+                <TabIcon name={item.icon} filled={item.active} />
+                {item.badge && item.badge > 0 ? (
+                  <span className="mobile-tab-count tabular-nums">
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                ) : null}
+              </span>
+              <span>{item.label}</span>
+            </Link>
+          ))}
+        </nav>
+      )}
     </>
   );
 }

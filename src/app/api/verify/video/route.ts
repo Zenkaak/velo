@@ -1,11 +1,132 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+
+export const runtime = 'nodejs';
 
 const REQUIRED_ENGINE = 'mediapipe_face_landmarker';
 const REQUIRED_VERIFIER_VERSION = 2;
 const REQUIRED_LANDMARKS = 478;
+const EPHEMERAL_VERIFY_SECRET = randomBytes(32).toString('hex');
+const usedChallengeNonces = new Map<string, number>();
+
+type PoseStep = 'center' | 'turnLeft' | 'turnRight' | 'smile';
+
+function getVerifySigningSecret(): string {
+  return (
+    process.env.VIDEO_VERIFY_SECRET?.trim() ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    EPHEMERAL_VERIFY_SECRET
+  );
+}
+
+function signChallengePayload(payloadB64: string): string {
+  return createHmac('sha256', getVerifySigningSecret()).update(payloadB64).digest('base64url');
+}
+
+function verifyChallengeToken(
+  token: string,
+  expectedUserId: string
+): { nonce: string; poseOrder: PoseStep[]; issuedAt: number } | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return null;
+
+  const expectedSig = signChallengePayload(payloadB64);
+  const a = Buffer.from(expectedSig, 'utf8');
+  const b = Buffer.from(sigB64, 'utf8');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      sub?: string;
+      nonce?: string;
+      issuedAt?: number;
+      expiresAt?: number;
+      poseOrder?: PoseStep[];
+    };
+    const now = Date.now();
+    if (
+      parsed.sub !== expectedUserId ||
+      typeof parsed.nonce !== 'string' ||
+      !/^[a-f0-9]{32}$/.test(parsed.nonce) ||
+      typeof parsed.issuedAt !== 'number' ||
+      typeof parsed.expiresAt !== 'number' ||
+      now > parsed.expiresAt ||
+      !Array.isArray(parsed.poseOrder) ||
+      parsed.poseOrder.length !== 4
+    ) {
+      return null;
+    }
+    const existing = usedChallengeNonces.get(parsed.nonce);
+    if (existing && existing > now) return null;
+    return {
+      nonce: parsed.nonce,
+      poseOrder: parsed.poseOrder,
+      issuedAt: parsed.issuedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function GET(request: NextRequest) {
+  const authorization = request.headers.get('authorization') ?? '';
+  const token = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+  if (!token) {
+    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+  }
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) {
+    return NextResponse.json({ error: 'Verification service is not configured.' }, { status: 503 });
+  }
+
+  const supabase = createClient(url, key, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser(token);
+  if (authError || !user) {
+    return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
+  }
+
+  const limit = checkRateLimit(`verify-challenge:${user.id}:${getClientIp(request.headers)}`, 20, 10 * 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many verification attempts. Please wait a few minutes.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+    );
+  }
+
+  const turnLeftFirst = randomBytes(1)[0] >= 128;
+  const poseOrder: PoseStep[] = turnLeftFirst
+    ? ['center', 'turnLeft', 'turnRight', 'smile']
+    : ['center', 'turnRight', 'turnLeft', 'smile'];
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 180_000;
+  const nonce = randomBytes(16).toString('hex');
+  const payloadB64 = Buffer.from(
+    JSON.stringify({ sub: user.id, nonce, issuedAt, expiresAt, poseOrder }),
+    'utf8'
+  ).toString('base64url');
+  const challengeToken = `${payloadB64}.${signChallengePayload(payloadB64)}`;
+
+  return NextResponse.json(
+    { challengeToken, poseOrder, expiresAt },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
+}
 
 type VerificationPayload = {
+  challengeToken?: string;
+  poseOrder?: string[];
   startedAt?: number;
   durationMs?: number;
   framesSampled?: number;
@@ -88,12 +209,48 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
   }
 
+  const verifyLimit = checkRateLimit(`verify-submit:${user.id}:${getClientIp(request.headers)}`, 12, 10 * 60_000);
+  if (!verifyLimit.allowed) {
+    return NextResponse.json(
+      { verified: false, reason: 'Too many verification attempts. Please wait a few minutes and retry.' },
+      { status: 429, headers: { 'Retry-After': String(verifyLimit.retryAfterSeconds) } }
+    );
+  }
+
   let body: VerificationPayload;
   try {
     body = (await request.json()) as VerificationPayload;
   } catch {
     return NextResponse.json({ error: 'Invalid verification payload.' }, { status: 400 });
   }
+
+  const challenge = typeof body.challengeToken === 'string'
+    ? verifyChallengeToken(body.challengeToken.trim(), user.id)
+    : null;
+  if (!challenge) {
+    return NextResponse.json(
+      { verified: false, reason: 'Verification challenge expired or invalid. Please start a fresh live check.' },
+      { status: 422 }
+    );
+  }
+  const submittedOrder = Array.isArray(body.poseOrder) ? body.poseOrder : [];
+  if (
+    submittedOrder.length !== 4 ||
+    submittedOrder.some((step, idx) => step !== challenge.poseOrder[idx])
+  ) {
+    return NextResponse.json(
+      { verified: false, reason: 'Pose sequence did not match the issued live check. Please retry.' },
+      { status: 422 }
+    );
+  }
+
+  const nowTs = Date.now();
+  if (usedChallengeNonces.size > 2000) {
+    for (const [k, exp] of usedChallengeNonces.entries()) {
+      if (exp <= nowTs) usedChallengeNonces.delete(k);
+    }
+  }
+  usedChallengeNonces.set(challenge.nonce, nowTs + 300_000);
 
   const startedAt = typeof body.startedAt === 'number' && Number.isFinite(body.startedAt) ? body.startedAt : 0;
   const durationMs = clampInt(body.durationMs, 0, 600_000);

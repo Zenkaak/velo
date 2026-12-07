@@ -3,6 +3,7 @@ import { Figtree, Lora } from 'next/font/google';
 import Script from 'next/script';
 import PWABootstrap from '@/components/PWABootstrap';
 import PushNotificationBootstrap from '@/components/PushNotificationBootstrap';
+import ThemeBootstrap from '@/components/ThemeBootstrap';
 import './globals.css';
 
 const figtree = Figtree({
@@ -56,9 +57,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${figtree.variable} ${lora.variable}`}>
+    <html lang="en" className={`${figtree.variable} ${lora.variable}`} suppressHydrationWarning>
       <body className={figtree.className}>
         <Script src="/pwa-capture.js" strategy="beforeInteractive" />
+        <ThemeBootstrap />
         <PWABootstrap />
         <PushNotificationBootstrap />
         {children}

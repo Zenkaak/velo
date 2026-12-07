@@ -23,6 +23,8 @@ import {
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import { triggerPushNotification } from '@/lib/push-client';
 import { getPostSignOutPath } from '@/lib/pwa-install';
+import { applyAppearanceTheme } from '@/lib/theme';
+import OnboardingWizard from '@/components/OnboardingWizard';
 import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet, SuperLikesSheet, TierPerksSheet, type DoubleDateCrewData } from '@/components/SwipeExtrasModals';
 import { SwipeDeckSkeleton, VeloInlineSpinner, VeloSyncPill } from '@/components/VeloLoader';
 import {
@@ -266,6 +268,7 @@ function DiscoverContent() {
   const likeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [reportingPerson, setReportingPerson] = useState<Member | null>(null);
   const [blockingPerson, setBlockingPerson] = useState<Member | null>(null);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
 
   const boostActive = Boolean(
     boostExpiresAt && Number.isFinite(new Date(boostExpiresAt).getTime()) && new Date(boostExpiresAt).getTime() > nowTs
@@ -419,6 +422,7 @@ function DiscoverContent() {
           lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
           setPrefs(initialPrefs);
           setSettings(initialSettings);
+          applyAppearanceTheme(initialSettings.appearance);
           setProfileExtras(initialExtras);
           setFriends(initialFriends);
           if (!memberSettings) {
@@ -883,21 +887,7 @@ function DiscoverContent() {
     async (person: Member, openerMessage?: string, priorityLabel?: string, targetContext?: string) => {
       if (!myProfile || pendingSwipeIds.current.has(person.id)) return;
       if (!myProfile.is_complete) {
-        const { data: ownProfile } = await createClient()
-          .from('profiles')
-          .select('display_name, birth_date, gender, interested_in, city, bio, avatar_url')
-          .eq('id', memberIdRef.current)
-          .maybeSingle();
-        const missing: string[] = [];
-        if (!ownProfile?.display_name?.trim()) missing.push('Your name');
-        if (!ownProfile?.birth_date) missing.push('Date of birth');
-        if (!ownProfile?.gender) missing.push('Gender');
-        if (!Array.isArray(ownProfile?.interested_in) || !ownProfile.interested_in.length) missing.push('Who you want to meet');
-        if (!ownProfile?.city?.trim()) missing.push('City');
-        if (!ownProfile?.bio?.trim()) missing.push('About you (bio)');
-        if (!ownProfile?.avatar_url) missing.push('Main profile photo');
-        // Send incomplete members straight to the profile editor; do not interrupt with a toast.
-        router.push('/profile?edit=1');
+        setOnboardingDismissed(false);
         return;
       }
       const isSuperLike = Boolean(priorityLabel && /super|priority/i.test(priorityLabel));
@@ -1111,6 +1101,12 @@ function DiscoverContent() {
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
         triggerAnimatedSwipe(topCard, 'like');
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        void like(topCard, undefined, 'Super Like');
+      } else if (event.key === ' ') {
+        event.preventDefault();
+        setCardSlide(prev => (prev + 1) % slideTotal);
       } else if (event.key.toLowerCase() === 'z' && sessionPassHistory.length) {
         event.preventDefault();
         void rewindLastPass();
@@ -1118,7 +1114,7 @@ function DiscoverContent() {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [blockingPerson, detailMember, impressionPerson, loading, prefsOpen, reportingPerson, rewindLastPass, sessionPassHistory.length, topCard, triggerAnimatedSwipe, viewMode]);
+  }, [blockingPerson, detailMember, impressionPerson, like, loading, prefsOpen, reportingPerson, rewindLastPass, sessionPassHistory.length, slideTotal, topCard, triggerAnimatedSwipe, viewMode]);
 
   async function confirmBlock(person: Member) {
     setBusyId(person.id);
@@ -1801,6 +1797,19 @@ function DiscoverContent() {
                 Back to Swipe
               </button>
             </div>
+          </div>
+        )}
+
+        {!loading && myProfile && !myProfile.is_complete && onboardingDismissed && (
+          <div className="velo-onboard-banner" role="status">
+            <span>Finish your 1-minute profile to start matching with people you like.</span>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => setOnboardingDismissed(false)}
+            >
+              Finish setup
+            </button>
           </div>
         )}
 
@@ -2544,6 +2553,9 @@ function DiscoverContent() {
                   </div>
                 )}
               </div>
+              <p className="swipe-kbd-hint" aria-hidden="true">
+                ← Pass · → Like · ↑ Super Like · Space Photo · Z Rewind
+              </p>
             </div>
           </div>
           </>
@@ -2989,6 +3001,24 @@ function DiscoverContent() {
               </div>
             </section>
           </div>
+        )}
+
+        {!loading && myProfile && !myProfile.is_complete && !onboardingDismissed && memberIdRef.current && (
+          <OnboardingWizard
+            userId={memberIdRef.current}
+            initialCity={myProfile.city}
+            initialInterestedIn={myProfile.interested_in}
+            onDismiss={() => setOnboardingDismissed(true)}
+            onCompleted={updated => {
+              setMyProfile(curr => ({
+                ...(curr ?? { gender: null, interested_in: [], is_complete: true }),
+                ...updated,
+                is_complete: true,
+              }));
+              setOnboardingDismissed(true);
+              void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: exploreTag?.dbId ?? '' });
+            }}
+          />
         )}
       </main>
     </div>

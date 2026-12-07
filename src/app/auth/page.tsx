@@ -110,33 +110,30 @@ export default function AuthPage() {
     e.preventDefault();
     setBusy(true);
     setMessage('');
-    // Ask while this submit is still a user gesture; browsers do not allow
-    // websites to silently grant notification permission.
+    // Only sync an existing subscription silently during auth when permission
+    // is already granted; contextual opt-in prompts live inside Matches & Likes.
     const vapidKey = getVapidPublicKey();
     let devicePushSubscription: PushSubscription | null = null;
     if (
       typeof window !== 'undefined' &&
       'Notification' in window &&
+      Notification.permission === 'granted' &&
       'serviceWorker' in navigator &&
       'PushManager' in window &&
       vapidKey
     ) {
       try {
-        let permission = Notification.permission;
-        if (permission === 'default') permission = await Notification.requestPermission();
-        if (permission === 'granted') {
-          const ready = await ensureServiceWorkerReady();
-          devicePushSubscription = await ready.pushManager.getSubscription();
-          if (devicePushSubscription && !subscriptionMatchesVapidKey(devicePushSubscription, vapidKey)) {
-            await devicePushSubscription.unsubscribe().catch(() => undefined);
-            devicePushSubscription = null;
-          }
-          if (!devicePushSubscription) {
-            devicePushSubscription = await ready.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: urlBase64ToUint8Array(vapidKey),
-            });
-          }
+        const ready = await ensureServiceWorkerReady();
+        devicePushSubscription = await ready.pushManager.getSubscription();
+        if (devicePushSubscription && !subscriptionMatchesVapidKey(devicePushSubscription, vapidKey)) {
+          await devicePushSubscription.unsubscribe().catch(() => undefined);
+          devicePushSubscription = null;
+        }
+        if (!devicePushSubscription) {
+          devicePushSubscription = await ready.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(vapidKey),
+          });
         }
       } catch (pushError) {
         console.warn('[VELO push] Device subscription setup failed during auth:', pushError);

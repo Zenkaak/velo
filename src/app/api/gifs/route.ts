@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 
@@ -42,6 +43,14 @@ export async function GET(request: NextRequest) {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) {
     return NextResponse.json({ error: 'Invalid session.' }, { status: 401 });
+  }
+
+  const limit = checkRateLimit(`gifs:${user.id}:${getClientIp(request.headers)}`, 40, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many GIF searches. Slow down for a moment.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+    );
   }
 
   const apiKey = process.env.GIPHY_API_KEY?.trim();

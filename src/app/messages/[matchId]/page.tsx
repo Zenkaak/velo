@@ -332,6 +332,23 @@ export default function ConversationPage() {
     messageIdsRef.current = new Set(messages.map(m => m.id));
   }, [messages]);
 
+  const [dmViewportHeight, setDmViewportHeight] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const syncHeight = () => {
+      setDmViewportHeight(`${Math.round(vv.height)}px`);
+    };
+    syncHeight();
+    vv.addEventListener('resize', syncHeight);
+    vv.addEventListener('scroll', syncHeight);
+    return () => {
+      vv.removeEventListener('resize', syncHeight);
+      vv.removeEventListener('scroll', syncHeight);
+    };
+  }, []);
+
   const updateCallSessionStatus = useCallback(
     async (status: 'connected' | 'ended' | 'declined' | 'missed') => {
       const dbCallId = callDbIdRef.current;
@@ -436,9 +453,29 @@ export default function ConversationPage() {
     }
   }, []);
 
+  const fetchRtcConfig = useCallback(async (): Promise<RTCConfiguration> => {
+    const token = accessTokenRef.current;
+    if (!token) return RTC_CONFIG;
+    try {
+      const res = await fetch('/api/calls/ice', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) return RTC_CONFIG;
+      const body = (await res.json().catch(() => null)) as { iceServers?: RTCIceServer[] } | null;
+      if (body && Array.isArray(body.iceServers) && body.iceServers.length > 0) {
+        return { iceServers: body.iceServers };
+      }
+    } catch {
+      // Fall back to default STUN config when ICE lookup fails or times out
+    }
+    return RTC_CONFIG;
+  }, []);
+
   const createPeerConnection = useCallback(
-    (callId: string, stream: MediaStream) => {
-      const pc = new RTCPeerConnection(RTC_CONFIG);
+    (callId: string, stream: MediaStream, rtcConfig: RTCConfiguration = RTC_CONFIG) => {
+      const pc = new RTCPeerConnection(rtcConfig);
       const remoteStream = new MediaStream();
       remoteStreamRef.current = remoteStream;
       pcRef.current = pc;
@@ -589,7 +626,8 @@ export default function ConversationPage() {
         callDbIdRef.current = dbCallId;
       }
 
-      const pc = createPeerConnection(callId, stream);
+      const rtcConfig = await fetchRtcConfig();
+      const pc = createPeerConnection(callId, stream, rtcConfig);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
 
@@ -657,7 +695,8 @@ export default function ConversationPage() {
       callStateRef.current = 'connecting';
       setCallState('connecting');
 
-      const pc = createPeerConnection(invite.callId, stream);
+      const rtcConfig = await fetchRtcConfig();
+      const pc = createPeerConnection(invite.callId, stream, rtcConfig);
       await pc.setRemoteDescription(new RTCSessionDescription(invite.sdp));
       await flushPendingIceCandidates(pc);
 
@@ -1725,7 +1764,10 @@ export default function ConversationPage() {
       : [person?.city, person?.is_verified ? 'Verified' : null].filter(Boolean).join(' · ') || 'View profile';
 
   return (
-    <div className="dm-screen">
+    <div
+      className="dm-screen"
+      style={dmViewportHeight ? ({ '--dm-vh': dmViewportHeight } as React.CSSProperties) : undefined}
+    >
       <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
 
       <header className="dm-header">

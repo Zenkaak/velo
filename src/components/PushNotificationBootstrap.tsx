@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import {
   PUSH_OPT_OUT_KEY,
@@ -12,11 +13,17 @@ import {
 } from '@/lib/push-client';
 
 export default function PushNotificationBootstrap() {
+  const pathname = usePathname();
   const [userId, setUserId] = useState<string | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const vapidKey = getVapidPublicKey();
+  const isContextualRoute =
+    pathname === '/matches' ||
+    pathname.startsWith('/messages') ||
+    pathname === '/notifications' ||
+    pathname === '/profile';
 
   const saveSubscription = useCallback(
     async (accessToken?: string | null) => {
@@ -145,7 +152,7 @@ export default function PushNotificationBootstrap() {
     }
   }
 
-  if (!userId || (!showPrompt && !message)) return null;
+  if (!userId || (!showPrompt && !message) || (showPrompt && !isContextualRoute)) return null;
 
   return (
     <div className="velo-push-prompt" role="status" aria-live="polite">

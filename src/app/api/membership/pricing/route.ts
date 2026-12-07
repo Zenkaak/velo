@@ -1,14 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { COUNTRY_CURRENCY } from '@/lib/country-currency';
+import { MEMBERSHIP_PLANS } from '@/lib/pricing';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
-
-const PLANS = {
-  plus: { '7': 29000, '30': 58000, '180': 189600 },
-  gold: { '7': 48450, '30': 96880, '180': 299760 },
-  platinum: { '7': 83900, '30': 167900, '180': 479900 },
-} as const;
 
 export async function GET(request: NextRequest) {
   const authorization = request.headers.get('authorization') ?? '';
@@ -28,6 +24,14 @@ export async function GET(request: NextRequest) {
   });
   const { data: { user }, error } = await authClient.auth.getUser(token);
   if (error || !user) return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
+
+  const limit = checkRateLimit(`pricing:${user.id}:${getClientIp(request.headers)}`, 40, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many pricing requests.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+    );
+  }
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: profile } = await admin.from('profiles').select('country_code').eq('id', user.id).maybeSingle();
@@ -58,7 +62,7 @@ export async function GET(request: NextRequest) {
 
   const displayCurrency = rateAvailable ? currency : 'KES';
   const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency: displayCurrency }).resolvedOptions().maximumFractionDigits ?? 2;
-  const plans = Object.entries(PLANS).map(([tier, durations]) => ({
+  const plans = Object.entries(MEMBERSHIP_PLANS).map(([tier, durations]) => ({
     tier,
     durations: Object.entries(durations).map(([durationDays, amountMinor]) => {
       const factor = 10 ** fractionDigits;

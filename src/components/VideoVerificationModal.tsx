@@ -503,6 +503,7 @@ export default function VideoVerificationModal({
   const landmarkerRef = useRef<FaceLandmarker | null>(null);
   const lastVideoTsRef = useRef(0);
   const stepOrderRef = useRef<ChallengeStep[]>(['center', 'turnLeft', 'turnRight', 'smile']);
+  const challengeTokenRef = useRef<string>('');
   const stepIndexRef = useRef(0);
   const submittingRef = useRef(false);
   const cancelledRef = useRef(false);
@@ -697,6 +698,8 @@ export default function VideoVerificationModal({
           Authorization: `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({
+          challengeToken: challengeTokenRef.current,
+          poseOrder: stepOrderRef.current,
           startedAt: t.startedAt,
           durationMs,
           framesSampled: t.framesSampled,
@@ -773,11 +776,45 @@ export default function VideoVerificationModal({
       return;
     }
 
-    // Randomize left/right turn sequence each session
-    const order: ChallengeStep[] =
-      Math.random() > 0.5
-        ? ['center', 'turnLeft', 'turnRight', 'smile']
-        : ['center', 'turnRight', 'turnLeft', 'smile'];
+    setStage('requesting');
+    challengeTokenRef.current = '';
+
+    // Request a server-signed pose sequence challenge & warm up face landmarker
+    let serverOrder: ChallengeStep[] | null = null;
+    try {
+      const supabase = createClient();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        setErrorReason('Please sign in to complete live video verification.');
+        setStage('failed');
+        return;
+      }
+      const chRes = await fetch('/api/verify/video', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        cache: 'no-store',
+      });
+      const chData = (await chRes.json().catch(() => ({}))) as {
+        challengeToken?: string;
+        poseOrder?: ChallengeStep[];
+        error?: string;
+      };
+      if (!chRes.ok || !chData.challengeToken || !Array.isArray(chData.poseOrder)) {
+        setErrorReason(chData.error || 'Could not start verification challenge. Please retry.');
+        setStage('failed');
+        return;
+      }
+      challengeTokenRef.current = chData.challengeToken;
+      serverOrder = chData.poseOrder;
+    } catch {
+      setErrorReason('Network issue starting live verification. Please retry.');
+      setStage('failed');
+      return;
+    }
+
+    const order: ChallengeStep[] = serverOrder ?? ['center', 'turnLeft', 'turnRight', 'smile'];
     stepOrderRef.current = order;
     stepIndexRef.current = 0;
     setStepOrder(order);
@@ -786,7 +823,6 @@ export default function VideoVerificationModal({
     setFaceLock('missing');
     setLockBadge('Looking for human face…');
     setLiveHint('Place your face inside the oval guide.');
-    setStage('requesting');
 
     // Start warming up the on-device 3D face landmarker in parallel with camera permission prompt
     const landmarkerPromise = loadFaceLandmarker();

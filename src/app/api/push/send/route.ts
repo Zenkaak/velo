@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import webpush from 'web-push';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 
@@ -392,6 +393,14 @@ export async function POST(request: NextRequest) {
     error: authError,
   } = await supabase.auth.getUser(token);
   if (authError || !user) return NextResponse.json({ error: 'Invalid session.' }, { status: 401 });
+
+  const limit = checkRateLimit(`push:${user.id}:${getClientIp(request.headers)}`, 60, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many push notification requests.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+    );
+  }
 
   const adminClient = env.serviceKey
     ? createClient(env.url, env.serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })

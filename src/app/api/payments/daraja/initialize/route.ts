@@ -1,14 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
+import {
+  BOOST_AMOUNTS_MINOR,
+  MEMBERSHIP_PLANS,
+  SUPER_LIKE_AMOUNTS_MINOR,
+  isMembershipDuration,
+  isMembershipTier,
+} from '@/lib/pricing';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
-
-const PLANS = {
-  plus: { 7: 29000, 30: 58000, 180: 189600 },
-  gold: { 7: 48450, 30: 96880, 180: 299760 },
-  platinum: { 7: 83900, 30: 167900, 180: 479900 },
-} as const;
 
 function normalizeKenyanPhone(value: unknown) {
   const digits = String(value ?? '').replace(/[^0-9]/g, '');
@@ -70,6 +72,14 @@ export async function POST(request: NextRequest) {
   const { data: { user }, error: authError } = await authClient.auth.getUser(token);
   if (authError || !user) return NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 });
 
+  const limit = checkRateLimit(`daraja-init:${user.id}:${getClientIp(request.headers)}`, 10, 10 * 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many M-Pesa requests. Please wait a few minutes and retry.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+    );
+  }
+
   let body: { tier?: string; durationDays?: number; phoneNumber?: string; superLikesCount?: number; boostCount?: number };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid checkout request.' }, { status: 400 });
@@ -81,27 +91,24 @@ export async function POST(request: NextRequest) {
   const isBoosts = tier === 'boosts' && (durationDays === 7 || durationDays === 30);
   const superLikesCount = body.superLikesCount ?? 3;
   const boostCount = body.boostCount ?? 1;
-  const superLikeAmounts: Record<number, number> = { 3: 130000, 15: 510000, 30: 780000 };
-  const boostAmounts: Record<number, number> = { 1: 60000, 5: 260000, 10: 520000 };
-  const isMembership = (tier === 'plus' || tier === 'gold' || tier === 'platinum')
-    && (durationDays === 7 || durationDays === 30 || durationDays === 180);
+  const isMembership = isMembershipTier(tier) && isMembershipDuration(durationDays);
   if (!isSuperLikes && !isBoosts && !isMembership) {
     return NextResponse.json({ error: 'Choose a valid VELO purchase.' }, { status: 400 });
   }
-  if (isSuperLikes && !superLikeAmounts[superLikesCount]) {
+  if (isSuperLikes && !SUPER_LIKE_AMOUNTS_MINOR[superLikesCount]) {
     return NextResponse.json({ error: 'Choose a valid Super Likes pack.' }, { status: 400 });
   }
-  if (isBoosts && !boostAmounts[boostCount]) {
+  if (isBoosts && !BOOST_AMOUNTS_MINOR[boostCount]) {
     return NextResponse.json({ error: 'Choose a valid Boost pack.' }, { status: 400 });
   }
   const phone = normalizeKenyanPhone(body.phoneNumber);
   if (!phone) return NextResponse.json({ error: 'Enter a valid Kenyan M-Pesa number.' }, { status: 400 });
 
   const amountMinor = isBoosts
-    ? boostAmounts[boostCount]
+    ? BOOST_AMOUNTS_MINOR[boostCount]
     : isSuperLikes
-      ? superLikeAmounts[superLikesCount]
-      : PLANS[tier as keyof typeof PLANS][durationDays as 7 | 30 | 180];
+      ? SUPER_LIKE_AMOUNTS_MINOR[superLikesCount]
+      : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '7' | '30' | '180'];
   const amountKes = Math.round(amountMinor / 100);
   const reference = `VELO_MPESA_${isBoosts ? 'BOOST_' : isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(supabaseUrl, serviceKey, {
@@ -131,7 +138,7 @@ export async function POST(request: NextRequest) {
     const accessToken = await getAccessToken(consumerKey, consumerSecret, baseUrl);
     const timestamp = darajaTimestamp();
     const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
-    const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://velorr.vercel.app').replace(/\/$/, '');
+    const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin).replace(/\/$/, '');
     const callbackUrl = process.env.DARAJA_CALLBACK_URL || `${siteUrl}/api/payments/daraja/callback`;
 
     const response = await fetch(`${baseUrl}/mpesa/stkpush/v1/processrequest`, {
