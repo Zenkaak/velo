@@ -459,6 +459,10 @@ export default function AuthPage() {
             </button>
           </form>
 
+          {mode === 'signin' && (
+            <p className="auth-v2-legal auth-v2-forgot-link"><Link href="/forgot-password">Forgot password?</Link></p>
+          )}
+
           <div className="auth-v2-alt-row">
             {mode === 'signin' ? (
               <>
