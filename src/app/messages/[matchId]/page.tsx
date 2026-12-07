@@ -51,6 +51,11 @@ type DateInvite = {
   created_at: string;
   updated_at?: string;
 };
+type CallSessionRow = {
+  id: string; match_id: string; caller_id: string; call_type: VibeCallType;
+  status: 'ringing' | 'connected' | 'ended' | 'declined' | 'missed';
+  started_at: string; ended_at?: string | null; duration_seconds?: number | null;
+};
 type ConversationReadRow = {
   match_id: string;
   user_id: string;
@@ -67,7 +72,8 @@ type IncomingVibeCall = {
 };
 type TimelineItem =
   | { kind: 'message'; id: string; created_at: string; message: Message }
-  | { kind: 'invite'; id: string; created_at: string; invite: DateInvite };
+  | { kind: 'invite'; id: string; created_at: string; invite: DateInvite }
+  | { kind: 'call'; id: string; created_at: string; call: CallSessionRow };
 type PersonExtras = {
   zodiac?: string;
   lookingForGoal?: string;
@@ -201,6 +207,7 @@ export default function ConversationPage() {
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [dateInvites, setDateInvites] = useState<DateInvite[]>([]);
+  const [callSessions, setCallSessions] = useState<CallSessionRow[]>([]);
   const [matchedAt, setMatchedAt] = useState<string | null>(null);
   const [partnerLastReadAt, setPartnerLastReadAt] = useState<string | null>(null);
   const [partnerTyping, setPartnerTyping] = useState(false);
@@ -541,19 +548,16 @@ export default function ConversationPage() {
       setCallState('ringing-out');
 
       let dbCallId: string | null = null;
-      const { data: sessionRow } = await createClient()
+      const { data: sessionRow, error: sessionError } = await createClient()
         .from('call_sessions')
-        .insert({
-          match_id: matchId,
-          caller_id: userId,
-          call_type: nextType,
-          status: 'ringing',
-        })
+        .insert({ match_id: matchId, caller_id: userId, call_type: nextType, status: 'ringing' })
         .select('id')
-        .maybeSingle();
+        .single();
+      if (sessionError) throw sessionError;
       if (sessionRow?.id) {
         dbCallId = sessionRow.id as string;
         callDbIdRef.current = dbCallId;
+        setCallSessions(current => [...current, { id: dbCallId!, match_id: matchId, caller_id: userId, call_type: nextType, status: 'ringing', started_at: new Date().toISOString() }]);
         if (accessTokenRef.current) {
           void fetch('/api/push/send', {
             method: 'POST',
@@ -693,23 +697,10 @@ export default function ConversationPage() {
     });
 
     try {
-      const supabase = createClient();
-      if (nextLiked) {
-        const { error: upsertError } = await supabase
-          .from('message_reactions')
-          .upsert(
-            { message_id: messageId, user_id: userId, reaction: 'heart' },
-            { onConflict: 'message_id,user_id' }
-          );
-        if (upsertError) throw upsertError;
-      } else {
-        const { error: deleteError } = await supabase
-          .from('message_reactions')
-          .delete()
-          .eq('message_id', messageId)
-          .eq('user_id', userId);
-        if (deleteError) throw deleteError;
-      }
+      const { error: reactionError } = await createClient().rpc('set_message_reaction', {
+        p_message_id: messageId, p_reaction: 'heart', p_enabled: nextLiked,
+      });
+      if (reactionError) throw reactionError;
     } catch (e) {
       setLikedIds(curr => {
         const rollback = { ...curr };
@@ -757,9 +748,10 @@ export default function ConversationPage() {
       setUserId(user.id);
       accessTokenRef.current = session.access_token ?? null;
 
-      const [bundleRes, memberSettings] = await Promise.all([
+      const [bundleRes, memberSettings, callsRes] = await Promise.all([
         supabase.rpc('get_conversation_bundle', { p_match_id: matchId }),
         loadMemberSettings(supabase, user.id).catch(() => null),
+        supabase.from('call_sessions').select('id,match_id,caller_id,call_type,status,started_at,ended_at,duration_seconds').eq('match_id', matchId).order('started_at', { ascending: true }),
       ]);
       if (bundleRes.error) throw bundleRes.error;
       if (!bundleRes.data) {
@@ -789,6 +781,8 @@ export default function ConversationPage() {
       const msgs = payload.messages ?? [];
       setMessages(msgs);
       setDateInvites(payload.date_invites ?? []);
+      if (callsRes.error) throw callsRes.error;
+      setCallSessions((callsRes.data ?? []) as CallSessionRow[]);
 
       const nextMine: Record<string, boolean> = {};
       const nextTheirs: Record<string, boolean> = {};
@@ -970,6 +964,17 @@ export default function ConversationPage() {
           }
         }
       )
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'call_sessions', filter: `match_id=eq.${matchId}`,
+      }, payload => {
+        if (payload.eventType === 'INSERT') {
+          const row = payload.new as CallSessionRow;
+          setCallSessions(current => current.some(call => call.id === row.id) ? current : [...current, row]);
+        } else if (payload.eventType === 'UPDATE') {
+          const row = payload.new as CallSessionRow;
+          setCallSessions(current => current.map(call => call.id === row.id ? row : call));
+        }
+      })
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
         const signal = payload as { senderId?: string; isTyping?: boolean } | null;
         if (!signal || signal.senderId === userId) return;
@@ -1406,6 +1411,9 @@ export default function ConversationPage() {
       created_at: invite.created_at,
       invite,
     })),
+    ...callSessions.filter(call => call.status === 'missed' || call.status === 'declined').map(call => ({
+      kind: 'call' as const, id: `call-${call.id}`, created_at: call.ended_at || call.started_at, call,
+    })),
   ].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
   if (loading) {
@@ -1676,6 +1684,15 @@ export default function ConversationPage() {
           {timelineItems.length ? (
             <div className="dm-thread-list">
               {timelineItems.map((item, index) => {
+                if (item.kind === 'call') {
+                  const call = item.call;
+                  const missedByMe = call.caller_id !== userId;
+                  return <div key={item.id} className={`dm-call-history-card ${missedByMe ? 'is-missed' : 'is-outgoing'}`}>
+                    <span className="dm-call-history-icon" aria-hidden="true">{call.call_type === 'video' ? '▣' : '☎'}</span>
+                    <div className="dm-call-history-copy"><strong>{missedByMe ? 'Missed call' : 'Call attempt'}</strong>
+                      <span>{missedByMe ? `${firstName} tried to call you` : `You tried to call ${firstName}`} · {call.call_type === 'video' ? 'Video' : 'Audio'}</span>
+                      <time>{formatDateInviteTime(call.started_at)}</time></div></div>;
+                }
                 if (item.kind === 'invite') {
                   const invite = item.invite;
                   const isSender = invite.sender_id === userId;
