@@ -277,6 +277,12 @@ export default function ConversationPage() {
   }, []);
 
   useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 3600);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
     callStateRef.current = callState;
   }, [callState]);
 
@@ -476,7 +482,7 @@ export default function ConversationPage() {
       }
       if (customNotice) setNotice(customNotice);
     },
-    [cleanupCallResources, updateCallSessionStatus, userId]
+    [cleanupCallResources, matchId, updateCallSessionStatus, userId]
   );
 
   useEffect(() => {
