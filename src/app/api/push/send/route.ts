@@ -73,15 +73,6 @@ export async function POST(request: NextRequest) {
 
     const { data: senderProfile } = await supabase.from('profiles').select('display_name').eq('id', user.id).maybeSingle();
     const actorName = senderProfile?.display_name || 'Your match';
-    const rawPreview = (body.preview ?? '').trim();
-    const safePreview = rawPreview.startsWith('[img:')
-      ? 'Sent a photo'
-      : rawPreview.startsWith('[audio:')
-      ? 'Sent a voice note'
-      : rawPreview.startsWith('[gif:')
-      ? 'Sent a GIF'
-      : rawPreview || 'You have a new message.';
-
     const payload = JSON.stringify({
       title: notificationTitle,
       body: notificationBody(actorName),
