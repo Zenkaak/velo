@@ -21,17 +21,17 @@ export function cleanProfileExtras(extras: Partial<VeloProfileExtras> | VeloProf
   const safe = normalizeProfileExtras(extras);
   const durableCaptions: Record<string, string> = {};
   for (const [url, text] of Object.entries(safe.photoCaptions ?? {})) {
-    if (/^(\/[^/]|https?:\/\/)/i.test(url) && text.trim()) {
+    if (/^(\\/[^/]|https?:\\/\\/)/i.test(url) && text.trim()) {
       durableCaptions[url] = text.trim().slice(0, 120);
     }
   }
   return {
     ...safe,
     // Data URLs and blob URLs are device-local payloads, not durable profile assets.
-    extraPhotos: safe.extraPhotos.filter(url => /^(\/[^/]|https?:\/\/)/i.test(url)),
+    extraPhotos: safe.extraPhotos.filter(url => /^(\\/[^/]|https?:\\/\\/)/i.test(url)),
     photoCaptions: durableCaptions,
     voicePromptTitle: (safe.voicePromptTitle ?? '').trim().slice(0, 80) || 'A quick voice intro from me',
-    voiceAudioUrl: /^https?:\/\//i.test(safe.voiceAudioUrl ?? '') ? safe.voiceAudioUrl.trim() : '',
+    voiceAudioUrl: /^https?:\\/\\//i.test(safe.voiceAudioUrl ?? '') ? safe.voiceAudioUrl.trim() : '',
   };
 }
 
@@ -45,29 +45,45 @@ export async function loadMemberSettings(client: SupabaseClient, userId: string)
   return (data ?? null) as MemberSettingsRecord | null;
 }
 
+// Serialize writes per member. Settings screens can fire several full-object
+// preference saves quickly; without ordering, an older request may finish last
+// and replace the newest selection in the JSON column.
+const memberSettingsWriteQueues = new Map<string, Promise<void>>();
+
 export async function saveMemberSettings(
   client: SupabaseClient,
   userId: string,
   patch: Partial<MemberSettingsRecord>
 ) {
-  const { data, error } = await client
-    .from('member_settings')
-    .update(patch)
-    .eq('user_id', userId)
-    .select('user_id')
-    .maybeSingle();
-  if (error) throw error;
-  if (data) return;
+  const previous = memberSettingsWriteQueues.get(userId) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(async () => {
+    const { data, error } = await client
+      .from('member_settings')
+      .update(patch)
+      .eq('user_id', userId)
+      .select('user_id')
+      .maybeSingle();
+    if (error) throw error;
+    if (data) return;
 
-  const { error: insertError } = await client
-    .from('member_settings')
-    .insert({ user_id: userId, ...patch });
-  if (insertError?.code === '23505') {
-    const retry = await client.from('member_settings').update(patch).eq('user_id', userId);
-    if (retry.error) throw retry.error;
-    return;
+    const { error: insertError } = await client
+      .from('member_settings')
+      .insert({ user_id: userId, ...patch });
+    if (insertError?.code === '23505') {
+      const retry = await client.from('member_settings').update(patch).eq('user_id', userId);
+      if (retry.error) throw retry.error;
+      return;
+    }
+    if (insertError) throw insertError;
+  });
+  memberSettingsWriteQueues.set(userId, current);
+  try {
+    await current;
+  } finally {
+    if (memberSettingsWriteQueues.get(userId) === current) {
+      memberSettingsWriteQueues.delete(userId);
+    }
   }
-  if (insertError) throw insertError;
 }
 
 export async function syncAudienceToProfile(
