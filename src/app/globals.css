@@ -13804,6 +13804,16 @@ h2 em {
   place-items: center;
 }
 
+.auth-pwa-standalone-guard {
+  display: none;
+}
+
+@media (display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen) {
+  .auth-pwa-standalone-guard {
+    display: grid;
+  }
+}
+
 .pwa-offline-pill {
   position: fixed;
   left: 50%;

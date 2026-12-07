@@ -33,11 +33,46 @@ export default function PushNotificationToggle({
   const [serverIssue, setServerIssue] = useState('');
   const [diagnosticNote, setDiagnosticNote] = useState('');
   const [diagnosticIsError, setDiagnosticIsError] = useState(false);
+  const [lastPushTiming, setLastPushTiming] = useState('');
 
   const vapidKey = getVapidPublicKey();
   const onPushAlertsChangeRef = useRef(onPushAlertsChange);
   onPushAlertsChangeRef.current = onPushAlertsChange;
   const testing = testingMode !== null;
+
+  async function refreshLastPushTiming() {
+    if (typeof window === 'undefined' || !('caches' in window)) return;
+    try {
+      const diagCache = await window.caches.open('velo-push-diag-v1');
+      const match = await diagCache.match('/_velo_sw_last_push.json');
+      if (!match) {
+        setLastPushTiming('');
+        return;
+      }
+      const data = (await match.json()) as {
+        sentAt?: number | null;
+        swWakeAt?: number;
+        shownAt?: number;
+      };
+      if (typeof data.sentAt === 'number' && typeof data.swWakeAt === 'number') {
+        const wakeDelayMs = Math.max(0, data.swWakeAt - data.sentAt);
+        const renderMs =
+          typeof data.shownAt === 'number' ? Math.max(0, data.shownAt - data.swWakeAt) : 0;
+        const wakeSec = (wakeDelayMs / 1000).toFixed(1);
+        if (wakeDelayMs > 8000) {
+          setLastPushTiming(
+            `Last push waited ${wakeSec}s before Android woke Chrome (rendered in ${renderMs}ms once awake). Allow Auto-Start & Unrestricted battery for Chrome and VELO.`
+          );
+        } else {
+          setLastPushTiming(
+            `Last push reached device in ${wakeSec}s and rendered in ${renderMs}ms.`
+          );
+        }
+      }
+    } catch {
+      // Ignore cache read issues
+    }
+  }
 
   function applyServerDiagnostics(
     serverStatus: Awaited<ReturnType<typeof fetchPushServerStatus>>,
@@ -125,6 +160,7 @@ export default function PushNotificationToggle({
           if (active) {
             setEnabled(true);
             applyServerDiagnostics(serverStatus, true);
+            void refreshLastPushTiming();
           }
         } else if (active) {
           setEnabled(false);
@@ -239,14 +275,18 @@ export default function PushNotificationToggle({
         return;
       }
 
-      const { subscription } = await subscribeAndSyncDevicePush(session.access_token);
-      if (!pushAlertsEnabled) {
-        onPushAlertsChange?.(true);
-      }
-
       if (delayMs > 0) {
         setNote('Close VELO or lock your screen right now — background alert arriving in 5 seconds…');
         setNoteIsError(false);
+      }
+
+      let activeEndpoint: string | undefined;
+      if (delayMs === 0 || !enabled) {
+        const { subscription } = await subscribeAndSyncDevicePush(session.access_token);
+        activeEndpoint = subscription.endpoint;
+      }
+      if (!pushAlertsEnabled) {
+        onPushAlertsChange?.(true);
       }
 
       const summary = await triggerPushNotification(
@@ -255,9 +295,10 @@ export default function PushNotificationToggle({
       );
       const refreshedStatus = await fetchPushServerStatus(
         session.access_token,
-        subscription.endpoint
+        activeEndpoint
       );
       applyServerDiagnostics(refreshedStatus, true);
+      void refreshLastPushTiming();
 
       if (!summary) {
         setNote('Could not reach the push server. Check your connection and retry.');
@@ -379,6 +420,11 @@ export default function PushNotificationToggle({
       {note && (
         <p className={`push-note${noteIsError ? ' push-note-error' : ''}`} role="status">
           {note}
+        </p>
+      )}
+      {enabled && lastPushTiming && (
+        <p className="push-note" role="status">
+          {lastPushTiming}
         </p>
       )}
     </div>

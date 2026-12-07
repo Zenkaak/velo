@@ -22,6 +22,7 @@ import {
 } from '@/lib/member-settings';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import { triggerPushNotification } from '@/lib/push-client';
+import { getPostSignOutPath } from '@/lib/pwa-install';
 import { BoostSheet, FriendsSheet, GroupHangoutsSheet, PhotoPromptSheet, SuperLikesSheet, TierPerksSheet, type DoubleDateCrewData } from '@/components/SwipeExtrasModals';
 import { SwipeDeckSkeleton, VeloInlineSpinner, VeloSyncPill } from '@/components/VeloLoader';
 import {
@@ -360,7 +361,7 @@ function DiscoverContent() {
           error: authError,
         } = await supabase.auth.getSession();
         if (authError || !session?.user) {
-          router.replace('/auth');
+          router.replace(getPostSignOutPath());
           return;
         }
         memberIdRef.current = session.user.id;
@@ -933,7 +934,7 @@ function DiscoverContent() {
         if (!memberIdRef.current || !accessTokenRef.current) {
           const { data: { session } } = await supabase.auth.getSession();
           if (!session?.user) {
-            router.replace('/auth');
+            router.replace(getPostSignOutPath());
             return;
           }
           memberIdRef.current = session.user.id;
@@ -1017,7 +1018,7 @@ function DiscoverContent() {
         if (!memberIdRef.current) {
           const { data: { session } } = await supabase.auth.getSession();
           if (!session?.user) {
-            router.replace('/auth');
+            router.replace(getPostSignOutPath());
             return;
           }
           memberIdRef.current = session.user.id;
@@ -1062,7 +1063,7 @@ function DiscoverContent() {
       if (!memberIdRef.current) {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.user) {
-          router.replace('/auth');
+          router.replace(getPostSignOutPath());
           return;
         }
         memberIdRef.current = session.user.id;
@@ -1141,7 +1142,7 @@ function DiscoverContent() {
       const { data: { session } } = await supabase.auth.getSession();
       const user = session?.user;
       if (!user) {
-        router.replace('/auth');
+        router.replace(getPostSignOutPath());
         return;
       }
       const { error: blockError } = await supabase
@@ -1164,7 +1165,7 @@ function DiscoverContent() {
     const { data: { session } } = await supabase.auth.getSession();
     const user = session?.user;
     if (!user) {
-      router.replace('/auth');
+      router.replace(getPostSignOutPath());
       throw new Error('Please sign in again.');
     }
     const { error: reportError } = await supabase.from('user_reports').insert({

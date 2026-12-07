@@ -197,7 +197,12 @@ export default function AuthPage() {
   }
 
   return (
-    <main className="auth-v2-shell">
+    <main className="auth-v2-shell" data-checking={checkingSession ? 'true' : 'false'}>
+      {checkingSession && (
+        <div className="pwa-splash-guard auth-pwa-standalone-guard" aria-label="Opening VELO">
+          <VeloMark size={56} boxed />
+        </div>
+      )}
       {/* Left Brand Architecture Panel (pure CSS + VELO identity, zero images) */}
       <aside className="auth-v2-brand-panel" aria-label="About VELO">
         <div className="auth-v2-grid-overlay" aria-hidden="true" />

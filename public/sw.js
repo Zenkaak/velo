@@ -1,4 +1,6 @@
-const CACHE_NAME = 'velo-pwa-runtime-v4';
+const CACHE_NAME = 'velo-pwa-runtime-v5';
+const PUSH_DIAG_CACHE = 'velo-push-diag-v1';
+const PUSH_DIAG_KEY = '/_velo_sw_last_push.json';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -12,7 +14,9 @@ self.addEventListener('install', event => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then(cache => cache.addAll(PRECACHE_ASSETS).catch(() => undefined))
+      .then(cache =>
+        Promise.all(PRECACHE_ASSETS.map(asset => cache.add(asset).catch(() => undefined)))
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -24,7 +28,7 @@ self.addEventListener('activate', event => {
       .then(keys =>
         Promise.all(
           keys
-            .filter(key => key !== CACHE_NAME)
+            .filter(key => key !== CACHE_NAME && key !== PUSH_DIAG_CACHE)
             .map(key => caches.delete(key))
         )
       )
@@ -62,7 +66,7 @@ self.addEventListener('fetch', event => {
     url.pathname === '/icon.svg'
   ) {
     event.respondWith(
-      caches.match(request).then(cached => {
+      caches.match(request, { ignoreSearch: true }).then(cached => {
         const networkFetch = fetch(request, { cache: 'no-cache' })
           .then(response => {
             if (response && response.ok && response.type === 'basic') {
@@ -140,6 +144,7 @@ function resolveNotificationTarget(rawUrl) {
 self.addEventListener('push', event => {
   event.waitUntil(
     (async () => {
+      const swWakeAt = Date.now();
       let data = {};
       if (event.data) {
         try {
@@ -155,6 +160,7 @@ self.addEventListener('push', event => {
 
       const eventType = typeof data.type === 'string' ? data.type : 'notification';
       const matchId = typeof data.matchId === 'string' ? data.matchId : '';
+      const sentAt = typeof data.timestamp === 'number' ? data.timestamp : null;
       const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : 'VELO';
       const body =
         typeof data.body === 'string' && data.body.trim()
@@ -174,8 +180,9 @@ self.addEventListener('push', event => {
         badge: typeof data.badge === 'string' && data.badge ? data.badge : '/pwa-192x192.png',
         tag,
         renotify: true,
+        silent: false,
         requireInteraction: eventType === 'vibe_call',
-        timestamp: typeof data.timestamp === 'number' ? data.timestamp : Date.now(),
+        timestamp: sentAt ?? swWakeAt,
         vibrate: eventType === 'vibe_call' ? [250, 120, 250, 120, 250] : [180, 70, 180],
         data: {
           url: targetUrl,
@@ -184,19 +191,58 @@ self.addEventListener('push', event => {
         },
       };
 
+      const renderMinimalFallback = async () => {
+        await self.registration.showNotification(title, {
+          body,
+          tag,
+          renotify: true,
+          silent: false,
+          timestamp: sentAt ?? swWakeAt,
+          data: options.data,
+        });
+      };
+
+      let rendered = false;
       try {
-        await self.registration.showNotification(title, options);
+        await Promise.race([
+          self.registration.showNotification(title, options).then(() => {
+            rendered = true;
+          }),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('showNotification timeout')), 2500)
+          ),
+        ]);
       } catch (err) {
-        console.error('[VELO SW] showNotification primary attempt failed, retrying minimal:', err);
+        if (!rendered) {
+          console.error('[VELO SW] showNotification primary attempt failed, retrying minimal:', err);
+          try {
+            await renderMinimalFallback();
+            rendered = true;
+          } catch (fallbackErr) {
+            console.error('[VELO SW] showNotification fallback failed:', fallbackErr);
+          }
+        }
+      }
+
+      if (rendered) {
+        const shownAt = Date.now();
         try {
-          await self.registration.showNotification(title, {
-            body,
-            tag,
-            renotify: true,
-            data: options.data,
-          });
-        } catch (fallbackErr) {
-          console.error('[VELO SW] showNotification fallback failed:', fallbackErr);
+          const diagCache = await caches.open(PUSH_DIAG_CACHE);
+          await diagCache.put(
+            PUSH_DIAG_KEY,
+            new Response(
+              JSON.stringify({
+                type: eventType,
+                title,
+                sentAt,
+                swWakeAt,
+                shownAt,
+              }),
+              { headers: { 'Content-Type': 'application/json' } }
+            )
+          );
+        } catch {
+          // Ignore cache diagnostics write failure
         }
       }
     })()
