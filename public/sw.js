@@ -1,4 +1,4 @@
-const CACHE_NAME = 'velo-pwa-runtime-v3';
+const CACHE_NAME = 'velo-pwa-runtime-v4';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -55,6 +55,29 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  // Instant cache-first for PWA notification icons/manifest so background notifications never stall in Android Doze
+  if (
+    url.pathname.startsWith('/pwa-') ||
+    url.pathname === '/apple-touch-icon.png' ||
+    url.pathname === '/icon.svg'
+  ) {
+    event.respondWith(
+      caches.match(request).then(cached => {
+        const networkFetch = fetch(request, { cache: 'no-cache' })
+          .then(response => {
+            if (response && response.ok && response.type === 'basic') {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => undefined);
+            }
+            return response;
+          })
+          .catch(() => cached);
+        return cached || networkFetch;
+      })
+    );
+    return;
+  }
+
   // HTML page navigations: always load live server response so updates appear immediately
   if (request.mode === 'navigate') {
     event.respondWith(
@@ -80,12 +103,9 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Same-origin static assets (icons, fonts, Next.js chunks): network-first with offline cache fallback
+  // Same-origin static assets (fonts, Next.js chunks): network-first with offline cache fallback
   const isStaticAsset =
     url.pathname.startsWith('/_next/static/') ||
-    url.pathname.startsWith('/pwa-') ||
-    url.pathname === '/apple-touch-icon.png' ||
-    url.pathname === '/icon.svg' ||
     url.pathname === '/manifest.json' ||
     /\.(?:png|jpg|jpeg|webp|svg|ico|woff2?|css|js)$/i.test(url.pathname);
 
@@ -167,7 +187,17 @@ self.addEventListener('push', event => {
       try {
         await self.registration.showNotification(title, options);
       } catch (err) {
-        console.error('[VELO SW] showNotification failed:', err);
+        console.error('[VELO SW] showNotification primary attempt failed, retrying minimal:', err);
+        try {
+          await self.registration.showNotification(title, {
+            body,
+            tag,
+            renotify: true,
+            data: options.data,
+          });
+        } catch (fallbackErr) {
+          console.error('[VELO SW] showNotification fallback failed:', fallbackErr);
+        }
       }
     })()
   );

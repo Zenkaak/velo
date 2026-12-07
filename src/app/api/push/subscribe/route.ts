@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export const runtime = 'nodejs';
 
@@ -42,6 +42,31 @@ function endpointHost(endpoint: string): string {
   }
 }
 
+async function ensurePushAlertsEnabled(dbClient: SupabaseClient, userId: string) {
+  try {
+    const { data: existingRow } = await dbClient
+      .from('member_settings')
+      .select('settings')
+      .eq('user_id', userId)
+      .maybeSingle();
+    const currentSettings =
+      existingRow?.settings && typeof existingRow.settings === 'object'
+        ? (existingRow.settings as Record<string, unknown>)
+        : {};
+    if (currentSettings.pushAlerts === false) {
+      await dbClient.from('member_settings').upsert(
+        {
+          user_id: userId,
+          settings: { ...currentSettings, pushAlerts: true },
+        },
+        { onConflict: 'user_id' }
+      );
+    }
+  } catch {
+    // Non-fatal: do not block device subscription registration
+  }
+}
+
 export async function GET(request: NextRequest) {
   const token = getBearerToken(request);
   if (!token) {
@@ -73,10 +98,13 @@ export async function GET(request: NextRequest) {
     ? createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
     : authClient;
 
-  const { data: rows, error: listError } = await dbClient
-    .from('push_subscriptions')
-    .select('endpoint, created_at')
-    .eq('user_id', user.id);
+  const [{ data: rows, error: listError }, { data: settingsRow }] = await Promise.all([
+    dbClient
+      .from('push_subscriptions')
+      .select('endpoint, created_at')
+      .eq('user_id', user.id),
+    dbClient.from('member_settings').select('settings').eq('user_id', user.id).maybeSingle(),
+  ]);
 
   if (listError) {
     console.error('[VELO Push Subscribe] Failed to read subscriptions:', {
@@ -92,6 +120,10 @@ export async function GET(request: NextRequest) {
 
   const missingConfig = getMissingPushEnv();
   const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ?? '';
+  const settingsObj =
+    settingsRow?.settings && typeof settingsRow.settings === 'object'
+      ? (settingsRow.settings as { pushAlerts?: boolean })
+      : {};
 
   return NextResponse.json({
     ok: true,
@@ -100,6 +132,7 @@ export async function GET(request: NextRequest) {
     missingConfig,
     vapidPublicKeyPrefix: vapidPublicKey ? vapidPublicKey.slice(0, 12) : '',
     subscriptionCount: rows?.length ?? 0,
+    pushAlertsEnabled: settingsObj.pushAlerts !== false,
     devices: (rows ?? []).map(row => ({
       host: endpointHost(String(row.endpoint ?? '')),
       createdAt: row.created_at ?? null,
@@ -175,6 +208,7 @@ export async function POST(request: NextRequest) {
       });
       return NextResponse.json({ error: upsertError.message || 'Could not save push subscription.' }, { status: 500 });
     }
+    await ensurePushAlertsEnabled(adminClient, user.id);
     return NextResponse.json({ ok: true, host: parsedUrl.hostname });
   }
 
@@ -186,6 +220,7 @@ export async function POST(request: NextRequest) {
   });
 
   if (!rpcError) {
+    await ensurePushAlertsEnabled(authClient, user.id);
     return NextResponse.json({ ok: true, host: parsedUrl.hostname });
   }
 
@@ -210,6 +245,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: directError.message || 'Could not save push subscription.' }, { status: 500 });
   }
 
+  await ensurePushAlertsEnabled(authClient, user.id);
   return NextResponse.json({ ok: true, host: parsedUrl.hostname });
 }
 

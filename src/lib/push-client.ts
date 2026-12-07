@@ -9,6 +9,7 @@ export type PushTriggerPayload =
   | { type: 'new_match'; match_id: string }
   | { type: 'new_like'; target_user_id: string }
   | { type: 'date_invite'; match_id: string; invite_id: string; preview?: string }
+  | { type: 'date_invite_response'; match_id: string; invite_id: string }
   | { type: 'vibe_call'; match_id: string; call_id: string; preview?: 'audio' | 'video' }
   | { type: 'message_reaction'; message_id: string }
   | { type: 'test_self' };
@@ -24,6 +25,7 @@ export type PushAttemptResult = {
 export type PushDispatchSummary = {
   ok: boolean;
   eventType?: string;
+  pushAlertsEnabled?: boolean;
   delivered: number;
   attempted: number;
   failed: number;
@@ -41,6 +43,7 @@ export type PushServerStatus = {
   missing?: string[];
   vapidPublicKeyPrefix?: string;
   subscriptionCount?: number;
+  pushAlertsEnabled?: boolean;
   error?: string;
 };
 
@@ -193,43 +196,57 @@ export async function removePushSubscription(
   }
 }
 
+let subscribeInFlight: Promise<{ subscription: PushSubscription; rotated: boolean }> | null = null;
+
 export async function subscribeAndSyncDevicePush(accessToken?: string | null): Promise<{
   subscription: PushSubscription;
   rotated: boolean;
 }> {
-  const vapidKey = getVapidPublicKey();
-  if (!vapidKey) {
-    throw new Error('NEXT_PUBLIC_VAPID_PUBLIC_KEY is not configured.');
-  }
+  if (subscribeInFlight) return subscribeInFlight;
 
-  const registration = await ensureServiceWorkerReady();
-  let subscription = await registration.pushManager.getSubscription();
-  let rotated = false;
+  subscribeInFlight = (async () => {
+    const vapidKey = getVapidPublicKey();
+    if (!vapidKey) {
+      throw new Error('NEXT_PUBLIC_VAPID_PUBLIC_KEY is not configured.');
+    }
 
-  if (subscription && !subscriptionMatchesVapidKey(subscription, vapidKey)) {
-    const staleEndpoint = subscription.endpoint;
-    await subscription.unsubscribe().catch(() => undefined);
-    await removePushSubscription(staleEndpoint, accessToken).catch(() => undefined);
-    subscription = null;
-    rotated = true;
-  }
+    const registration = await ensureServiceWorkerReady();
+    let subscription = await registration.pushManager.getSubscription();
+    let rotated = false;
 
-  if (!subscription) {
-    subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(vapidKey),
-    });
-  }
+    if (subscription && !subscriptionMatchesVapidKey(subscription, vapidKey)) {
+      const staleEndpoint = subscription.endpoint;
+      await subscription.unsubscribe().catch(() => undefined);
+      await removePushSubscription(staleEndpoint, accessToken).catch(() => undefined);
+      subscription = null;
+      rotated = true;
+    }
 
-  await persistPushSubscription(subscription, accessToken);
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+      });
+    }
+
+    await persistPushSubscription(subscription, accessToken);
+    try {
+      window.localStorage.removeItem(PUSH_OPT_OUT_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+
+    return { subscription, rotated };
+  })();
+
   try {
-    window.localStorage.removeItem(PUSH_OPT_OUT_KEY);
-  } catch {
-    // Ignore storage errors
+    return await subscribeInFlight;
+  } finally {
+    subscribeInFlight = null;
   }
-
-  return { subscription, rotated };
 }
+
+let syncInFlight: Promise<boolean> | null = null;
 
 export async function syncExistingPushSubscription(accessTokenHint?: string | null): Promise<boolean> {
   const vapidKey = getVapidPublicKey();
@@ -241,20 +258,28 @@ export async function syncExistingPushSubscription(accessTokenHint?: string | nu
     // Ignore storage errors
   }
 
-  try {
-    const supabase = createClient();
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const token = session?.access_token ?? accessTokenHint ?? '';
-    if (!session?.user || !token) return false;
+  if (syncInFlight) return syncInFlight;
 
-    await subscribeAndSyncDevicePush(token);
-    return true;
-  } catch (err) {
-    console.warn('[VELO Push] Background subscription sync skipped:', err);
-    return false;
-  }
+  syncInFlight = (async () => {
+    try {
+      const supabase = createClient();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token ?? accessTokenHint ?? '';
+      if (!session?.user || !token) return false;
+
+      await subscribeAndSyncDevicePush(token);
+      return true;
+    } catch (err) {
+      console.warn('[VELO Push] Background subscription sync skipped:', err);
+      return false;
+    } finally {
+      syncInFlight = null;
+    }
+  })();
+
+  return syncInFlight;
 }
 
 export async function fetchPushServerStatus(accessTokenHint?: string | null): Promise<PushServerStatus | null> {
@@ -284,10 +309,13 @@ export async function triggerPushNotification(
 ): Promise<PushDispatchSummary | null> {
   try {
     const supabase = createClient();
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    let token = session?.access_token ?? accessTokenHint ?? '';
+    let token = accessTokenHint?.trim() ?? '';
+    if (!token) {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      token = session?.access_token ?? '';
+    }
     if (!token) {
       console.warn('[VELO Push] Skipped push trigger because user session is missing:', {
         type: payload.type,
@@ -308,8 +336,12 @@ export async function triggerPushNotification(
 
     let res = await sendOnce(token);
     if (res.status === 401) {
-      const { data: refreshed } = await supabase.auth.refreshSession();
-      const freshToken = refreshed.session?.access_token ?? '';
+      const { data: sessionRes } = await supabase.auth.getSession();
+      let freshToken = sessionRes.session?.access_token ?? '';
+      if (!freshToken || freshToken === token) {
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        freshToken = refreshed.session?.access_token ?? '';
+      }
       if (freshToken && freshToken !== token) {
         token = freshToken;
         res = await sendOnce(token);

@@ -8,6 +8,7 @@ import {
   getVapidPublicKey,
   isPushSupported,
   subscribeAndSyncDevicePush,
+  syncExistingPushSubscription,
 } from '@/lib/push-client';
 
 export default function PushNotificationBootstrap() {
@@ -20,12 +21,8 @@ export default function PushNotificationBootstrap() {
   const saveSubscription = useCallback(
     async (accessToken?: string | null) => {
       if (!vapidKey || !isPushSupported() || Notification.permission !== 'granted') return false;
-      try {
-        if (window.localStorage.getItem(PUSH_OPT_OUT_KEY) === '1') return false;
-      } catch {
-        // Ignore storage restrictions
-      }
-      await subscribeAndSyncDevicePush(accessToken);
+      const synced = await syncExistingPushSubscription(accessToken);
+      if (!synced) return false;
       setShowPrompt(false);
       setMessage('');
       return true;

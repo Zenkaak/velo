@@ -9,6 +9,7 @@ type PushEventType =
   | 'new_match'
   | 'new_like'
   | 'date_invite'
+  | 'date_invite_response'
   | 'vibe_call'
   | 'message_reaction'
   | 'test_self';
@@ -196,6 +197,20 @@ async function dispatchWebPushBatch(
   const results: DeliveryAttemptResult[] = await Promise.all(
     items.map(async ({ sub, payload }) => {
       const host = endpointHost(sub.endpoint);
+      let isHttpsEndpoint = false;
+      try {
+        isHttpsEndpoint = new URL(sub.endpoint).protocol === 'https:';
+      } catch {
+        isHttpsEndpoint = false;
+      }
+      if (!isHttpsEndpoint) {
+        return {
+          host,
+          ok: false,
+          statusCode: 400,
+          error: 'Invalid push subscription endpoint protocol.',
+        };
+      }
       try {
         const res = await webpush.sendNotification(
           {
@@ -318,10 +333,18 @@ export async function GET(request: NextRequest) {
     ? createClient(env.url, env.serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
     : supabase;
 
-  const { count } = await dbClient
-    .from('push_subscriptions')
-    .select('endpoint', { count: 'exact', head: true })
-    .eq('user_id', user.id);
+  const [{ count }, { data: settingsRow }] = await Promise.all([
+    dbClient
+      .from('push_subscriptions')
+      .select('endpoint', { count: 'exact', head: true })
+      .eq('user_id', user.id),
+    dbClient.from('member_settings').select('settings').eq('user_id', user.id).maybeSingle(),
+  ]);
+  const settingsObj =
+    settingsRow?.settings && typeof settingsRow.settings === 'object'
+      ? (settingsRow.settings as { pushAlerts?: boolean })
+      : {};
+  const pushAlertsEnabled = settingsObj.pushAlerts !== false;
 
   return NextResponse.json({
     configured: env.missing.length === 0,
@@ -330,6 +353,7 @@ export async function GET(request: NextRequest) {
     missing: env.missing,
     vapidPublicKeyPrefix: env.publicKey ? env.publicKey.slice(0, 12) : '',
     subscriptionCount: count ?? 0,
+    pushAlertsEnabled,
     ...(vapidError ? { error: vapidError } : {}),
   });
 }
@@ -384,6 +408,7 @@ export async function POST(request: NextRequest) {
     body.type === 'new_like' ||
     body.type === 'new_message' ||
     body.type === 'date_invite' ||
+    body.type === 'date_invite_response' ||
     body.type === 'vibe_call' ||
     body.type === 'message_reaction' ||
     body.type === 'test_self'
@@ -403,10 +428,13 @@ export async function POST(request: NextRequest) {
 
   if (eventType === 'test_self') {
     const reader = adminClient ?? supabase;
-    const { data: ownRows, error: ownError } = await reader
-      .from('push_subscriptions')
-      .select('endpoint, p256dh, auth')
-      .eq('user_id', user.id);
+    const [{ data: ownRows, error: ownError }, { data: selfSettingsRow }] = await Promise.all([
+      reader
+        .from('push_subscriptions')
+        .select('endpoint, p256dh, auth')
+        .eq('user_id', user.id),
+      reader.from('member_settings').select('settings').eq('user_id', user.id).maybeSingle(),
+    ]);
 
     if (ownError) {
       console.error('[VELO Push] Test subscription lookup failed:', {
@@ -416,11 +444,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not read your push subscriptions.' }, { status: 500 });
     }
 
+    let pushAlertsEnabled = true;
+    const currentSettings =
+      selfSettingsRow?.settings && typeof selfSettingsRow.settings === 'object'
+        ? (selfSettingsRow.settings as Record<string, unknown>)
+        : {};
+    if (currentSettings.pushAlerts === false) {
+      const { error: repairErr } = await reader.from('member_settings').upsert(
+        {
+          user_id: user.id,
+          settings: { ...currentSettings, pushAlerts: true },
+        },
+        { onConflict: 'user_id' }
+      );
+      if (repairErr) {
+        pushAlertsEnabled = false;
+      }
+    }
+
     const rows = (ownRows ?? []) as PushSubscriptionRow[];
     if (rows.length === 0) {
       return NextResponse.json({
         ok: false,
         eventType,
+        pushAlertsEnabled,
         delivered: 0,
         attempted: 0,
         failed: 0,
@@ -453,6 +500,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       ok: summary.delivered > 0,
       eventType,
+      pushAlertsEnabled,
       ...summary,
     });
   }
@@ -461,11 +509,57 @@ export async function POST(request: NextRequest) {
     if (!body.match_id || !body.message_id) {
       return NextResponse.json({ error: 'Missing message details.' }, { status: 400 });
     }
+    let rows: PushSubscriptionRow[] = [];
     const { data: subscriptions, error: lookupError } = await supabase.rpc('get_match_push_subscriptions', {
       target_match_id: body.match_id,
       target_message_id: body.message_id,
     });
-    if (lookupError) {
+    if (!lookupError) {
+      rows = (subscriptions ?? []) as PushSubscriptionRow[];
+    } else if (adminClient) {
+      const [{ data: msgRow }, { data: matchRow }] = await Promise.all([
+        adminClient
+          .from('messages')
+          .select('id, match_id, sender_id')
+          .eq('id', body.message_id)
+          .eq('match_id', body.match_id)
+          .eq('sender_id', user.id)
+          .maybeSingle(),
+        adminClient
+          .from('matches')
+          .select('user_one, user_two')
+          .eq('id', body.match_id)
+          .maybeSingle(),
+      ]);
+      const recipientId =
+        msgRow && matchRow
+          ? matchRow.user_one === user.id
+            ? matchRow.user_two
+            : matchRow.user_two === user.id
+            ? matchRow.user_one
+            : null
+          : null;
+      if (!recipientId) {
+        return NextResponse.json({ error: 'Could not verify notification recipient.' }, { status: 403 });
+      }
+      const { data: blockRow } = await adminClient
+        .from('user_blocks')
+        .select('blocker_id')
+        .or(
+          `and(blocker_id.eq.${user.id},blocked_id.eq.${recipientId}),and(blocker_id.eq.${recipientId},blocked_id.eq.${user.id})`
+        )
+        .maybeSingle();
+      if (!blockRow) {
+        const elig = await diagnoseUserPushEligibility(adminClient, recipientId, body.match_id, user.id);
+        if (elig === 'filtered_by_rpc') {
+          const { data: subs } = await adminClient
+            .from('push_subscriptions')
+            .select('endpoint, p256dh, auth')
+            .eq('user_id', recipientId);
+          rows = (subs ?? []) as PushSubscriptionRow[];
+        }
+      }
+    } else {
       console.warn('[VELO Push] Message lookup rejected:', {
         matchId: body.match_id,
         messageId: body.message_id,
@@ -474,7 +568,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not verify notification recipient.' }, { status: 403 });
     }
 
-    const rows = (subscriptions ?? []) as PushSubscriptionRow[];
     if (rows.length === 0) {
       const reason = await diagnoseEmptyMatchRecipients(adminClient, user.id, body.match_id);
       console.info('[VELO Push] No active subscriptions for message:', {
@@ -614,6 +707,127 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: summary.delivered > 0, eventType, ...summary });
   }
 
+  if (eventType === 'date_invite_response') {
+    if (!body.match_id || !body.invite_id) {
+      return NextResponse.json({ error: 'Missing date invite response details.' }, { status: 400 });
+    }
+    if (!adminClient) {
+      // Without service role, verify via caller RLS client
+      const { data: inviteRow } = await supabase
+        .from('date_invites')
+        .select('id, match_id, sender_id, place, status')
+        .eq('id', body.invite_id)
+        .eq('match_id', body.match_id)
+        .maybeSingle();
+      if (!inviteRow || inviteRow.sender_id === user.id || !['accepted', 'declined'].includes(String(inviteRow.status))) {
+        return NextResponse.json({ error: 'Could not verify date invite response.' }, { status: 403 });
+      }
+      return NextResponse.json({
+        ok: false,
+        eventType,
+        delivered: 0,
+        attempted: 0,
+        failed: 0,
+        pruned: 0,
+        reason: 'service_role_required',
+        results: [],
+      });
+    }
+
+    const [{ data: inviteRow }, { data: matchRow }] = await Promise.all([
+      adminClient
+        .from('date_invites')
+        .select('id, match_id, sender_id, place, activity, status')
+        .eq('id', body.invite_id)
+        .eq('match_id', body.match_id)
+        .maybeSingle(),
+      adminClient.from('matches').select('user_one, user_two').eq('id', body.match_id).maybeSingle(),
+    ]);
+
+    const isMatchMember = Boolean(matchRow && (matchRow.user_one === user.id || matchRow.user_two === user.id));
+    if (
+      !inviteRow ||
+      !isMatchMember ||
+      inviteRow.sender_id === user.id ||
+      !['accepted', 'declined'].includes(String(inviteRow.status))
+    ) {
+      return NextResponse.json({ error: 'Could not verify date invite response.' }, { status: 403 });
+    }
+
+    const recipientId = inviteRow.sender_id as string;
+    const { data: blockRow } = await adminClient
+      .from('user_blocks')
+      .select('blocker_id')
+      .or(
+        `and(blocker_id.eq.${user.id},blocked_id.eq.${recipientId}),and(blocker_id.eq.${recipientId},blocked_id.eq.${user.id})`
+      )
+      .maybeSingle();
+    if (blockRow) {
+      return NextResponse.json({
+        ok: false,
+        eventType,
+        delivered: 0,
+        attempted: 0,
+        failed: 0,
+        pruned: 0,
+        reason: 'blocked',
+        results: [],
+      });
+    }
+
+    const elig = await diagnoseUserPushEligibility(adminClient, recipientId, body.match_id, user.id);
+    if (elig !== 'filtered_by_rpc') {
+      return NextResponse.json({
+        ok: false,
+        eventType,
+        delivered: 0,
+        attempted: 0,
+        failed: 0,
+        pruned: 0,
+        reason: elig,
+        results: [],
+      });
+    }
+
+    const [{ data: subs }, actorName] = await Promise.all([
+      adminClient.from('push_subscriptions').select('endpoint, p256dh, auth').eq('user_id', recipientId),
+      getSenderFirstName(adminClient, user.id),
+    ]);
+    const rows = (subs ?? []) as PushSubscriptionRow[];
+    if (rows.length === 0) {
+      return NextResponse.json({
+        ok: false,
+        eventType,
+        delivered: 0,
+        attempted: 0,
+        failed: 0,
+        pruned: 0,
+        reason: 'no_recipient_subscription',
+        results: [],
+      });
+    }
+
+    const statusWord = inviteRow.status === 'accepted' ? 'accepted' : 'declined';
+    const placeLabel = String(inviteRow.place ?? '').trim().slice(0, 80);
+    const payload = JSON.stringify({
+      type: 'date_invite_response',
+      matchId: body.match_id,
+      title: `${actorName} ${statusWord} your date invite`,
+      body: placeLabel
+        ? `${inviteRow.activity} at ${placeLabel}`
+        : `Open your chat with ${actorName} on VELO.`,
+      url: `/messages/${body.match_id}`,
+      tag: `velo-date-resp-${body.match_id}`,
+      timestamp: Date.now(),
+    });
+
+    const summary = await dispatchWebPushBatch(
+      rows.map(sub => ({ sub, payload })),
+      { eventType, adminClient }
+    );
+    return NextResponse.json({ ok: summary.delivered > 0, eventType, ...summary });
+  }
+
   if (eventType === 'vibe_call') {
     if (!body.match_id || !body.call_id) {
       return NextResponse.json({ error: 'Missing Vibe Check call details.' }, { status: 400 });
@@ -724,11 +938,54 @@ export async function POST(request: NextRequest) {
     if (!body.message_id) {
       return NextResponse.json({ error: 'Missing message reaction details.' }, { status: 400 });
     }
+    let rows: PushSubscriptionRow[] = [];
     const { data: subscriptions, error: lookupError } = await supabase.rpc(
       'get_message_reaction_push_subscriptions',
       { target_message_id: body.message_id }
     );
-    if (lookupError) {
+    if (!lookupError) {
+      rows = (subscriptions ?? []) as PushSubscriptionRow[];
+    } else if (adminClient) {
+      const [{ data: msgRow }, { data: reactionRow }] = await Promise.all([
+        adminClient
+          .from('messages')
+          .select('id, match_id, sender_id')
+          .eq('id', body.message_id)
+          .maybeSingle(),
+        adminClient
+          .from('message_reactions')
+          .select('message_id')
+          .eq('message_id', body.message_id)
+          .eq('user_id', user.id)
+          .eq('reaction', 'heart')
+          .maybeSingle(),
+      ]);
+      const { data: matchRow } = msgRow
+        ? await adminClient.from('matches').select('user_one, user_two').eq('id', msgRow.match_id).maybeSingle()
+        : { data: null };
+      const inMatch = Boolean(matchRow && (matchRow.user_one === user.id || matchRow.user_two === user.id));
+      if (!msgRow || !reactionRow || !inMatch || msgRow.sender_id === user.id) {
+        return NextResponse.json({ error: 'Could not verify reaction notification recipient.' }, { status: 403 });
+      }
+      const recipientId = msgRow.sender_id as string;
+      const { data: blockRow } = await adminClient
+        .from('user_blocks')
+        .select('blocker_id')
+        .or(
+          `and(blocker_id.eq.${user.id},blocked_id.eq.${recipientId}),and(blocker_id.eq.${recipientId},blocked_id.eq.${user.id})`
+        )
+        .maybeSingle();
+      if (!blockRow) {
+        const elig = await diagnoseUserPushEligibility(adminClient, recipientId, msgRow.match_id, user.id);
+        if (elig === 'filtered_by_rpc') {
+          const [{ data: subs }, actorName] = await Promise.all([
+            adminClient.from('push_subscriptions').select('endpoint, p256dh, auth').eq('user_id', recipientId),
+            getSenderFirstName(adminClient, user.id),
+          ]);
+          rows = ((subs ?? []) as PushSubscriptionRow[]).map(s => ({ ...s, actor_name: actorName }));
+        }
+      }
+    } else {
       console.warn('[VELO Push] Reaction lookup rejected:', {
         messageId: body.message_id,
         error: lookupError.message,
@@ -736,7 +993,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not verify reaction notification recipient.' }, { status: 403 });
     }
 
-    const rows = (subscriptions ?? []) as PushSubscriptionRow[];
     if (rows.length === 0) {
       return NextResponse.json({
         ok: false,
@@ -772,10 +1028,45 @@ export async function POST(request: NextRequest) {
     if (!body.match_id) {
       return NextResponse.json({ error: 'Missing match details.' }, { status: 400 });
     }
+    let rows: PushSubscriptionRow[] = [];
     const { data: subscriptions, error: lookupError } = await supabase.rpc('get_match_event_push_subscriptions', {
       target_match_id: body.match_id,
     });
-    if (lookupError) {
+    if (!lookupError) {
+      rows = (subscriptions ?? []) as PushSubscriptionRow[];
+    } else if (adminClient) {
+      const { data: matchRow } = await adminClient
+        .from('matches')
+        .select('user_one, user_two')
+        .eq('id', body.match_id)
+        .maybeSingle();
+      const recipientId =
+        matchRow?.user_one === user.id
+          ? matchRow.user_two
+          : matchRow?.user_two === user.id
+          ? matchRow.user_one
+          : null;
+      if (!recipientId) {
+        return NextResponse.json({ error: 'Could not verify match notification recipient.' }, { status: 403 });
+      }
+      const { data: blockRow } = await adminClient
+        .from('user_blocks')
+        .select('blocker_id')
+        .or(
+          `and(blocker_id.eq.${user.id},blocked_id.eq.${recipientId}),and(blocker_id.eq.${recipientId},blocked_id.eq.${user.id})`
+        )
+        .maybeSingle();
+      if (!blockRow) {
+        const elig = await diagnoseUserPushEligibility(adminClient, recipientId, body.match_id, user.id);
+        if (elig === 'filtered_by_rpc') {
+          const [{ data: subs }, actorName] = await Promise.all([
+            adminClient.from('push_subscriptions').select('endpoint, p256dh, auth').eq('user_id', recipientId),
+            getSenderFirstName(adminClient, user.id),
+          ]);
+          rows = ((subs ?? []) as PushSubscriptionRow[]).map(s => ({ ...s, actor_name: actorName }));
+        }
+      }
+    } else {
       console.warn('[VELO Push] Match lookup rejected:', {
         matchId: body.match_id,
         error: lookupError.message,
@@ -783,7 +1074,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not verify match notification recipient.' }, { status: 403 });
     }
 
-    const rows = (subscriptions ?? []) as PushSubscriptionRow[];
     if (rows.length === 0) {
       const reason = await diagnoseEmptyMatchRecipients(adminClient, user.id, body.match_id);
       return NextResponse.json({
@@ -820,10 +1110,44 @@ export async function POST(request: NextRequest) {
   if (!body.target_user_id) {
     return NextResponse.json({ error: 'Missing recipient details.' }, { status: 400 });
   }
+  let rows: PushSubscriptionRow[] = [];
   const { data: subscriptions, error: lookupError } = await supabase.rpc('get_like_event_push_subscriptions', {
     target_user_id: body.target_user_id,
   });
-  if (lookupError) {
+  if (!lookupError) {
+    rows = (subscriptions ?? []) as PushSubscriptionRow[];
+  } else if (adminClient) {
+    const { data: likeRow } = await adminClient
+      .from('likes')
+      .select('from_user')
+      .eq('from_user', user.id)
+      .eq('to_user', body.target_user_id)
+      .maybeSingle();
+    if (!likeRow || body.target_user_id === user.id) {
+      return NextResponse.json({ error: 'Could not verify like notification recipient.' }, { status: 403 });
+    }
+    const { data: blockRow } = await adminClient
+      .from('user_blocks')
+      .select('blocker_id')
+      .or(
+        `and(blocker_id.eq.${user.id},blocked_id.eq.${body.target_user_id}),and(blocker_id.eq.${body.target_user_id},blocked_id.eq.${user.id})`
+      )
+      .maybeSingle();
+    if (!blockRow) {
+      const elig = await diagnoseUserPushEligibility(adminClient, body.target_user_id, undefined, user.id);
+      if (elig === 'filtered_by_rpc') {
+        const [{ data: subs }, actorName] = await Promise.all([
+          adminClient.from('push_subscriptions').select('endpoint, p256dh, auth').eq('user_id', body.target_user_id),
+          getSenderFirstName(adminClient, user.id),
+        ]);
+        rows = ((subs ?? []) as PushSubscriptionRow[]).map(s => ({
+          ...s,
+          recipient_has_gold: false,
+          actor_name: actorName,
+        }));
+      }
+    }
+  } else {
     console.warn('[VELO Push] Like lookup rejected:', {
       targetUserId: body.target_user_id,
       error: lookupError.message,
@@ -831,7 +1155,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Could not verify like notification recipient.' }, { status: 403 });
   }
 
-  const rows = (subscriptions ?? []) as PushSubscriptionRow[];
   if (rows.length === 0) {
     const reason = await diagnoseUserPushEligibility(adminClient, body.target_user_id, undefined, user.id);
     return NextResponse.json({

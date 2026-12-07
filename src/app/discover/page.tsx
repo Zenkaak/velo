@@ -2345,18 +2345,6 @@ function DiscoverContent() {
                               ))}
                             </div>
                           )}
-                          <button
-                            type="button"
-                            className="swipe-inline-reply-btn"
-                            onClick={e => {
-                              e.stopPropagation();
-                              setImpressionPerson(topCard);
-                              setImpressionContext('Replying to Looking for');
-                              setImpressionDraft('');
-                            }}
-                          >
-                            Reply to this ✈
-                          </button>
                         </>
                       ) : cardSlide % 3 === 1 ? (
                         <>
@@ -2370,18 +2358,6 @@ function DiscoverContent() {
                             {topCard.profile_extras?.height && <span className="swipe-card-chip">{topCard.profile_extras.height}</span>}
                             {(topCard.interests ?? []).slice(0, 3).map(interest => <span key={interest} className="swipe-card-chip">{interest}</span>)}
                           </div>
-                          <button
-                            type="button"
-                            className="swipe-inline-reply-btn"
-                            onClick={e => {
-                              e.stopPropagation();
-                              setImpressionPerson(topCard);
-                              setImpressionContext('Replying to Basics');
-                              setImpressionDraft('');
-                            }}
-                          >
-                            Reply to this ✈
-                          </button>
                         </>
                       ) : (
                         <div className="swipe-details-sheet" style={{ marginTop: 8 }}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -300,7 +300,10 @@ export default function ConversationPage() {
 
   const accessTokenRef = useRef<string | null>(null);
   const messageIdsRef = useRef<Set<string>>(new Set());
+  const canvasRef = useRef<HTMLElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const initialPositionedMatchRef = useRef<string | null>(null);
+  const userScrolledUpRef = useRef(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null);
   const typingExpireRef = useRef<number | null>(null);
@@ -1124,8 +1127,76 @@ export default function ConversationPage() {
   }, [cleanupCallResources, flushPendingIceCandidates, matchId, updateCallSessionStatus, userId]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, dateInvites, partnerTyping]);
+    initialPositionedMatchRef.current = null;
+    userScrolledUpRef.current = false;
+  }, [matchId]);
+
+  useLayoutEffect(() => {
+    if (loading || !person || !matchId) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const scrollStorageKey = `velo_chat_scroll_offset_${matchId}`;
+    const snapToSavedOrBottom = () => {
+      const el = canvasRef.current;
+      if (!el) return;
+      let savedFromBottom = 0;
+      try {
+        savedFromBottom = Number(
+          window.localStorage.getItem(scrollStorageKey) ??
+            window.sessionStorage.getItem(scrollStorageKey) ??
+            '0'
+        );
+      } catch {
+        savedFromBottom = 0;
+      }
+      if (Number.isFinite(savedFromBottom) && savedFromBottom > 140 && el.scrollHeight > el.clientHeight) {
+        el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - savedFromBottom);
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
+    };
+
+    if (initialPositionedMatchRef.current !== matchId) {
+      initialPositionedMatchRef.current = matchId;
+      snapToSavedOrBottom();
+      const rafId = window.requestAnimationFrame(snapToSavedOrBottom);
+      const settleTimer = window.setTimeout(() => {
+        if (!userScrolledUpRef.current) {
+          snapToSavedOrBottom();
+        }
+      }, 120);
+      return () => {
+        window.cancelAnimationFrame(rafId);
+        window.clearTimeout(settleTimer);
+      };
+    }
+
+    if (!userScrolledUpRef.current) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+    return undefined;
+  }, [loading, person, matchId, messages, dateInvites, partnerTyping]);
+
+  function handleCanvasScroll() {
+    const el = canvasRef.current;
+    if (!el || !matchId) return;
+    const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight);
+    userScrolledUpRef.current = distanceFromBottom > 140;
+    try {
+      const scrollStorageKey = `velo_chat_scroll_offset_${matchId}`;
+      if (distanceFromBottom > 140) {
+        const rounded = String(Math.round(distanceFromBottom));
+        window.localStorage.setItem(scrollStorageKey, rounded);
+        window.sessionStorage.setItem(scrollStorageKey, rounded);
+      } else {
+        window.localStorage.removeItem(scrollStorageKey);
+        window.sessionStorage.removeItem(scrollStorageKey);
+      }
+    } catch {
+      // Ignore storage failures
+    }
+  }
 
   function broadcastTyping(isTyping: boolean) {
     if (!channelRef.current || !userId) return;
@@ -1159,6 +1230,7 @@ export default function ConversationPage() {
       setReplyingTo(null);
       broadcastTyping(false);
     }
+    userScrolledUpRef.current = false;
     setMessages(current => [...current, optimistic]);
 
     try {
@@ -1268,6 +1340,16 @@ export default function ConversationPage() {
       if (data) {
         const updated = data as DateInvite;
         setDateInvites(curr => curr.map(i => (i.id === updated.id ? updated : i)));
+        if (nextStatus === 'accepted' || nextStatus === 'declined') {
+          void triggerPushNotification(
+            {
+              type: 'date_invite_response',
+              match_id: matchId,
+              invite_id: updated.id,
+            },
+            accessTokenRef.current
+          );
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update this date invite.');
@@ -1799,7 +1881,12 @@ export default function ConversationPage() {
       )}
 
       {person && (
-        <main className="dm-canvas" aria-live="polite">
+        <main
+          ref={canvasRef}
+          className="dm-canvas"
+          aria-live="polite"
+          onScroll={handleCanvasScroll}
+        >
           <p className="dm-matched-caption">
             You matched with {firstName}
             {matchedDateStr ? ` on ${matchedDateStr}` : ''}

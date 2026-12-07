@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import {
   PUSH_OPT_OUT_KEY,
@@ -33,6 +33,8 @@ export default function PushNotificationToggle({
   const [serverIssue, setServerIssue] = useState('');
 
   const vapidKey = getVapidPublicKey();
+  const onPushAlertsChangeRef = useRef(onPushAlertsChange);
+  onPushAlertsChangeRef.current = onPushAlertsChange;
 
   useEffect(() => {
     const canPush = isPushSupported();
@@ -63,8 +65,15 @@ export default function PushNotificationToggle({
         }
 
         if (sub && Notification.permission === 'granted') {
-          if (!subscriptionMatchesVapidKey(sub, vapidKey)) {
+          const needsServerSync =
+            !subscriptionMatchesVapidKey(sub, vapidKey) ||
+            serverStatus?.subscriptionCount === 0 ||
+            serverStatus?.pushAlertsEnabled === false;
+          if (needsServerSync) {
             await subscribeAndSyncDevicePush().catch(() => undefined);
+            if (serverStatus?.pushAlertsEnabled === false) {
+              onPushAlertsChangeRef.current?.(true);
+            }
           }
           if (active) setEnabled(true);
         } else if (active) {
@@ -186,10 +195,17 @@ export default function PushNotificationToggle({
         return;
       }
 
+      if (summary.pushAlertsEnabled === false) {
+        onPushAlertsChange?.(true);
+      }
+
       if (summary.delivered > 0) {
         setNote(
-          `Test alert sent to ${summary.delivered} device${summary.delivered > 1 ? 's' : ''}. You can lock your screen or close VELO to test background delivery.`
+          summary.pushAlertsEnabled === false
+            ? `Test alert sent to ${summary.delivered} device${summary.delivered > 1 ? 's' : ''}, but incoming alerts are off in database settings — save settings once to sync.`
+            : `Test alert sent to ${summary.delivered} device${summary.delivered > 1 ? 's' : ''}. You can lock your screen or close VELO to test background delivery.`
         );
+        setNoteIsError(summary.pushAlertsEnabled === false);
         return;
       }
 
