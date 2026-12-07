@@ -156,8 +156,7 @@ export async function POST(request: NextRequest) {
         webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, PUSH_DELIVERY_OPTIONS)
       )
     );
-    const delivered = results.filter(result => result.status === 'fulfilled').length;
-    return NextResponse.json({ delivered, attempted: results.length });
+    return NextResponse.json(summarizePushResults(results));
   }
 
   if (eventType === 'incoming_call' || eventType === 'missed_call') {
@@ -226,6 +225,5 @@ export async function POST(request: NextRequest) {
       );
     })
   );
-  const delivered = results.filter(result => result.status === 'fulfilled').length;
-  return NextResponse.json({ delivered, attempted: results.length });
+  return NextResponse.json(summarizePushResults(results));
 }
