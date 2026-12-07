@@ -4,7 +4,7 @@ import webpush from 'web-push';
 
 export const runtime = 'nodejs';
 
-type PushEventType = 'new_message' | 'new_match' | 'new_like' | 'incoming_call' | 'missed_call';
+type PushEventType = 'new_message' | 'new_match' | 'new_like' | 'message_liked' | 'incoming_call' | 'missed_call';
 
 type PushSubscriptionRow = {
   endpoint: string;
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
   }
 
   const eventType: PushEventType =
-    body.type === 'new_match' || body.type === 'new_like' || body.type === 'new_message' || body.type === 'incoming_call' || body.type === 'missed_call'
+    body.type === 'new_match' || body.type === 'new_like' || body.type === 'message_liked' || body.type === 'new_message' || body.type === 'incoming_call' || body.type === 'missed_call'
       ? body.type
       : 'new_message';
 
@@ -92,6 +92,27 @@ export async function POST(request: NextRequest) {
     );
     const delivered = results.filter(result => result.status === 'fulfilled').length;
     return NextResponse.json({ delivered, attempted: results.length });
+  }
+
+  if (eventType === 'message_liked') {
+    if (!body.message_id) return NextResponse.json({ error: 'Missing message details.' }, { status: 400 });
+    const { data: subscriptions, error: lookupError } = await supabase.rpc('get_message_reaction_push_subscriptions', {
+      target_message_id: body.message_id,
+    });
+    if (lookupError) return NextResponse.json({ error: 'Could not verify reaction notification recipient.' }, { status: 403 });
+    const rows = (subscriptions ?? []) as PushSubscriptionRow[];
+    const actor = rows[0]?.actor_name || 'Your match';
+    const payload = JSON.stringify({
+      type: 'message_liked',
+      title: `${actor} liked your message ❤️`,
+      body: 'Open your conversation to see the reaction.',
+      url: '/messages',
+      tag: `velo-message-liked-${body.message_id}`,
+    });
+    const results = await Promise.allSettled(rows.map(sub =>
+      webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
+    ));
+    return NextResponse.json({ delivered: results.filter(result => result.status === 'fulfilled').length, attempted: rows.length });
   }
 
   if (eventType === 'new_match') {
