@@ -41,6 +41,7 @@ export async function sendOtpSms(phone: string, code: string, purpose: 'signup' 
   const senderId = process.env.SMS_SENDER_ID?.trim();
   if (!token || !senderId) throw new Error('SMS service is not configured. Add OTS_TOKEN and SMS_SENDER_ID in Vercel.');
   const label = purpose === 'signup' ? 'VELO signup' : 'VELO password reset';
+  const startedAt = Date.now();
   const response = await fetch('https://sms.ots.co.ke/api/v3/sms/send', {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -48,6 +49,7 @@ export async function sendOtpSms(phone: string, code: string, purpose: 'signup' 
     cache: 'no-store',
     signal: AbortSignal.timeout(15_000),
   });
+  const providerLatencyMs = Date.now() - startedAt;
   const payload: any = await response.json().catch(() => null);
   const providerStatus = String(payload?.status || '').toLowerCase();
   const providerMessage = String(payload?.message || payload?.error?.message || '').slice(0, 160);
@@ -58,6 +60,7 @@ export async function sendOtpSms(phone: string, code: string, purpose: 'signup' 
   if (!accepted) {
     console.error('[VELO SMS] Provider did not accept message', {
       httpStatus: response.status,
+      providerLatencyMs,
       providerStatus: providerStatus || 'missing',
       providerMessage: providerMessage || 'No provider message',
       hasData: Boolean(payload?.data),
@@ -68,6 +71,7 @@ export async function sendOtpSms(phone: string, code: string, purpose: 'signup' 
   // Provider acceptance is not handset delivery; retain only non-sensitive diagnostics.
   console.info('[VELO SMS] Provider accepted OTP message', {
     httpStatus: response.status,
+    providerLatencyMs,
     providerStatus,
     hasMessageReference: Boolean(payload?.data?.uid || payload?.data?.id || payload?.uid || payload?.id),
   });
