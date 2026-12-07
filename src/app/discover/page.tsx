@@ -257,7 +257,9 @@ function DiscoverContent() {
   const [categoryLoading, setCategoryLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState('');
-  const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string } | null>(null);
+  const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string; avatarUrl: string | null; myAvatarUrl: string | null } | null>(null);
+  const [matchMessageDraft, setMatchMessageDraft] = useState('');
+  const [sendingMatchMessage, setSendingMatchMessage] = useState(false);
   const [error, setError] = useState('');
   const [likeToast, setLikeToast] = useState('');
   const likeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -940,7 +942,8 @@ function DiscoverContent() {
         }
 
         if (res?.matched && res.match_id) {
-          setMatchedChat({ matchId: String(res.match_id), name: person.display_name });
+          setMatchedChat({ matchId: String(res.match_id), name: person.display_name, avatarUrl: person.avatar_url || null, myAvatarUrl: myProfile?.avatar_url || null });
+          setMatchMessageDraft('');
         }
 
         if (accessTokenRef.current) {
@@ -1717,14 +1720,63 @@ function DiscoverContent() {
         )}
 
         {matchedChat && (
-          <div className="match-celebration-banner" role="status">
-            <div>
-              <strong>It’s a match with {matchedChat.name}!</strong>
-              <span>Your private conversation is ready.</span>
+          <div className="velo-match-overlay" role="dialog" aria-modal="true" aria-labelledby="velo-match-title">
+            <div className="velo-match-card">
+              <div className="velo-match-confetti" aria-hidden="true">✦　✧　✦</div>
+              <p className="velo-match-eyebrow">THE FEELING IS MUTUAL</p>
+              <h2 id="velo-match-title">It’s a match!</h2>
+              <p className="velo-match-subtitle">You and {matchedChat.name} like each other.</p>
+              <div className="velo-match-photos">
+                <span className="velo-match-photo">
+                  {matchedChat.myAvatarUrl ? <Image src={matchedChat.myAvatarUrl} alt="Your profile" fill sizes="112px" /> : <span>Y</span>}
+                </span>
+                <span className="velo-match-heart" aria-hidden="true">♥</span>
+                <span className="velo-match-photo">
+                  {matchedChat.avatarUrl ? <Image src={matchedChat.avatarUrl} alt={matchedChat.name} fill sizes="112px" /> : <span>{matchedChat.name.slice(0,1).toUpperCase()}</span>}
+                </span>
+              </div>
+              <label className="velo-match-message-label" htmlFor="velo-match-message">Send the first message</label>
+              <textarea
+                id="velo-match-message"
+                className="velo-match-message-input"
+                value={matchMessageDraft}
+                onChange={event => setMatchMessageDraft(event.target.value)}
+                placeholder={`Say hello to ${matchedChat.name.split(' ')[0]}…`}
+                maxLength={2000}
+                rows={2}
+              />
+              <button
+                type="button"
+                className="velo-match-send"
+                disabled={sendingMatchMessage || !matchMessageDraft.trim()}
+                onClick={async () => {
+                  const body = matchMessageDraft.trim();
+                  const senderId = memberIdRef.current;
+                  if (!body || !senderId || sendingMatchMessage) return;
+                  setSendingMatchMessage(true);
+                  try {
+                    const { error: sendError } = await createClient().from('messages').insert({
+                      match_id: matchedChat.matchId,
+                      sender_id: senderId,
+                      body,
+                    });
+                    if (sendError) throw sendError;
+                    setMatchedChat(null);
+                    setMatchMessageDraft('');
+                    setViewMode('deck');
+                  } catch (sendError) {
+                    setError(sendError instanceof Error ? sendError.message : 'Could not send your message. Please try again.');
+                  } finally {
+                    setSendingMatchMessage(false);
+                  }
+                }}
+              >
+                {sendingMatchMessage ? 'Sending…' : 'Send message'}
+              </button>
+              <button type="button" className="velo-match-later" onClick={() => { setMatchedChat(null); setViewMode('deck'); }}>
+                Back to Swipe
+              </button>
             </div>
-            <Link className="btn-light" href={`/messages/${matchedChat.matchId}`}>
-              Message {matchedChat.name.split(' ')[0]} ↗
-            </Link>
           </div>
         )}
 
