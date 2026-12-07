@@ -13037,9 +13037,9 @@ h2 em {
 .dm-screen {
   --ink: #18181b;
   position: fixed;
-  inset: 0;
+  inset: 0 0 auto;
   width: 100%;
-  height: 100%;
+  height: var(--dm-visual-height, 100dvh);
   min-height: 0;
   background: #f2f2f0;
   color: #18181b;
@@ -16839,3 +16839,6 @@ h2 em {
   }
 }
 
+
+/* Keep chat fitted to the visible mobile viewport while the software keyboard is open. */
+.dm-screen { max-height: var(--dm-visual-height, 100dvh); }
