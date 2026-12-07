@@ -15480,6 +15480,16 @@ h2 em {
   text-align: center;
 }
 
+.swipe-incomplete-profile-list {
+  flex: 0 0 100%;
+  margin: 0;
+  padding: 0 0 0 22px;
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.65;
+  font-weight: 500;
+}
+
 .swipe-toast-cta {
   display: inline-flex;
   align-items: center;
