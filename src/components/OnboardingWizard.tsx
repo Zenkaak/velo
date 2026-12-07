@@ -35,15 +35,20 @@ function eighteenYearsAgo() {
   return `${year}-${month}-${day}`;
 }
 
-function isAtLeast18(birthDate: string): boolean {
-  if (!birthDate) return false;
+function computeAge(birthDate: string): number | null {
+  if (!birthDate) return null;
   const dob = new Date(birthDate);
-  if (Number.isNaN(dob.getTime())) return false;
+  if (Number.isNaN(dob.getTime())) return null;
   const today = new Date();
   let age = today.getFullYear() - dob.getFullYear();
   const m = today.getMonth() - dob.getMonth();
   if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age -= 1;
-  return age >= 18 && age <= 120;
+  return age >= 0 && age <= 120 ? age : null;
+}
+
+function isAtLeast18(birthDate: string): boolean {
+  const age = computeAge(birthDate);
+  return age !== null && age >= 18 && age <= 120;
 }
 
 export default function OnboardingWizard({
@@ -74,6 +79,7 @@ export default function OnboardingWizard({
   const [verifiedDone, setVerifiedDone] = useState(false);
 
   const maxBirthDate = eighteenYearsAgo();
+  const enteredAge = computeAge(birthDate);
 
   function handleStep1Next(e: React.FormEvent) {
     e.preventDefault();
@@ -215,66 +221,109 @@ export default function OnboardingWizard({
               Complete these quick details so people nearby can discover you and match back.
             </p>
 
-            <label className="field">
-              <span>First name</span>
+            <div className="velo-field">
+              <label className="velo-field-label" htmlFor="onboard-first-name">
+                <span>First name</span>
+              </label>
               <input
+                id="onboard-first-name"
+                className="velo-field-input"
                 type="text"
+                autoComplete="given-name"
                 value={displayName}
                 onChange={e => setDisplayName(e.target.value)}
                 placeholder="e.g. Amara"
                 maxLength={60}
                 required
               />
-            </label>
+            </div>
 
             <div className="velo-onboard-row">
-              <label className="field">
-                <span>Date of birth (18+)</span>
+              <div className="velo-field">
+                <label className="velo-field-label" htmlFor="onboard-dob">
+                  <span>Date of birth</span>
+                  <span className="velo-field-hint tabular-nums">
+                    {enteredAge !== null ? (enteredAge >= 18 ? `${enteredAge} yrs` : 'Under 18') : '18+'}
+                  </span>
+                </label>
                 <input
+                  id="onboard-dob"
+                  className="velo-field-input"
                   type="date"
-                  value={birthDate}
+                  min="1905-01-01"
                   max={maxBirthDate}
+                  value={birthDate}
                   onChange={e => setBirthDate(e.target.value)}
                   required
                 />
-              </label>
+              </div>
 
-              <label className="field">
-                <span>City</span>
+              <div className="velo-field">
+                <label className="velo-field-label" htmlFor="onboard-city">
+                  <span>City</span>
+                </label>
                 <input
+                  id="onboard-city"
+                  className="velo-field-input"
                   type="text"
+                  autoComplete="address-level2"
                   value={city}
                   onChange={e => setCity(e.target.value)}
                   placeholder="e.g. Nairobi"
                   maxLength={80}
                   required
                 />
-              </label>
+              </div>
             </div>
 
-            <div className="velo-onboard-row">
-              <label className="field">
-                <span>I am a</span>
-                <select value={gender} onChange={e => setGender(e.target.value)} required>
-                  <option value="">Select…</option>
-                  <option value="woman">Woman</option>
-                  <option value="man">Man</option>
-                  <option value="non-binary">Non-binary</option>
-                </select>
-              </label>
+            <div className="velo-onboard-row is-compact-pair">
+              <div className="velo-field">
+                <label className="velo-field-label" htmlFor="onboard-gender">
+                  <span>I am a</span>
+                </label>
+                <div className="velo-select-wrap">
+                  <select
+                    id="onboard-gender"
+                    className={`velo-field-input${!gender ? ' is-placeholder' : ''}`}
+                    value={gender}
+                    onChange={e => setGender(e.target.value)}
+                    required
+                  >
+                    <option value="">Select…</option>
+                    <option value="woman">Woman</option>
+                    <option value="man">Man</option>
+                    <option value="non-binary">Non-binary</option>
+                  </select>
+                  <svg className="velo-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </div>
+              </div>
 
-              <label className="field">
-                <span>Interested in</span>
-                <select value={interestedIn} onChange={e => setInterestedIn(e.target.value)}>
-                  <option value="everyone">Everyone</option>
-                  <option value="women">Women</option>
-                  <option value="men">Men</option>
-                  <option value="non-binary">Non-binary people</option>
-                </select>
-              </label>
+              <div className="velo-field">
+                <label className="velo-field-label" htmlFor="onboard-interested">
+                  <span>Interested in</span>
+                </label>
+                <div className="velo-select-wrap">
+                  <select
+                    id="onboard-interested"
+                    className="velo-field-input"
+                    value={interestedIn}
+                    onChange={e => setInterestedIn(e.target.value)}
+                  >
+                    <option value="everyone">Everyone</option>
+                    <option value="women">Women</option>
+                    <option value="men">Men</option>
+                    <option value="non-binary">Non-binary people</option>
+                  </select>
+                  <svg className="velo-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </div>
+              </div>
             </div>
 
-            <button type="submit" className="btn-primary" style={{ width: '100%' }}>
+            <button type="submit" className="btn-primary velo-onboard-cta">
               Continue to Photo &amp; Bio →
             </button>
           </form>
@@ -306,9 +355,14 @@ export default function OnboardingWizard({
               )}
             </label>
 
-            <label className="field">
-              <span>Short bio</span>
+            <div className="velo-field">
+              <label className="velo-field-label" htmlFor="onboard-bio">
+                <span>Short bio</span>
+                <span className="velo-field-hint tabular-nums">{bio.length} / 500</span>
+              </label>
               <textarea
+                id="onboard-bio"
+                className="velo-field-input velo-field-textarea"
                 rows={3}
                 value={bio}
                 onChange={e => setBio(e.target.value)}
@@ -316,13 +370,13 @@ export default function OnboardingWizard({
                 maxLength={500}
                 required
               />
-            </label>
+            </div>
 
             <div className="velo-onboard-actions">
               <button type="button" className="btn-secondary" onClick={() => setStep(1)} disabled={saving}>
                 ← Back
               </button>
-              <button type="submit" className="btn-primary" disabled={saving} style={{ flex: 1 }}>
+              <button type="submit" className="btn-primary velo-onboard-cta" disabled={saving} style={{ flex: 1 }}>
                 {saving ? <VeloInlineSpinner label="Saving profile…" /> : 'Save & Continue →'}
               </button>
             </div>

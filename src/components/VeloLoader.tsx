@@ -61,10 +61,13 @@ export function SwipeDeckSkeleton({ dark = true }: { dark?: boolean }) {
           <span />
         </div>
         <div className="velo-deck-skeleton-center" aria-hidden="true">
-          <span className="velo-loader-halo" />
-          <span className="velo-loader-core is-subtle">
-            <VeloMark size={18} variant="light" boxed={false} />
-          </span>
+          <div className="velo-deck-skeleton-crest">
+            <span className="velo-loader-halo" />
+            <span className="velo-loader-core is-subtle">
+              <VeloMark size={20} variant="light" boxed={false} />
+            </span>
+          </div>
+          <span className="velo-deck-skeleton-caption">Finding people nearby…</span>
         </div>
         <div className="velo-deck-skeleton-foot">
           <span className="velo-skel-bar" style={{ width: '54%', height: 22, borderRadius: 8 }} />

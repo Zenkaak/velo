@@ -2594,9 +2594,13 @@ export default function ConversationPage() {
                   </button>
                 ))}
               </div>
-              <label className="field">
-                <span>Spot or neighborhood</span>
+              <div className="velo-field">
+                <label className="velo-field-label" htmlFor="dm-date-place">
+                  <span>Spot or neighborhood</span>
+                </label>
                 <input
+                  id="dm-date-place"
+                  className="velo-field-input"
                   type="text"
                   value={datePlace}
                   onChange={e => setDatePlace(e.target.value)}
@@ -2605,26 +2609,35 @@ export default function ConversationPage() {
                   maxLength={120}
                   required
                 />
-              </label>
-              <label className="field">
-                <span>When</span>
+              </div>
+              <div className="velo-field">
+                <label className="velo-field-label" htmlFor="dm-date-when">
+                  <span>When</span>
+                </label>
                 <input
+                  id="dm-date-when"
+                  className="velo-field-input"
                   type="datetime-local"
                   value={dateWhen}
                   onChange={e => setDateWhen(e.target.value)}
                   required
                 />
-              </label>
-              <label className="field">
-                <span>Note (optional)</span>
+              </div>
+              <div className="velo-field">
+                <label className="velo-field-label" htmlFor="dm-date-note">
+                  <span>Note (optional)</span>
+                  <span className="velo-field-hint tabular-nums">{dateNote.length} / 240</span>
+                </label>
                 <input
+                  id="dm-date-note"
+                  className="velo-field-input"
                   type="text"
                   value={dateNote}
                   onChange={e => setDateNote(e.target.value)}
                   placeholder="First round is on me"
                   maxLength={240}
                 />
-              </label>
+              </div>
               <div className="report-dialog-buttons is-full">
                 <button
                   type="button"

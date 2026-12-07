@@ -3030,7 +3030,8 @@ export default function DiscoverPage() {
     <Suspense
       fallback={
         <div className="member-shell is-dark">
-          <main className="swipe-main">
+          <MemberNav variant="dark" />
+          <main className="swipe-main swipe-main-loading">
             <SwipeDeckSkeleton dark />
           </main>
         </div>
