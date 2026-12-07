@@ -1770,34 +1770,51 @@ export default function ProfilePage() {
                 }}
               >
               <section className="profile-form-card profile-editor-modal" role="dialog" aria-modal="true" aria-label="Edit profile details">
-                <button
-                  type="button"
-                  className="report-close"
-                  onClick={() => setView('main')}
-                  aria-label="Close profile editor"
-                >
-                  ×
-                </button>
-                <div className="profile-progress-band">
-                  <div className="progress-header">
-                    <div>
-                      <span className="eyebrow-line">Profile completion</span>
-                      <div className="progress-caption tabular-nums" style={{ marginTop: 2 }}>
-                        <span>
-                          {progressPercent === 100
-                            ? 'Visible in discovery'
-                            : `${profileProgress} of 7 details added`}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="progress-pct tabular-nums">{progressPercent}%</span>
+                <header className="profile-edit-head">
+                  <div className="profile-edit-title-col">
+                    <span className="profile-edit-kicker">
+                      {progressPercent === 100 ? 'Visible in discovery' : `${profileProgress} of 7 core details`}
+                    </span>
+                    <h2>{progressPercent === 100 ? 'Edit profile details' : 'Complete your profile'}</h2>
                   </div>
+                  <div className="profile-edit-head-right">
+                    <span className="profile-edit-pct tabular-nums">{progressPercent}%</span>
+                    <button
+                      type="button"
+                      className="profile-edit-close"
+                      onClick={() => setView('main')}
+                      aria-label="Close profile editor"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                        <path d="M18 6 6 18M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+                </header>
+
+                <div className="profile-edit-meter">
                   <div className="progress-track">
                     <span style={{ width: `${progressPercent}%` }} />
                   </div>
+                  <div className="profile-edit-checklist" aria-label="Profile completion steps">
+                    {[
+                      { label: 'Name', done: Boolean(name.trim()) },
+                      { label: 'Birthday', done: Boolean(birthDate) },
+                      { label: 'Gender', done: Boolean(gender) },
+                      { label: 'Interest', done: Boolean(interestedIn) },
+                      { label: 'City', done: Boolean(city.trim()) },
+                      { label: 'Bio', done: Boolean(bio.trim()) },
+                      { label: 'Photo', done: Boolean(hasValidPreview) },
+                    ].map(step => (
+                      <span key={step.label} className={step.done ? 'is-done' : ''}>
+                        {step.done ? '✓ ' : '· '}
+                        {step.label}
+                      </span>
+                    ))}
+                  </div>
                 </div>
 
-                <form className="profile-form-grid" onSubmit={save}>
+                <form className="profile-form-grid profile-edit-form" onSubmit={save}>
                   <div className="field-group">
                     <label htmlFor="profile-name">Display name</label>
                     <input
@@ -1808,6 +1825,18 @@ export default function ProfilePage() {
                       value={name}
                       onChange={event => setName(event.target.value)}
                       placeholder="How should people call you?"
+                    />
+                  </div>
+
+                  <div className="field-group">
+                    <label htmlFor="profile-city">City</label>
+                    <input
+                      id="profile-city"
+                      required
+                      maxLength={80}
+                      value={city}
+                      onChange={event => setCity(event.target.value)}
+                      placeholder="e.g. Nairobi"
                     />
                   </div>
 
@@ -1840,7 +1869,7 @@ export default function ProfilePage() {
                     </select>
                   </div>
 
-                  <div className="field-group">
+                  <div className="field-group profile-form-full">
                     <label htmlFor="profile-interested">Interested in</label>
                     <select
                       id="profile-interested"
@@ -1857,21 +1886,10 @@ export default function ProfilePage() {
                   </div>
 
                   <div className="field-group profile-form-full">
-                    <label htmlFor="profile-city">City</label>
-                    <input
-                      id="profile-city"
-                      required
-                      maxLength={80}
-                      value={city}
-                      onChange={event => setCity(event.target.value)}
-                      placeholder="e.g. Nairobi"
-                    />
-                  </div>
-
-                  <div className="field-group profile-form-full">
-                    <label htmlFor="profile-bio">
-                      About me <span className="field-optional tabular-nums">({bio.length}/500)</span>
-                    </label>
+                    <div className="profile-bio-label-row">
+                      <label htmlFor="profile-bio">About me</label>
+                      <span className="field-optional tabular-nums">{bio.length}/500</span>
+                    </div>
                     <textarea
                       id="profile-bio"
                       required
@@ -1879,20 +1897,20 @@ export default function ProfilePage() {
                       maxLength={500}
                       value={bio}
                       onChange={event => setBio(event.target.value)}
-                      placeholder="What makes you, you?"
+                      placeholder="Share a weekend habit, favorite spot, or what you're looking forward to."
                     />
                   </div>
 
-                  <div className="profile-form-full card-action-row" style={{ marginTop: 4 }}>
-                    <button className="btn-primary" disabled={busy}>
-                      {busy ? 'Saving…' : 'Save profile ↗'}
-                    </button>
+                  <div className="profile-form-full profile-edit-actions">
                     <button
                       type="button"
                       className="btn-secondary"
                       onClick={() => setView('preview')}
                     >
                       Preview card
+                    </button>
+                    <button type="submit" className="btn-primary" disabled={busy}>
+                      {busy ? 'Saving…' : 'Save profile'}
                     </button>
                   </div>
                 </form>

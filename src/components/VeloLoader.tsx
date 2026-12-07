@@ -18,11 +18,10 @@ export function VeloBrandLoader({
       aria-live="polite"
       aria-busy="true"
     >
-      <div className="velo-loader-orbit" aria-hidden="true">
-        <span className="velo-loader-ring is-outer" />
-        <span className="velo-loader-ring is-inner" />
+      <div className="velo-loader-crest" aria-hidden="true">
+        <span className="velo-loader-halo" />
         <span className="velo-loader-core">
-          <VeloMark size={24} variant="light" boxed={false} />
+          <VeloMark size={22} variant="light" boxed={false} />
         </span>
       </div>
       {label && <p className="velo-loader-label">{label}</p>}
@@ -62,20 +61,17 @@ export function SwipeDeckSkeleton({ dark = true }: { dark?: boolean }) {
           <span />
         </div>
         <div className="velo-deck-skeleton-center" aria-hidden="true">
-          <span className="velo-loader-ring is-outer" />
-          <span className="velo-loader-ring is-inner" />
+          <span className="velo-loader-halo" />
           <span className="velo-loader-core is-subtle">
-            <VeloMark size={20} variant="light" boxed={false} />
+            <VeloMark size={18} variant="light" boxed={false} />
           </span>
         </div>
         <div className="velo-deck-skeleton-foot">
-          <span className="velo-skel-bar" style={{ width: '28%', height: 22, borderRadius: 999 }} />
-          <span className="velo-skel-bar" style={{ width: '58%', height: 28, borderRadius: 10 }} />
-          <span className="velo-skel-bar" style={{ width: '44%', height: 15, borderRadius: 8 }} />
+          <span className="velo-skel-bar" style={{ width: '54%', height: 22, borderRadius: 8 }} />
+          <span className="velo-skel-bar" style={{ width: '38%', height: 13, borderRadius: 7 }} />
           <div className="velo-deck-skeleton-chips">
-            <span className="velo-skel-bar" style={{ width: 78, height: 26, borderRadius: 999 }} />
-            <span className="velo-skel-bar" style={{ width: 92, height: 26, borderRadius: 999 }} />
-            <span className="velo-skel-bar" style={{ width: 68, height: 26, borderRadius: 999 }} />
+            <span className="velo-skel-bar" style={{ width: 72, height: 12, borderRadius: 6 }} />
+            <span className="velo-skel-bar" style={{ width: 84, height: 12, borderRadius: 6 }} />
           </div>
           <div className="velo-deck-skeleton-dock">
             <span className="velo-skel-dot is-sm" />
@@ -96,8 +92,8 @@ export function LikesGridSkeleton({ count = 4 }: { count?: number }) {
       {Array.from({ length: count }).map((_, idx) => (
         <div key={idx} className="velo-likes-skeleton-card">
           <div className="velo-likes-skeleton-meta">
-            <span className="velo-skel-bar" style={{ width: '62%', height: 18, borderRadius: 8 }} />
-            <span className="velo-skel-bar" style={{ width: '40%', height: 12, borderRadius: 6 }} />
+            <span className="velo-skel-bar" style={{ width: '62%', height: 16, borderRadius: 8 }} />
+            <span className="velo-skel-bar" style={{ width: '40%', height: 11, borderRadius: 6 }} />
           </div>
         </div>
       ))}
@@ -124,24 +120,24 @@ export function AlertsListSkeleton({ count = 4 }: { count?: number }) {
 
 export function ChatThreadSkeleton() {
   return (
-    <div className="chat-shell velo-chat-skeleton" role="status" aria-busy="true" aria-label="Opening conversation">
-      <div className="chat-header">
-        <span className="velo-skel-avatar" style={{ width: 44, height: 44 }} />
-        <div className="velo-list-skeleton-lines" style={{ flex: 1 }}>
-          <span className="velo-skel-bar" style={{ width: '42%', height: 16 }} />
-          <span className="velo-skel-bar" style={{ width: '28%', height: 11 }} />
+    <div className="dm-screen velo-chat-skeleton-screen" role="status" aria-busy="true" aria-label="Opening conversation">
+      <div className="dm-header">
+        <span className="velo-skel-avatar" style={{ width: 40, height: 40 }} />
+        <div className="velo-list-skeleton-lines" style={{ flex: 1, maxWidth: 200 }}>
+          <span className="velo-skel-bar" style={{ width: '68%', height: 15 }} />
+          <span className="velo-skel-bar" style={{ width: '44%', height: 11 }} />
         </div>
       </div>
       <div className="velo-chat-skeleton-body">
-        <span className="velo-skel-bubble is-left" style={{ width: '64%' }} />
-        <span className="velo-skel-bubble is-right" style={{ width: '52%' }} />
-        <span className="velo-skel-bubble is-left" style={{ width: '72%' }} />
-        <span className="velo-skel-bubble is-right" style={{ width: '44%' }} />
-        <span className="velo-skel-bubble is-left" style={{ width: '56%' }} />
+        <span className="velo-skel-bubble is-left" style={{ width: '58%' }} />
+        <span className="velo-skel-bubble is-right" style={{ width: '48%' }} />
+        <span className="velo-skel-bubble is-left" style={{ width: '68%' }} />
+        <span className="velo-skel-bubble is-right" style={{ width: '40%' }} />
       </div>
-      <div className="velo-chat-skeleton-foot">
-        <span className="velo-skel-bar" style={{ flex: 1, height: 42, borderRadius: 999 }} />
-        <span className="velo-skel-avatar" style={{ width: 42, height: 42 }} />
+      <div className="dm-composer-bar">
+        <div className="velo-chat-skeleton-composer">
+          <span className="velo-skel-bar" style={{ flex: 1, height: 42, borderRadius: 18 }} />
+        </div>
       </div>
     </div>
   );
@@ -151,9 +147,9 @@ export function ProfilePageSkeleton() {
   return (
     <div className="velo-profile-skeleton" role="status" aria-busy="true" aria-label="Loading profile">
       <div className="velo-profile-skeleton-hero">
-        <span className="velo-skel-avatar" style={{ width: 108, height: 108 }} />
-        <span className="velo-skel-bar" style={{ width: 160, height: 22, borderRadius: 10 }} />
-        <span className="velo-skel-bar" style={{ width: 110, height: 13, borderRadius: 8 }} />
+        <span className="velo-skel-avatar" style={{ width: 92, height: 92 }} />
+        <span className="velo-skel-bar" style={{ width: 160, height: 20, borderRadius: 10 }} />
+        <span className="velo-skel-bar" style={{ width: 110, height: 12, borderRadius: 8 }} />
       </div>
       <div className="velo-profile-skeleton-banner" />
       <div className="velo-profile-skeleton-strip">

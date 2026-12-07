@@ -288,6 +288,7 @@ export default function ConversationPage() {
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   // 5-minute Audio / Video Vibe Check WebRTC state
   const [callState, setCallState] = useState<VibeCallState>('idle');
@@ -1201,10 +1202,12 @@ export default function ConversationPage() {
     const el = canvasRef.current;
     if (!el || !matchId) return;
     const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight);
-    userScrolledUpRef.current = distanceFromBottom > 140;
+    const scrolledUp = distanceFromBottom > 140;
+    userScrolledUpRef.current = scrolledUp;
+    setShowJumpToLatest(scrolledUp);
     try {
       const scrollStorageKey = `velo_chat_scroll_offset_${matchId}`;
-      if (distanceFromBottom > 140) {
+      if (scrolledUp) {
         const rounded = String(Math.round(distanceFromBottom));
         window.localStorage.setItem(scrollStorageKey, rounded);
         window.sessionStorage.setItem(scrollStorageKey, rounded);
@@ -1215,6 +1218,21 @@ export default function ConversationPage() {
     } catch {
       // Ignore storage failures
     }
+  }
+
+  function scrollToLatest() {
+    userScrolledUpRef.current = false;
+    setShowJumpToLatest(false);
+    try {
+      if (matchId) {
+        const scrollStorageKey = `velo_chat_scroll_offset_${matchId}`;
+        window.localStorage.removeItem(scrollStorageKey);
+        window.sessionStorage.removeItem(scrollStorageKey);
+      }
+    } catch {
+      // Ignore storage failures
+    }
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }
 
   function broadcastTyping(isTyping: boolean) {
@@ -1680,14 +1698,7 @@ export default function ConversationPage() {
   ].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
   if (loading) {
-    return (
-      <div className="member-shell">
-        <MemberNav />
-        <main className="page-main page-main-narrow">
-          <ChatThreadSkeleton />
-        </main>
-      </div>
-    );
+    return <ChatThreadSkeleton />;
   }
 
   if (error && !person) {
@@ -1707,6 +1718,12 @@ export default function ConversationPage() {
     );
   }
 
+  const headerSubtitle = partnerTyping
+    ? 'Typing…'
+    : isMuted
+      ? 'Muted'
+      : [person?.city, person?.is_verified ? 'Verified' : null].filter(Boolean).join(' · ') || 'View profile';
+
   return (
     <div className="dm-screen">
       <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
@@ -1714,12 +1731,12 @@ export default function ConversationPage() {
       <header className="dm-header">
         <Link href="/matches" className="dm-back-btn" aria-label="Back to messages">
           <svg
-            width="22"
-            height="22"
+            width="20"
+            height="20"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2.1"
+            strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
@@ -1751,8 +1768,12 @@ export default function ConversationPage() {
                 <span>{firstName.slice(0, 1).toUpperCase()}</span>
               )}
             </span>
-            <span className="dm-header-name">{firstName}</span>
-            {isMuted && <span className="dm-muted-tag">Muted</span>}
+            <span className="dm-header-copy">
+              <span className="dm-header-name">{firstName}</span>
+              <span className={`dm-header-sub${partnerTyping ? ' is-typing' : ''}`}>
+                {headerSubtitle}
+              </span>
+            </span>
           </button>
         )}
 
@@ -1785,22 +1806,6 @@ export default function ConversationPage() {
               </svg>
             </button>
 
-            <button
-              type="button"
-              className="dm-date-trigger-btn"
-              onClick={() => setDateSheetOpen(true)}
-              aria-label={`Plan a date with ${firstName}`}
-              title="Plan a date"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                <line x1="16" y1="2" x2="16" y2="6" />
-                <line x1="8" y1="2" x2="8" y2="6" />
-                <line x1="3" y1="10" x2="21" y2="10" />
-              </svg>
-              <span>Plan date</span>
-            </button>
-
             <div className="inbox-menu-wrap dm-menu-wrap">
               <button
                 type="button"
@@ -1809,7 +1814,7 @@ export default function ConversationPage() {
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen(open => !open)}
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <circle cx="5" cy="12" r="1.9" />
                   <circle cx="12" cy="12" r="1.9" />
                   <circle cx="19" cy="12" r="1.9" />
@@ -1826,6 +1831,16 @@ export default function ConversationPage() {
                     }}
                   >
                     View profile
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setDateSheetOpen(true);
+                    }}
+                  >
+                    Plan a date
                   </button>
                   <button
                     type="button"
@@ -1906,413 +1921,419 @@ export default function ConversationPage() {
           aria-live="polite"
           onScroll={handleCanvasScroll}
         >
-          <p className="dm-matched-caption">
-            You matched with {firstName}
-            {matchedDateStr ? ` on ${matchedDateStr}` : ''}
-          </p>
+          <div className="dm-canvas-inner">
+            <p className="dm-matched-caption">
+              Matched with {firstName}
+              {matchedDateStr ? ` · ${matchedDateStr}` : ''}
+            </p>
 
-          {(personZodiac || personLookingFor || personInterests.length > 0 || person.city) && (
-            <button
-              type="button"
-              className="dm-compat-card"
-              onClick={() => setDetailOpen(true)}
-            >
-              <div className="dm-compat-head">
-                <span aria-hidden="true">{personZodiac ? '☀' : '✨'}</span>
-                <strong>{personZodiac || `${person.city || 'Mutual Match'}`}</strong>
-                {personZodiac && ZODIAC_GLYPHS[personZodiac] && (
-                  <span className="dm-zodiac-glyph" aria-hidden="true">
-                    {ZODIAC_GLYPHS[personZodiac]}
-                  </span>
-                )}
-              </div>
-              <p className="dm-compat-body">
-                {personZodiac ? (
-                  <>
-                    <strong>{personZodiac} match</strong> · Share good energy and spark a real conversation together.
-                  </>
-                ) : personInterests.length > 0 ? (
-                  <>
-                    <strong>Shared vibes</strong> · Into {personInterests.join(', ')}
-                    {personLookingFor ? ` · ${personLookingFor}` : ''}.
-                  </>
-                ) : (
-                  <>
-                    <strong>{person.city}</strong>
-                    {personLookingFor ? ` · Looking for ${personLookingFor}` : ' · Say hello and see where it goes.'}
-                  </>
-                )}
-              </p>
-              <span className="dm-compat-link">
-                {personZodiac ? 'View compatibility ›' : 'View profile ›'}
-              </span>
-            </button>
-          )}
+            {(personZodiac || personLookingFor || personInterests.length > 0 || person.city) && (
+              <button
+                type="button"
+                className="dm-compat-card"
+                onClick={() => setDetailOpen(true)}
+              >
+                <div className="dm-compat-head">
+                  <strong>
+                    {personZodiac
+                      ? `${personZodiac}${ZODIAC_GLYPHS[personZodiac] ? ` ${ZODIAC_GLYPHS[personZodiac]}` : ''}`
+                      : person.city || 'Mutual match'}
+                  </strong>
+                  <span className="dm-compat-link">View profile ›</span>
+                </div>
+                <p className="dm-compat-body">
+                  {personInterests.length > 0 ? (
+                    <>
+                      Into {personInterests.join(', ')}
+                      {personLookingFor ? ` · Looking for ${personLookingFor}` : ''}
+                    </>
+                  ) : personLookingFor ? (
+                    <>Looking for {personLookingFor}</>
+                  ) : (
+                    <>Based in {person.city || 'your area'} · Tap to view full profile</>
+                  )}
+                </p>
+              </button>
+            )}
 
-          {timelineItems.length ? (
-            <div className="dm-thread-list">
-              {timelineItems.map((item, index) => {
-                if (item.kind === 'invite') {
-                  const invite = item.invite;
-                  const isSender = invite.sender_id === userId;
-                  const canRespond = !isSender && invite.status === 'pending';
-                  const canCancel = isSender && invite.status === 'pending';
+            {timelineItems.length ? (
+              <div className="dm-thread-list">
+                {timelineItems.map((item, index) => {
+                  if (item.kind === 'invite') {
+                    const invite = item.invite;
+                    const isSender = invite.sender_id === userId;
+                    const canRespond = !isSender && invite.status === 'pending';
+                    const canCancel = isSender && invite.status === 'pending';
 
-                  return (
-                    <div
-                      key={item.id}
-                      className={`dm-date-card is-${invite.status}`}
-                      aria-label={`Date invite: ${invite.activity} at ${invite.place}`}
-                    >
-                      <div className="dm-date-card-head">
-                        <span>{invite.activity}</span>
-                        <span className={`dm-date-status is-${invite.status}`}>{invite.status}</span>
-                      </div>
-                      <p className="dm-date-place">{invite.place}</p>
-                      <p className="dm-date-when">{formatDateInviteTime(invite.proposed_at)}</p>
-                      {invite.note && <p className="dm-date-note">{invite.note}</p>}
+                    return (
+                      <div
+                        key={item.id}
+                        className={`dm-date-card is-${invite.status}`}
+                        aria-label={`Date invite: ${invite.activity} at ${invite.place}`}
+                      >
+                        <div className="dm-date-card-head">
+                          <span>{invite.activity}</span>
+                          <span className={`dm-date-status is-${invite.status}`}>{invite.status}</span>
+                        </div>
+                        <p className="dm-date-place">{invite.place}</p>
+                        <p className="dm-date-when">{formatDateInviteTime(invite.proposed_at)}</p>
+                        {invite.note && <p className="dm-date-note">{invite.note}</p>}
 
-                      {(canRespond || canCancel) && (
-                        <div className="dm-date-actions">
-                          {canRespond && (
-                            <>
-                              <button
-                                type="button"
-                                className="dm-date-btn is-accept"
-                                disabled={busyInviteId === invite.id}
-                                onClick={() => void respondToDateInvite(invite.id, 'accepted')}
-                              >
-                                {busyInviteId === invite.id ? 'Saving…' : 'Accept'}
-                              </button>
+                        {(canRespond || canCancel) && (
+                          <div className="dm-date-actions">
+                            {canRespond && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="dm-date-btn is-accept"
+                                  disabled={busyInviteId === invite.id}
+                                  onClick={() => void respondToDateInvite(invite.id, 'accepted')}
+                                >
+                                  {busyInviteId === invite.id ? 'Saving…' : 'Accept'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="dm-date-btn"
+                                  disabled={busyInviteId === invite.id}
+                                  onClick={() => void respondToDateInvite(invite.id, 'declined')}
+                                >
+                                  Decline
+                                </button>
+                              </>
+                            )}
+                            {canCancel && (
                               <button
                                 type="button"
                                 className="dm-date-btn"
                                 disabled={busyInviteId === invite.id}
-                                onClick={() => void respondToDateInvite(invite.id, 'declined')}
+                                onClick={() => void respondToDateInvite(invite.id, 'cancelled')}
                               >
-                                Decline
+                                {busyInviteId === invite.id ? 'Cancelling…' : 'Cancel invite'}
                               </button>
-                            </>
-                          )}
-                          {canCancel && (
-                            <button
-                              type="button"
-                              className="dm-date-btn"
-                              disabled={busyInviteId === invite.id}
-                              onClick={() => void respondToDateInvite(invite.id, 'cancelled')}
-                            >
-                              {busyInviteId === invite.id ? 'Cancelling…' : 'Cancel invite'}
-                            </button>
-                          )}
-                        </div>
-                      )}
+                            )}
+                          </div>
+                        )}
 
-                      {invite.status === 'accepted' && (() => {
-                        const checkin = dateCheckinsByInvite[invite.id];
-                        const feedback = dateFeedbackByInvite[invite.id];
-                        const isPast = new Date(invite.proposed_at).getTime() < nowMs;
-                        return (
-                          <>
-                            <div className="dm-checkin-bar">
-                              <button
-                                type="button"
-                                className="dm-checkin-btn"
-                                disabled={busySafetyId === invite.id}
-                                onClick={() => void shareDateCheckin(invite.id)}
-                              >
-                                {busySafetyId === invite.id
-                                  ? 'Preparing…'
-                                  : checkin
-                                    ? 'Copy safety link'
-                                    : 'Share safe check-in'}
-                              </button>
-                              {checkin && !checkin.safe_confirmed_at && (
+                        {invite.status === 'accepted' && (() => {
+                          const checkin = dateCheckinsByInvite[invite.id];
+                          const feedback = dateFeedbackByInvite[invite.id];
+                          const isPast = new Date(invite.proposed_at).getTime() < nowMs;
+                          return (
+                            <>
+                              <div className="dm-checkin-bar">
                                 <button
                                   type="button"
-                                  className="dm-checkin-btn is-safe"
+                                  className="dm-checkin-btn"
                                   disabled={busySafetyId === invite.id}
-                                  onClick={() => void markDateSafe(invite.id)}
+                                  onClick={() => void shareDateCheckin(invite.id)}
                                 >
-                                  I&apos;m home safe ✓
+                                  {busySafetyId === invite.id
+                                    ? 'Preparing…'
+                                    : checkin
+                                      ? 'Copy safety link'
+                                      : 'Share safe check-in'}
                                 </button>
-                              )}
-                              {checkin?.safe_confirmed_at && (
-                                <span className="dm-checkin-confirmed">Safe check-in confirmed ✓</span>
-                              )}
-                            </div>
+                                {checkin && !checkin.safe_confirmed_at && (
+                                  <button
+                                    type="button"
+                                    className="dm-checkin-btn is-safe"
+                                    disabled={busySafetyId === invite.id}
+                                    onClick={() => void markDateSafe(invite.id)}
+                                  >
+                                    I&apos;m home safe ✓
+                                  </button>
+                                )}
+                                {checkin?.safe_confirmed_at && (
+                                  <span className="dm-checkin-confirmed">Safe check-in confirmed ✓</span>
+                                )}
+                              </div>
 
-                            {isPast &&
-                              (feedback ? (
-                                <p className="dm-feedback-done">Private date feedback recorded ✓</p>
-                              ) : (
-                                <div className="dm-feedback-box">
-                                  <strong>Private check-in: did you meet {firstName}?</strong>
-                                  <div className="dm-feedback-actions">
-                                    <button
-                                      type="button"
-                                      disabled={busyFeedbackId === invite.id}
-                                      onClick={() => void submitPostDateFeedback(invite.id, true, true, false)}
-                                    >
-                                      Yes — see again!
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busyFeedbackId === invite.id}
-                                      onClick={() => void submitPostDateFeedback(invite.id, true, false, false)}
-                                    >
-                                      Yes — not a match
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busyFeedbackId === invite.id}
-                                      onClick={() => void submitPostDateFeedback(invite.id, false, null, true)}
-                                    >
-                                      Didn&apos;t happen
-                                    </button>
+                              {isPast &&
+                                (feedback ? (
+                                  <p className="dm-feedback-done">Private date feedback recorded ✓</p>
+                                ) : (
+                                  <div className="dm-feedback-box">
+                                    <strong>Private check-in: did you meet {firstName}?</strong>
+                                    <div className="dm-feedback-actions">
+                                      <button
+                                        type="button"
+                                        disabled={busyFeedbackId === invite.id}
+                                        onClick={() => void submitPostDateFeedback(invite.id, true, true, false)}
+                                      >
+                                        Yes — see again!
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busyFeedbackId === invite.id}
+                                        onClick={() => void submitPostDateFeedback(invite.id, true, false, false)}
+                                      >
+                                        Yes — not a match
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busyFeedbackId === invite.id}
+                                        onClick={() => void submitPostDateFeedback(invite.id, false, null, true)}
+                                      >
+                                        Didn&apos;t happen
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
-                              ))}
-                          </>
-                        );
-                      })()}
-                    </div>
-                  );
-                }
+                                ))}
+                            </>
+                          );
+                        })()}
+                      </div>
+                    );
+                  }
 
-                const message = item.message;
-                const isOwn = message.sender_id === userId;
-                const prevItem = index > 0 ? timelineItems[index - 1] : null;
-                const nextItem = index < timelineItems.length - 1 ? timelineItems[index + 1] : null;
-                const prevMsg = prevItem?.kind === 'message' ? prevItem.message : null;
-                const nextMsg = nextItem?.kind === 'message' ? nextItem.message : null;
-                const currTs = new Date(message.created_at).getTime();
-                const prevTs = prevItem ? new Date(prevItem.created_at).getTime() : 0;
-                const nextTs = nextMsg ? new Date(nextMsg.created_at).getTime() : 0;
+                  const message = item.message;
+                  const isOwn = message.sender_id === userId;
+                  const prevItem = index > 0 ? timelineItems[index - 1] : null;
+                  const nextItem = index < timelineItems.length - 1 ? timelineItems[index + 1] : null;
+                  const prevMsg = prevItem?.kind === 'message' ? prevItem.message : null;
+                  const nextMsg = nextItem?.kind === 'message' ? nextItem.message : null;
+                  const currTs = new Date(message.created_at).getTime();
+                  const prevTs = prevItem ? new Date(prevItem.created_at).getTime() : 0;
+                  const nextTs = nextMsg ? new Date(nextMsg.created_at).getTime() : 0;
 
-                const showTimestamp = index === 0 || currTs - prevTs > 20 * 60 * 1000 || !prevMsg;
-                const nextStartsNewGroup =
-                  !nextMsg || nextMsg.sender_id !== message.sender_id || nextTs - currTs > 20 * 60 * 1000;
-                const showTail = nextStartsNewGroup;
-                const showAvatar = !isOwn && nextStartsNewGroup;
-                const stamp = formatDayAndTime(message.created_at);
-                const isLiked = Boolean(likedIds[message.id]);
-                const likedByThem = Boolean(likedByThemIds[message.id]);
-                const quotedMsg = message.reply_to_id ? messagesById.get(message.reply_to_id) : undefined;
-                const canUseTools = !message.id.startsWith('temp-');
+                  const showTimestamp = index === 0 || currTs - prevTs > 20 * 60 * 1000 || !prevMsg;
+                  const nextStartsNewGroup =
+                    !nextMsg || nextMsg.sender_id !== message.sender_id || nextTs - currTs > 20 * 60 * 1000;
+                  const showTail = nextStartsNewGroup;
+                  const showAvatar = !isOwn && nextStartsNewGroup;
+                  const stamp = formatDayAndTime(message.created_at);
+                  const isLiked = Boolean(likedIds[message.id]);
+                  const likedByThem = Boolean(likedByThemIds[message.id]);
+                  const quotedMsg = message.reply_to_id ? messagesById.get(message.reply_to_id) : undefined;
+                  const canUseTools = !message.id.startsWith('temp-');
 
-                return (
-                  <div key={message.id} className="dm-msg-block">
-                    {showTimestamp && stamp.time && (
-                      <p className="dm-timestamp">
-                        <strong>{stamp.day}</strong> {stamp.time}
-                      </p>
-                    )}
+                  return (
+                    <div key={message.id} className="dm-msg-block">
+                      {showTimestamp && stamp.time && (
+                        <p className="dm-timestamp">
+                          <strong>{stamp.day}</strong> · {stamp.time}
+                        </p>
+                      )}
 
-                    <div className={`dm-row ${isOwn ? 'is-own' : 'is-them'}${showTail ? ' has-tail' : ''}`}>
-                      {!isOwn && (
-                        <div className="dm-avatar-gutter">
-                          {showAvatar && (
+                      <div className={`dm-row ${isOwn ? 'is-own' : 'is-them'}${showTail ? ' has-tail' : ''}`}>
+                        {!isOwn && (
+                          <div className="dm-avatar-gutter">
+                            {showAvatar && (
+                              <button
+                                type="button"
+                                className="dm-msg-avatar"
+                                onClick={() => setDetailOpen(true)}
+                                aria-label={`View ${firstName}'s profile`}
+                              >
+                                {person.avatar_url && !avatarBroken ? (
+                                  <Image
+                                    unoptimized={!isOptimizableImageUrl(person.avatar_url)}
+                                    width={64}
+                                    height={64}
+                                    src={person.avatar_url}
+                                    alt=""
+                                    referrerPolicy="no-referrer"
+                                    onError={() => setAvatarBroken(true)}
+                                  />
+                                ) : (
+                                  <span>{firstName.slice(0, 1).toUpperCase()}</span>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {isOwn && canUseTools && (
+                          <div className="dm-msg-tools">
                             <button
                               type="button"
-                              className="dm-msg-avatar"
-                              onClick={() => setDetailOpen(true)}
-                              aria-label={`View ${firstName}'s profile`}
+                              className="dm-tool-btn"
+                              aria-label="Reply to message"
+                              title="Reply"
+                              onClick={() => {
+                                setReplyingTo(message);
+                                composerRef.current?.focus();
+                              }}
                             >
-                              {person.avatar_url && !avatarBroken ? (
-                                <Image
-                                  unoptimized={!isOptimizableImageUrl(person.avatar_url)}
-                                  width={64}
-                                  height={64}
-                                  src={person.avatar_url}
-                                  alt=""
-                                  referrerPolicy="no-referrer"
-                                  onError={() => setAvatarBroken(true)}
-                                />
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <polyline points="9 14 4 9 9 4" />
+                                <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              className="dm-tool-btn is-unsend"
+                              aria-label="Unsend message"
+                              title="Unsend"
+                              disabled={unsendingId === message.id}
+                              onClick={() => void unsendMessage(message.id)}
+                            >
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true">
+                                <path d="M18 6 6 18M6 6l12 12" />
+                              </svg>
+                            </button>
+                          </div>
+                        )}
+
+                        <div className={`dm-bubble-wrap ${isOwn ? 'is-own' : 'is-them'}`}>
+                          <div className={`dm-bubble ${isOwn ? 'is-own' : 'is-them'}${showTail ? ' is-group-end' : ''}`}>
+                            {quotedMsg && (
+                              <div className={`dm-reply-quote ${isOwn ? 'is-own' : 'is-them'}`}>
+                                <small>{quotedMsg.sender_id === userId ? 'You' : firstName}</small>
+                                <span>{quotedMsg.body}</span>
+                              </div>
+                            )}
+                            <p>{message.body}</p>
+                          </div>
+                          {isOwn && likedByThem && (
+                            <span
+                              className="dm-sent-liked-badge"
+                              aria-label={`${firstName} liked your message`}
+                              title={`${firstName} liked this`}
+                            >
+                              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                              </svg>
+                            </span>
+                          )}
+                        </div>
+
+                        {!isOwn && (
+                          <div className="dm-their-actions">
+                            <button
+                              type="button"
+                              className={`dm-heart-btn${isLiked ? ' is-liked' : ''}`}
+                              onClick={() => void toggleMessageLike(message.id)}
+                              aria-label={isLiked ? 'Unlike message' : 'Like message'}
+                              aria-pressed={isLiked}
+                            >
+                              {isLiked ? (
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="#dc1e0e" aria-hidden="true">
+                                  <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                                </svg>
                               ) : (
-                                <span>{firstName.slice(0, 1).toUpperCase()}</span>
+                                <svg
+                                  width="15"
+                                  height="15"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.8"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                                </svg>
                               )}
                             </button>
-                          )}
-                        </div>
-                      )}
-
-                      {isOwn && canUseTools && (
-                        <div className="dm-msg-tools">
-                          <button
-                            type="button"
-                            className="dm-tool-btn"
-                            aria-label="Reply to message"
-                            title="Reply"
-                            onClick={() => {
-                              setReplyingTo(message);
-                              composerRef.current?.focus();
-                            }}
-                          >
-                            ↩
-                          </button>
-                          <button
-                            type="button"
-                            className="dm-tool-btn is-unsend"
-                            aria-label="Unsend message"
-                            title="Unsend"
-                            disabled={unsendingId === message.id}
-                            onClick={() => void unsendMessage(message.id)}
-                          >
-                            ×
-                          </button>
-                        </div>
-                      )}
-
-                      <div className={`dm-bubble-wrap ${isOwn ? 'is-own' : 'is-them'}`}>
-                        <div className={`dm-bubble ${isOwn ? 'is-own' : 'is-them'}`}>
-                          {quotedMsg && (
-                            <div className={`dm-reply-quote ${isOwn ? 'is-own' : 'is-them'}`}>
-                              <small>{quotedMsg.sender_id === userId ? 'You' : firstName}</small>
-                              <span>{quotedMsg.body}</span>
-                            </div>
-                          )}
-                          <p>{message.body}</p>
-                        </div>
-                        {isOwn && likedByThem && (
-                          <span
-                            className="dm-sent-liked-badge"
-                            aria-label={`${firstName} liked your message`}
-                            title={`${firstName} liked this`}
-                          >
-                            ♥
-                          </span>
-                        )}
-                        {showTail && (
-                          <svg
-                            className={`dm-bubble-tail ${isOwn ? 'is-own' : 'is-them'}`}
-                            width="13"
-                            height="11"
-                            viewBox="0 0 13 11"
-                            aria-hidden="true"
-                          >
-                            {isOwn ? (
-                              <path d="M2 0C2 4.6 6.2 8.6 12 10.6c-4-.2-8-1.9-10-4.6V0Z" fill="#440f14" />
-                            ) : (
-                              <path d="M11 0C11 4.6 6.8 8.6 1 10.6c4-.2 8-1.9 10-4.6V0Z" fill="#ffffff" />
+                            {canUseTools && (
+                              <div className="dm-msg-tools">
+                                <button
+                                  type="button"
+                                  className="dm-tool-btn"
+                                  aria-label="Reply to message"
+                                  title="Reply"
+                                  onClick={() => {
+                                    setReplyingTo(message);
+                                    composerRef.current?.focus();
+                                  }}
+                                >
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <polyline points="9 14 4 9 9 4" />
+                                    <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+                                  </svg>
+                                </button>
+                              </div>
                             )}
-                          </svg>
+                          </div>
                         )}
                       </div>
 
-                      {!isOwn && (
-                        <>
-                          <button
-                            type="button"
-                            className={`dm-heart-btn${isLiked ? ' is-liked' : ''}`}
-                            onClick={() => void toggleMessageLike(message.id)}
-                            aria-label={isLiked ? 'Unlike message' : 'Like message'}
-                            aria-pressed={isLiked}
-                          >
-                            {isLiked ? (
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="#dc1e0e" aria-hidden="true">
-                                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                              </svg>
-                            ) : (
-                              <svg
-                                width="16"
-                                height="16"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.7"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
-                              >
-                                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-                              </svg>
-                            )}
-                          </button>
-                          {canUseTools && (
-                            <div className="dm-msg-tools">
-                              <button
-                                type="button"
-                                className="dm-tool-btn"
-                                aria-label="Reply to message"
-                                title="Reply"
-                                onClick={() => {
-                                  setReplyingTo(message);
-                                  composerRef.current?.focus();
-                                }}
-                              >
-                                ↩
-                              </button>
-                            </div>
-                          )}
-                        </>
+                      {lastSeenOwnMessageId === message.id && (
+                        <p className="dm-seen-receipt">Seen</p>
                       )}
                     </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="dm-empty-state">
+                <h2>Break the ice with {firstName}</h2>
+                <p>Pick a quick opener below or write your own first note.</p>
+                <div className="dm-icebreakers">
+                  {starters.map(starter => (
+                    <button
+                      key={starter}
+                      type="button"
+                      className="dm-icebreaker-btn"
+                      onClick={() => {
+                        setDraft(starter);
+                        composerRef.current?.focus();
+                      }}
+                    >
+                      {starter}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-                    {lastSeenOwnMessageId === message.id && (
-                      <p className="dm-seen-receipt">Seen</p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="dm-empty-state">
-              <h2>Break the ice with {firstName}</h2>
-              <p>Pick a quick opener below or send your own message.</p>
-              <div className="dm-icebreakers">
-                {starters.map(starter => (
+            {messages.length >= 8 && dateInvites.length === 0 && !nudgeDismissed && (
+              <div className="dm-nudge-card" role="region" aria-label="Meet up suggestion">
+                <strong>You and {firstName} have great momentum.</strong>
+                <p>Move beyond texting — hop on a 5-min Vibe Check call or send a low-pressure coffee invite.</p>
+                <div className="dm-nudge-actions">
                   <button
-                    key={starter}
                     type="button"
-                    className="dm-icebreaker-btn"
+                    className="is-primary"
+                    disabled={callState !== 'idle'}
+                    onClick={() => void startVibeCall('audio')}
+                  >
+                    5-min Vibe Call
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
-                      setDraft(starter);
-                      composerRef.current?.focus();
+                      setDateActivity('Coffee');
+                      setDateSheetOpen(true);
                     }}
                   >
-                    {starter}
+                    Suggest Coffee
                   </button>
-                ))}
+                  <button type="button" onClick={() => setNudgeDismissed(true)}>
+                    Dismiss
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {messages.length >= 8 && dateInvites.length === 0 && !nudgeDismissed && (
-            <div className="dm-nudge-card" role="region" aria-label="Meet up suggestion">
-              <strong>You and {firstName} have great momentum.</strong>
-              <p>Move beyond texting — hop on a 5-min Vibe Check call or send a low-pressure coffee invite.</p>
-              <div className="dm-nudge-actions">
-                <button
-                  type="button"
-                  className="is-primary"
-                  disabled={callState !== 'idle'}
-                  onClick={() => void startVibeCall('audio')}
-                >
-                  5-min Vibe Call
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDateActivity('Coffee');
-                    setDateSheetOpen(true);
-                  }}
-                >
-                  Suggest Coffee
-                </button>
-                <button type="button" onClick={() => setNudgeDismissed(true)}>
-                  Dismiss
-                </button>
+            {partnerTyping && (
+              <div className="dm-row is-them has-tail dm-typing-row" aria-live="polite" aria-label={`${firstName} is typing`}>
+                <div className="dm-avatar-gutter" />
+                <div className="dm-typing-bubble">
+                  <span />
+                  <span />
+                  <span />
+                </div>
               </div>
-            </div>
-          )}
-
-          {partnerTyping && (
-            <p className="dm-typing-indicator" aria-live="polite">
-              {firstName} is typing…
-            </p>
-          )}
-          <div ref={bottomRef} />
+            )}
+            <div ref={bottomRef} />
+          </div>
         </main>
+      )}
+
+      {showJumpToLatest && (
+        <button
+          type="button"
+          className="dm-jump-latest-btn"
+          onClick={scrollToLatest}
+          aria-label="Scroll to latest message"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12l7 7 7-7" />
+          </svg>
+        </button>
       )}
 
       {error && person && (
@@ -2333,12 +2354,30 @@ export default function ConversationPage() {
             onClick={() => setReplyingTo(null)}
             aria-label="Cancel reply"
           >
-            ×
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
           </button>
         </div>
       )}
 
       <form className="dm-composer-bar" onSubmit={sendMessage}>
+        {person && (
+          <button
+            type="button"
+            className="dm-composer-date-btn"
+            onClick={() => setDateSheetOpen(true)}
+            aria-label={`Plan a date with ${firstName}`}
+            title="Plan a date"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+              <line x1="16" y1="2" x2="16" y2="6" />
+              <line x1="8" y1="2" x2="8" y2="6" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+          </button>
+        )}
         <div className="dm-input-pill">
           <textarea
             ref={composerRef}
@@ -2354,18 +2393,21 @@ export default function ConversationPage() {
                 event.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder="Message..."
+            placeholder={person ? `Message ${firstName}…` : 'Message…'}
             maxLength={2000}
             rows={1}
             aria-label="Message. Press Enter to send, Shift plus Enter for a new line."
           />
-          {draft.trim() && (
-            <button className="dm-send-btn" type="submit" aria-label="Send message">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 19V5M5 12l7-7 7 7" />
-              </svg>
-            </button>
-          )}
+          <button
+            className={`dm-send-btn${draft.trim() ? ' is-ready' : ''}`}
+            type="submit"
+            disabled={!draft.trim()}
+            aria-label="Send message"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 19V5M5 12l7-7 7 7" />
+            </svg>
+          </button>
         </div>
       </form>
 
