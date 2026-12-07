@@ -157,7 +157,9 @@ export default function MatchesPage() {
         setPendingLikesCount(Number(payload.pending_likes_count ?? 0));
         setMatches(payload.matches ?? []);
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Could not load your matches.');
+        if (showLoading) {
+          setError(e instanceof Error ? e.message : 'Could not load your matches.');
+        }
       } finally {
         if (showLoading) setLoading(false);
       }
@@ -192,6 +194,18 @@ export default function MatchesPage() {
     let supabase: ReturnType<typeof createClient> | undefined;
     let channel: ReturnType<ReturnType<typeof createClient>['channel']> | undefined;
     let cancelled = false;
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void load(false);
+        void refreshCrew();
+      }
+    };
+    const onOnline = () => {
+      void load(false);
+      void refreshCrew();
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('online', onOnline);
     try {
       supabase = createClient();
       const client = supabase;
@@ -219,6 +233,8 @@ export default function MatchesPage() {
     }
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('online', onOnline);
       if (supabase && channel) void supabase.removeChannel(channel);
     };
   }, [load, refreshCrew]);

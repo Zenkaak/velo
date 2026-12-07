@@ -103,9 +103,11 @@ export default function NotificationsPage() {
 
   const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const supabase = createClient();
       const {
@@ -160,17 +162,29 @@ export default function NotificationsPage() {
         rows.flatMap(row => row.actor && row.actor_id ? [[row.actor_id, row.actor] as const] : [])
       ));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load likes and alerts.');
+      if (!silent) {
+        setError(e instanceof Error ? e.message : 'Could not load likes and alerts.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [router]);
 
   useEffect(() => {
-    void load();
+    void load(false);
     let supabase: ReturnType<typeof createClient> | undefined;
     let channel: ReturnType<ReturnType<typeof createClient>['channel']> | undefined;
     let cancelled = false;
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void load(true);
+      }
+    };
+    const onOnline = () => {
+      void load(true);
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('online', onOnline);
     try {
       supabase = createClient();
       const client = supabase;
@@ -188,7 +202,7 @@ export default function NotificationsPage() {
               filter: `recipient_id=eq.${user.id}`,
             },
             () => {
-              void load();
+              void load(true);
             }
           )
           .subscribe();
@@ -198,6 +212,8 @@ export default function NotificationsPage() {
     }
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('online', onOnline);
       if (supabase && channel) void supabase.removeChannel(channel);
     };
   }, [load]);

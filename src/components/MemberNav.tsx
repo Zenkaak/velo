@@ -108,6 +108,16 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
     let supabase: ReturnType<typeof createClient> | undefined;
     let channel: ReturnType<ReturnType<typeof createClient>['channel']> | undefined;
     let cancelled = false;
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void refresh();
+      }
+    };
+    const onOnline = () => {
+      void refresh();
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('online', onOnline);
     try {
       supabase = createClient();
       void supabase.auth
@@ -132,6 +142,8 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
     }
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('online', onOnline);
       if (channel && supabase) void supabase.removeChannel(channel);
     };
   }, [refresh]);

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import webpush from 'web-push';
@@ -333,13 +334,20 @@ export async function GET(request: NextRequest) {
     ? createClient(env.url, env.serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
     : supabase;
 
-  const [{ count }, { data: settingsRow }] = await Promise.all([
+  const endpointHashParam = (request.nextUrl.searchParams.get('endpointHash') ?? '').trim().toLowerCase();
+  const hasEndpointHash = /^[a-f0-9]{64}$/.test(endpointHashParam);
+
+  const [{ data: subRows }, { data: settingsRow }] = await Promise.all([
     dbClient
       .from('push_subscriptions')
-      .select('endpoint', { count: 'exact', head: true })
+      .select('endpoint')
       .eq('user_id', user.id),
     dbClient.from('member_settings').select('settings').eq('user_id', user.id).maybeSingle(),
   ]);
+  const endpoints = (subRows ?? []).map(r => String(r.endpoint ?? '')).filter(Boolean);
+  const thisDeviceRegistered = hasEndpointHash
+    ? endpoints.some(ep => createHash('sha256').update(ep).digest('hex') === endpointHashParam)
+    : null;
   const settingsObj =
     settingsRow?.settings && typeof settingsRow.settings === 'object'
       ? (settingsRow.settings as { pushAlerts?: boolean })
@@ -352,7 +360,8 @@ export async function GET(request: NextRequest) {
     hasServiceRole: Boolean(env.serviceKey),
     missing: env.missing,
     vapidPublicKeyPrefix: env.publicKey ? env.publicKey.slice(0, 12) : '',
-    subscriptionCount: count ?? 0,
+    subscriptionCount: endpoints.length,
+    thisDeviceRegistered,
     pushAlertsEnabled,
     ...(vapidError ? { error: vapidError } : {}),
   });
@@ -396,6 +405,7 @@ export async function POST(request: NextRequest) {
     invite_id?: string;
     call_id?: string;
     preview?: string;
+    delay_ms?: number;
   };
   try {
     body = await request.json();
@@ -477,12 +487,23 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const delayMs =
+      typeof body.delay_ms === 'number' && Number.isFinite(body.delay_ms)
+        ? Math.min(5000, Math.max(0, Math.round(body.delay_ms)))
+        : 0;
+    if (delayMs > 0) {
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    }
+
     const payload = JSON.stringify({
-      type: 'test_self',
-      title: 'VELO push alerts are active',
-      body: 'Background alerts are ready — new matches and messages will arrive even when VELO is closed.',
+      type: delayMs > 0 ? 'new_message' : 'test_self',
+      title: delayMs > 0 ? 'VELO background alert' : 'VELO push alerts are active',
+      body:
+        delayMs > 0
+          ? 'Closed-app background delivery succeeded — real messages and likes will wake this device.'
+          : 'Background alerts are ready — new matches and messages will arrive even when VELO is closed.',
       url: '/profile?view=settings',
-      tag: 'velo-test-alert',
+      tag: delayMs > 0 ? `velo-closed-test-${Date.now()}` : 'velo-test-alert',
       timestamp: Date.now(),
     });
 
@@ -493,7 +514,7 @@ export async function POST(request: NextRequest) {
         adminClient,
         selfAuthClient: supabase,
         selfUserId: user.id,
-        topic: 'velo-test',
+        ...(delayMs === 0 ? { topic: 'velo-test' } : {}),
       }
     );
 

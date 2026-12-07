@@ -12,7 +12,7 @@ export type PushTriggerPayload =
   | { type: 'date_invite_response'; match_id: string; invite_id: string }
   | { type: 'vibe_call'; match_id: string; call_id: string; preview?: 'audio' | 'video' }
   | { type: 'message_reaction'; message_id: string }
-  | { type: 'test_self' };
+  | { type: 'test_self'; delay_ms?: number };
 
 export type PushAttemptResult = {
   host: string;
@@ -43,6 +43,7 @@ export type PushServerStatus = {
   missing?: string[];
   vapidPublicKeyPrefix?: string;
   subscriptionCount?: number;
+  thisDeviceRegistered?: boolean | null;
   pushAlertsEnabled?: boolean;
   error?: string;
 };
@@ -282,7 +283,23 @@ export async function syncExistingPushSubscription(accessTokenHint?: string | nu
   return syncInFlight;
 }
 
-export async function fetchPushServerStatus(accessTokenHint?: string | null): Promise<PushServerStatus | null> {
+async function sha256Hex(input: string): Promise<string> {
+  if (!input || typeof crypto === 'undefined' || !crypto.subtle) return '';
+  try {
+    const bytes = new TextEncoder().encode(input);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return '';
+  }
+}
+
+export async function fetchPushServerStatus(
+  accessTokenHint?: string | null,
+  endpoint?: string | null
+): Promise<PushServerStatus | null> {
   try {
     const supabase = createClient();
     const {
@@ -291,7 +308,10 @@ export async function fetchPushServerStatus(accessTokenHint?: string | null): Pr
     const token = session?.access_token ?? accessTokenHint ?? '';
     if (!token) return null;
 
-    const res = await fetch('/api/push/send', {
+    const endpointHash = endpoint ? await sha256Hex(endpoint) : '';
+    const query = endpointHash ? `?endpointHash=${encodeURIComponent(endpointHash)}` : '';
+
+    const res = await fetch(`/api/push/send${query}`, {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',

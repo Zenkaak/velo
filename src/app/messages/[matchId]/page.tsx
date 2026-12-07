@@ -780,13 +780,15 @@ export default function ConversationPage() {
     }
   }
 
-  const loadConversation = useCallback(async () => {
+  const loadConversation = useCallback(async (silent = false) => {
     if (!matchId || matchId === 'team-velo') {
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
-    setLoading(true);
-    setError('');
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const supabase = createClient();
       const { data: { session }, error: authError } = await supabase.auth.getSession();
@@ -869,9 +871,11 @@ export default function ConversationPage() {
       );
       if (readError) throw readError;
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not open this conversation.');
+      if (!silent) {
+        setError(e instanceof Error ? e.message : 'Could not open this conversation.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [matchId, router]);
 
@@ -895,8 +899,23 @@ export default function ConversationPage() {
   }, [menuOpen]);
 
   useEffect(() => {
-    void loadConversation();
-  }, [loadConversation]);
+    void loadConversation(false);
+    if (!matchId || matchId === 'team-velo') return;
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void loadConversation(true);
+      }
+    };
+    const onOnline = () => {
+      void loadConversation(true);
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('online', onOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [loadConversation, matchId]);
 
   useEffect(() => {
     const supabase = createClient();

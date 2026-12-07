@@ -27,14 +27,64 @@ export default function PushNotificationToggle({
   const [permission, setPermission] = useState<NotificationPermission>('default');
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [testing, setTesting] = useState(false);
+  const [testingMode, setTestingMode] = useState<'instant' | 'closed' | null>(null);
   const [note, setNote] = useState('');
   const [noteIsError, setNoteIsError] = useState(false);
   const [serverIssue, setServerIssue] = useState('');
+  const [diagnosticNote, setDiagnosticNote] = useState('');
+  const [diagnosticIsError, setDiagnosticIsError] = useState(false);
 
   const vapidKey = getVapidPublicKey();
   const onPushAlertsChangeRef = useRef(onPushAlertsChange);
   onPushAlertsChangeRef.current = onPushAlertsChange;
+  const testing = testingMode !== null;
+
+  function applyServerDiagnostics(
+    serverStatus: Awaited<ReturnType<typeof fetchPushServerStatus>>,
+    hasLocalSub: boolean
+  ) {
+    if (!serverStatus) {
+      setDiagnosticNote('');
+      setDiagnosticIsError(false);
+      return;
+    }
+
+    if (serverStatus.configured === false || serverStatus.vapidValid === false) {
+      const detail =
+        serverStatus.error ||
+        (serverStatus.missing && serverStatus.missing.length > 0
+          ? `Server push setup missing: ${serverStatus.missing.join(', ')}`
+          : 'Server VAPID configuration needs attention.');
+      setServerIssue(detail);
+    } else {
+      setServerIssue('');
+    }
+
+    if (!hasLocalSub) {
+      setDiagnosticNote('');
+      setDiagnosticIsError(false);
+      return;
+    }
+
+    const count = serverStatus.subscriptionCount ?? 0;
+    const deviceLabel =
+      serverStatus.thisDeviceRegistered === true
+        ? 'This device is linked'
+        : serverStatus.thisDeviceRegistered === false
+          ? 'This device needs re-sync'
+          : 'Device sync active';
+    const roleHint =
+      serverStatus.hasServiceRole === false
+        ? ' · SUPABASE_SERVICE_ROLE_KEY is missing on server'
+        : '';
+
+    setDiagnosticNote(
+      `${deviceLabel} (${count} device${count === 1 ? '' : 's'} registered)${roleHint}.`
+    );
+    setDiagnosticIsError(
+      serverStatus.thisDeviceRegistered === false || serverStatus.hasServiceRole === false
+    );
+  }
 
   useEffect(() => {
     const canPush = isPushSupported();
@@ -49,35 +99,36 @@ export default function PushNotificationToggle({
       try {
         const reg = await ensureServiceWorkerReady();
         const sub = await reg.pushManager.getSubscription();
-        const serverStatus = await fetchPushServerStatus();
+        let serverStatus = await fetchPushServerStatus(undefined, sub?.endpoint);
 
         if (!active) return;
-
-        if (serverStatus && (serverStatus.configured === false || serverStatus.vapidValid === false)) {
-          const detail =
-            serverStatus.error ||
-            (serverStatus.missing && serverStatus.missing.length > 0
-              ? `Server push setup missing: ${serverStatus.missing.join(', ')}`
-              : 'Server VAPID configuration needs attention.');
-          setServerIssue(detail);
-        } else {
-          setServerIssue('');
-        }
 
         if (sub && Notification.permission === 'granted') {
           const needsServerSync =
             !subscriptionMatchesVapidKey(sub, vapidKey) ||
+            serverStatus?.thisDeviceRegistered === false ||
             serverStatus?.subscriptionCount === 0 ||
             serverStatus?.pushAlertsEnabled === false;
           if (needsServerSync) {
-            await subscribeAndSyncDevicePush().catch(() => undefined);
+            const synced = await subscribeAndSyncDevicePush().catch(() => null);
             if (serverStatus?.pushAlertsEnabled === false) {
               onPushAlertsChangeRef.current?.(true);
             }
+            const refreshedStatus = await fetchPushServerStatus(
+              undefined,
+              synced?.subscription?.endpoint ?? sub.endpoint
+            );
+            if (refreshedStatus) {
+              serverStatus = refreshedStatus;
+            }
           }
-          if (active) setEnabled(true);
+          if (active) {
+            setEnabled(true);
+            applyServerDiagnostics(serverStatus, true);
+          }
         } else if (active) {
           setEnabled(false);
+          applyServerDiagnostics(serverStatus, false);
         }
       } catch {
         // Ignore service worker lookup errors in restricted preview frames
@@ -118,6 +169,8 @@ export default function PushNotificationToggle({
           // Ignore storage errors
         }
         setEnabled(false);
+        setDiagnosticNote('');
+        setDiagnosticIsError(false);
         onPushAlertsChange?.(false);
         setNote('Push alerts turned off on this device.');
         return;
@@ -135,22 +188,25 @@ export default function PushNotificationToggle({
         return;
       }
 
-      const { rotated } = await subscribeAndSyncDevicePush(session.access_token);
+      const { subscription, rotated } = await subscribeAndSyncDevicePush(session.access_token);
       setEnabled(true);
       if (!pushAlertsEnabled) {
         onPushAlertsChange?.(true);
       }
 
-      const serverStatus = await fetchPushServerStatus(session.access_token);
+      const serverStatus = await fetchPushServerStatus(
+        session.access_token,
+        subscription.endpoint
+      );
+      applyServerDiagnostics(serverStatus, true);
+
       if (serverStatus && (serverStatus.configured === false || serverStatus.vapidValid === false)) {
         const detail =
           serverStatus.error ||
           `Server push configuration incomplete (${(serverStatus.missing ?? []).join(', ')}).`;
-        setServerIssue(detail);
         setNote(`Device registered, but server push needs config: ${detail}`);
         setNoteIsError(true);
       } else {
-        setServerIssue('');
         setNote(
           rotated
             ? 'Push alerts refreshed with updated security keys and enabled on this device.'
@@ -166,9 +222,9 @@ export default function PushNotificationToggle({
     }
   }
 
-  async function sendTestAlert() {
+  async function sendTestAlert(delayMs = 0) {
     if (!supported || !vapidKey || busy || testing) return;
-    setTesting(true);
+    setTestingMode(delayMs > 0 ? 'closed' : 'instant');
     setNote('');
     setNoteIsError(false);
 
@@ -183,12 +239,26 @@ export default function PushNotificationToggle({
         return;
       }
 
-      await subscribeAndSyncDevicePush(session.access_token);
+      const { subscription } = await subscribeAndSyncDevicePush(session.access_token);
       if (!pushAlertsEnabled) {
         onPushAlertsChange?.(true);
       }
 
-      const summary = await triggerPushNotification({ type: 'test_self' }, session.access_token);
+      if (delayMs > 0) {
+        setNote('Close VELO or lock your screen right now — background alert arriving in 5 seconds…');
+        setNoteIsError(false);
+      }
+
+      const summary = await triggerPushNotification(
+        delayMs > 0 ? { type: 'test_self', delay_ms: delayMs } : { type: 'test_self' },
+        session.access_token
+      );
+      const refreshedStatus = await fetchPushServerStatus(
+        session.access_token,
+        subscription.endpoint
+      );
+      applyServerDiagnostics(refreshedStatus, true);
+
       if (!summary) {
         setNote('Could not reach the push server. Check your connection and retry.');
         setNoteIsError(true);
@@ -200,10 +270,17 @@ export default function PushNotificationToggle({
       }
 
       if (summary.delivered > 0) {
+        if (delayMs > 0) {
+          setNote(
+            `Background alert delivered to ${summary.delivered} device${summary.delivered > 1 ? 's' : ''}. If it only appeared after reopening VELO, turn off Android Battery Saver and allow Unrestricted background activity for Chrome and VELO.`
+          );
+          setNoteIsError(false);
+          return;
+        }
         setNote(
           summary.pushAlertsEnabled === false
             ? `Test alert sent to ${summary.delivered} device${summary.delivered > 1 ? 's' : ''}, but incoming alerts are off in database settings — save settings once to sync.`
-            : `Test alert sent to ${summary.delivered} device${summary.delivered > 1 ? 's' : ''}. You can lock your screen or close VELO to test background delivery.`
+            : `Test alert sent to ${summary.delivered} device${summary.delivered > 1 ? 's' : ''}. Use "Test while closed (5s)" to verify locked-screen delivery.`
         );
         setNoteIsError(summary.pushAlertsEnabled === false);
         return;
@@ -241,7 +318,7 @@ export default function PushNotificationToggle({
       setNote(message || 'Failed to send test push alert.');
       setNoteIsError(true);
     } finally {
-      setTesting(false);
+      setTestingMode(null);
     }
   }
 
@@ -264,14 +341,24 @@ export default function PushNotificationToggle({
           {busy ? 'Updating…' : enabled ? 'Turn off push alerts' : 'Enable push alerts ↗'}
         </button>
         {enabled && (
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={sendTestAlert}
-            disabled={busy || testing}
-          >
-            {testing ? 'Sending test…' : 'Send test alert'}
-          </button>
+          <>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => void sendTestAlert(0)}
+              disabled={busy || testing}
+            >
+              {testingMode === 'instant' ? 'Sending test…' : 'Send test alert'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => void sendTestAlert(5000)}
+              disabled={busy || testing}
+            >
+              {testingMode === 'closed' ? 'Sending in 5s…' : 'Test while closed (5s)'}
+            </button>
+          </>
         )}
       </div>
       {permission === 'denied' && !note && (
@@ -282,6 +369,11 @@ export default function PushNotificationToggle({
       {serverIssue && !note && (
         <p className="push-note push-note-error" role="status">
           {serverIssue}
+        </p>
+      )}
+      {!note && !serverIssue && enabled && diagnosticNote && (
+        <p className={`push-note${diagnosticIsError ? ' push-note-error' : ''}`} role="status">
+          {diagnosticNote}
         </p>
       )}
       {note && (
