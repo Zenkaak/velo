@@ -16888,3 +16888,6 @@ h2 em {
   .velo-match-card { padding: 28px 18px 20px; border-radius: 26px; }
   .velo-match-photo { width: 96px; height: 96px; }
 }
+
+/* Short-lived in-app chat notifications instead of persistent banners. */
+.dm-notice-banner { position: fixed; top: calc(68px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 1300; width: min(92vw, 420px); padding: 12px 16px; border-radius: 14px; background: #241216; color: #fff; box-shadow: 0 12px 34px rgba(0,0,0,.2); text-align: center; }
