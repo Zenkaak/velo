@@ -103,6 +103,13 @@ export default function AuthPage() {
     e.preventDefault();
     setBusy(true);
     setMessage('');
+    // Ask while this submit is still a user gesture; browsers do not allow
+    // websites to silently grant notification permission.
+    if (typeof window !== 'undefined' && 'Notification' in window &&
+        'serviceWorker' in navigator && 'PushManager' in window &&
+        Notification.permission === 'default') {
+      try { await Notification.requestPermission(); } catch { /* Sign-in must continue. */ }
+    }
     try {
       const supabase = createClient();
       const result =
