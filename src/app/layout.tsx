@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Figtree, Lora } from 'next/font/google';
 import Script from 'next/script';
 import PWABootstrap from '@/components/PWABootstrap';
+import PushNotificationBootstrap from '@/components/PushNotificationBootstrap';
 import './globals.css';
 
 const figtree = Figtree({
@@ -59,6 +60,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className={figtree.className}>
         <Script src="/pwa-capture.js" strategy="beforeInteractive" />
         <PWABootstrap />
+        <PushNotificationBootstrap />
         {children}
       </body>
     </html>
