@@ -68,6 +68,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not verify notification recipient.' }, { status: 403 });
     }
 
+    const { data: senderProfile } = await supabase.from('profiles').select('display_name').eq('id', user.id).maybeSingle();
+    const actorName = senderProfile?.display_name || 'Your match';
     const rawPreview = (body.preview ?? '').trim();
     const safePreview = rawPreview.startsWith('[img:')
       ? 'Sent a photo'
@@ -78,7 +80,7 @@ export async function POST(request: NextRequest) {
       : rawPreview || 'You have a new message.';
 
     const payload = JSON.stringify({
-      title: 'New message on VELO',
+      title: `${actorName} sent you a message`,
       body: safePreview.slice(0, 120),
       url: `/messages/${body.match_id}`,
     });
