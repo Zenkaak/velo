@@ -120,7 +120,6 @@ self.addEventListener('push', event => {
     data: { url: data.url || '/notifications' },
     tag: data.tag || `velo-${data.type || 'notification'}`,
     renotify: true,
-    vibrate: [180, 90, 180],
     timestamp: Date.now(),
   };
   event.waitUntil(self.registration.showNotification(title, options));
