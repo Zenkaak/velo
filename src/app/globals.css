@@ -16891,3 +16891,19 @@ h2 em {
 
 /* Short-lived in-app chat notifications instead of persistent banners. */
 .dm-notice-banner { position: fixed; top: calc(68px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 1300; width: min(92vw, 420px); padding: 12px 16px; border-radius: 14px; background: #241216; color: #fff; box-shadow: 0 12px 34px rgba(0,0,0,.2); text-align: center; }
+
+/* Push-permission onboarding and call history cards */
+.velo-push-prompt { position: fixed; z-index: 1450; left: 14px; right: 14px; bottom: calc(82px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid rgba(255,255,255,.12); border-radius: 18px; background: #211116; color: #fff; box-shadow: 0 14px 42px rgba(0,0,0,.25); }
+.velo-push-prompt-copy { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.velo-push-prompt-copy strong { font-size: 13px; }
+.velo-push-prompt-copy span { color: rgba(255,255,255,.76); font-size: 11px; line-height: 1.4; }
+.velo-push-prompt button { flex: 0 0 auto; border: 0; border-radius: 999px; background: #fff; color: #38111c; padding: 10px 13px; font-size: 11px; font-weight: 800; }
+.velo-push-prompt button:disabled { opacity: .6; }
+.velo-push-prompt .velo-push-dismiss { padding: 2px 8px; background: transparent; color: #fff; font-size: 22px; }
+.dm-call-history-card { display: flex; align-items: center; gap: 12px; width: min(92%, 380px); margin: 14px auto; padding: 13px 16px; border: 1px solid #eadfe1; border-radius: 16px; background: #f7f1f2; color: #38232a; }
+.dm-call-history-card.is-missed { border-color: #e7b9c1; background: #fff0f2; }
+.dm-call-history-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 auto; border-radius: 50%; background: #4a101b; color: #fff; font-size: 18px; }
+.dm-call-history-copy { display: grid; gap: 3px; min-width: 0; }
+.dm-call-history-copy strong { font-size: 13px; }
+.dm-call-history-copy span, .dm-call-history-copy time { color: #76666b; font-size: 11px; line-height: 1.35; }
+@media (max-width: 480px) { .velo-push-prompt { bottom: calc(72px + env(safe-area-inset-bottom)); align-items: flex-start; } .velo-push-prompt button { margin-top: 2px; } }
