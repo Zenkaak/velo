@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -246,6 +246,8 @@ export default function ConversationPage() {
   const accessTokenRef = useRef<string | null>(null);
   const messageIdsRef = useRef<Set<string>>(new Set());
   const bottomRef = useRef<HTMLDivElement>(null);
+  const threadCanvasRef = useRef<HTMLElement>(null);
+  const didInitialThreadPositionRef = useRef(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null);
   const typingExpireRef = useRef<number | null>(null);
@@ -1096,11 +1098,24 @@ export default function ConversationPage() {
     };
   }, [cleanupCallResources, flushPendingIceCandidates, matchId, updateCallSessionStatus, userId]);
 
-  // Keep the thread anchored without a long smooth-scroll animation. Keyboard
-  // viewport changes and typing indicators must not replay the message transition.
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
-  }, [messages.length, dateInvites.length]);
+  // Open every conversation at its latest message, restoring the bottom after
+  // the initial bundle has rendered. Use the actual scroll container: scrollIntoView
+  // can move the page viewport instead of the chat when the mobile keyboard is open.
+  useLayoutEffect(() => {
+    const canvas = threadCanvasRef.current;
+    if (!canvas || loading) return;
+    const shouldStickToLatest = !didInitialThreadPositionRef.current ||
+      canvas.scrollHeight - canvas.scrollTop - canvas.clientHeight < 180;
+    if (!shouldStickToLatest) return;
+    didInitialThreadPositionRef.current = true;
+    canvas.scrollTop = canvas.scrollHeight;
+    const frame = window.requestAnimationFrame(() => {
+      if (threadCanvasRef.current) {
+        threadCanvasRef.current.scrollTop = threadCanvasRef.current.scrollHeight;
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [loading, messages.length, dateInvites.length]);
 
   function broadcastTyping(isTyping: boolean) {
     if (!channelRef.current || !userId) return;
@@ -1672,7 +1687,7 @@ export default function ConversationPage() {
       )}
 
       {person && (
-        <main className="dm-canvas" aria-live="polite">
+        <main ref={threadCanvasRef} className="dm-canvas" aria-live="polite">
           <p className="dm-matched-caption">
             You matched with {firstName}
             {matchedDateStr ? ` on ${matchedDateStr}` : ''}
