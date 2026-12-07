@@ -32,7 +32,7 @@ export default function PushNotificationBootstrap() {
     }, { onConflict: 'endpoint' });
     if (error) throw error;
     setShowPrompt(false);
-    setMessage('Notifications are enabled on this device.');
+    setMessage('');
     return true;
   }, [vapidKey]);
 
@@ -81,6 +81,7 @@ export default function PushNotificationBootstrap() {
       }
       const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
       await saveSubscription(userId, registration);
+      setMessage('Notifications are enabled on this device.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not enable notifications on this device.');
     } finally {
