@@ -137,14 +137,18 @@ export async function POST(request: NextRequest) {
       const payload = JSON.stringify(
         hasGold
           ? {
-              title: 'Someone new likes you',
-              body: `${actor} liked your profile on VELO.`,
+              type: 'new_like',
+              title: `${actor} likes you 💛`,
+              body: 'Open VELO to see their profile.',
               url: '/notifications',
+              tag: 'velo-new-like',
             }
           : {
-              title: 'Someone new likes you on VELO',
-              body: 'Open Likes to see your new admirer.',
+              type: 'new_like',
+              title: 'You have 1 new like 💛',
+              body: 'Open VELO to see who likes you.',
               url: '/notifications',
+              tag: 'velo-new-like',
             }
       );
       return webpush.sendNotification(
