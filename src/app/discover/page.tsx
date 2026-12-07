@@ -244,8 +244,6 @@ function DiscoverContent() {
   const [tierOpen, setTierOpen] = useState(false);
   const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
   const [impressionsLeft, setImpressionsLeft] = useState(5);
-  const [dailyLikesRemaining, setDailyLikesRemaining] = useState<number | null>(null);
-  const [dailyLikesLimit, setDailyLikesLimit] = useState<number | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailMember, setDetailMember] = useState<Member | null>(null);
   const [cardSlide, setCardSlide] = useState(0);
@@ -473,13 +471,6 @@ function DiscoverContent() {
         setFreeTonightVibe(me.free_tonight_vibe ?? '');
         setNowTs(Date.now());
         setTotalAvailable(Number(feed.total_available ?? feed.people?.length ?? 0));
-        if (typeof feed.daily_likes_remaining === 'number') {
-          setDailyLikesRemaining(feed.daily_likes_remaining);
-          setDailyLikesLimit(typeof feed.daily_likes_limit === 'number' ? feed.daily_likes_limit : 35);
-        } else if (feed.daily_likes_remaining === null || feed.has_gold) {
-          setDailyLikesRemaining(null);
-          setDailyLikesLimit(null);
-        }
         if (feed.explore_counts) setExploreCounts(feed.explore_counts);
         setLikedIds(feed.liked_ids ?? []);
         setBlockedIds(feed.blocked_ids ?? []);
@@ -959,10 +950,6 @@ function DiscoverContent() {
           daily_likes_limit?: number | null;
         } | null;
 
-        if (typeof res?.daily_likes_remaining === 'number') {
-          setDailyLikesRemaining(res.daily_likes_remaining);
-          setDailyLikesLimit(typeof res.daily_likes_limit === 'number' ? res.daily_likes_limit : 35);
-        }
 
         if (res?.matched && res.match_id) {
           setMatchedChat({ matchId: String(res.match_id), name: person.display_name, avatarUrl: person.avatar_url || null, myAvatarUrl: myProfile?.avatar_url || null });
@@ -984,7 +971,6 @@ function DiscoverContent() {
         if (/super like credit/i.test(msg)) {
           setSuperLikesOpen(true);
         } else if (/daily like limit|velo gold/i.test(msg)) {
-          if (/daily like limit/i.test(msg)) setDailyLikesRemaining(0);
           openGoldPrompt(msg);
         } else if (/complete your profile/i.test(msg)) {
           // The database remains authoritative; route the member directly to the editor.
@@ -1827,29 +1813,6 @@ function DiscoverContent() {
         {likeToast && (
           <div className="swipe-like-toast" role="status" aria-live="polite">
             <span>{likeToast}</span>
-          </div>
-        )}
-
-        {viewMode === 'deck' && !exploreTag && !goldUnlocked && dailyLikesRemaining !== null && dailyLikesRemaining <= 15 && (
-          <div className="swipe-like-quota-wrap">
-            <div className="swipe-like-quota-pill tabular-nums">
-              <span>
-                {dailyLikesRemaining === 0
-                  ? 'Daily limit reached (0/35 likes left today)'
-                  : `${dailyLikesRemaining} of ${dailyLikesLimit ?? 35} daily likes left`}
-              </span>
-              {dailyLikesRemaining <= 3 && (
-                <button
-                  type="button"
-                  className="swipe-like-quota-upgrade"
-                  onClick={() =>
-                    openGoldPrompt('Free members can send 35 regular likes per day. Upgrade to VELO Gold for unlimited likes.')
-                  }
-                >
-                  Unlock unlimited ★
-                </button>
-              )}
-            </div>
           </div>
         )}
 
