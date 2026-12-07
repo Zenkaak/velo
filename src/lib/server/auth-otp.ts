@@ -48,9 +48,27 @@ export async function sendOtpSms(phone: string, code: string, purpose: 'signup' 
     cache: 'no-store',
     signal: AbortSignal.timeout(15_000),
   });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    console.error('[VELO SMS] Provider rejected message', { status: response.status, message: String(payload?.message || '').slice(0, 160) });
-    throw new Error('We could not send your SMS right now. Check the phone number and try again.');
+  const payload: any = await response.json().catch(() => null);
+  const providerStatus = String(payload?.status || '').toLowerCase();
+  const providerMessage = String(payload?.message || payload?.error?.message || '').slice(0, 160);
+  const accepted = response.ok && (providerStatus === 'success' || payload?.success === true);
+
+  // OTS/OpenSMS may return HTTP 200 for an application-level failure.
+  // Never tell the user the OTP was sent unless the provider confirms acceptance.
+  if (!accepted) {
+    console.error('[VELO SMS] Provider did not accept message', {
+      httpStatus: response.status,
+      providerStatus: providerStatus || 'missing',
+      providerMessage: providerMessage || 'No provider message',
+      hasData: Boolean(payload?.data),
+    });
+    throw new Error('The SMS provider did not accept your message. Please try again shortly.');
   }
+
+  // Provider acceptance is not handset delivery; retain only non-sensitive diagnostics.
+  console.info('[VELO SMS] Provider accepted OTP message', {
+    httpStatus: response.status,
+    providerStatus,
+    hasMessageReference: Boolean(payload?.data?.uid || payload?.data?.id || payload?.uid || payload?.id),
+  });
 }
