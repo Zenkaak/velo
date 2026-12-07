@@ -40,9 +40,9 @@ export async function POST(request: NextRequest) {
       const password = String(body?.password || '');
       if (password.length < 8 || password.length > 128) return json({ error: 'Use a password with at least 8 characters.' }, 400);
       phone = normalizePhone(String(body?.phone || ''));
-      const { data: phoneOwner, error: phoneLookupError } = await admin.from('profiles').select('id').eq('phone', phone).eq('phone_verified', true).maybeSingle();
+      const { data: phoneOwner, error: phoneLookupError } = await admin.from('profiles').select('id').eq('phone', phone).eq('phone_verified', true).limit(1).maybeSingle();
       if (phoneLookupError) {
-        console.error('[VELO OTP] Verified-phone lookup failed', { code: phoneLookupError.code, message: phoneLookupError.message });
+        console.error('[VELO OTP] Verified-phone lookup failed', { code: phoneLookupError.code, message: phoneLookupError.message, details: phoneLookupError.details, hint: phoneLookupError.hint, status: phoneLookupError.status });
         throw new Error('We could not validate this phone number right now. Please try again.');
       }
       if (phoneOwner && phoneOwner.id !== user?.id) return json({ error: 'This phone number is already verified on another VELO account.' }, 409);
