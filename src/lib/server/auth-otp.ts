@@ -44,7 +44,7 @@ export async function sendOtpSms(phone: string, code: string, purpose: 'signup' 
   const response = await fetch('https://sms.ots.co.ke/api/v3/sms/send', {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ recipient: phone.replace(/^\\+/, ''), sender_id: senderId, type: 'plain', message: `Your ${label} code is ${code}. It expires in 10 minutes. Do not share this code.` }),
+    body: JSON.stringify({ recipient: phone.replace(/^\+/, ''), sender_id: senderId, type: 'plain', message: `Your ${label} code is ${code}. It expires in 10 minutes. Do not share this code.` }),
     cache: 'no-store',
     signal: AbortSignal.timeout(15_000),
   });
