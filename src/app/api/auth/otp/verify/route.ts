@@ -14,7 +14,7 @@ async function findUserByEmail(admin: ReturnType<typeof getAdminClient>, email: 
     if (error) throw error;
     const user = data.users.find(item => item.email?.toLowerCase() === email);
     if (user) return user;
-    if (data.users.length < 1000) break;
+    if (data.users.length < 100) break;
   }
   return null;
 }
