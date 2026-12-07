@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 type PushEventType = 'new_message' | 'new_match' | 'new_like' | 'message_liked' | 'incoming_call' | 'missed_call';
 
 const notificationTitle = 'velo notifications';
-const notificationBody = (name?: string) => `${(name || 'Someone').trim().split(/\\s+/)[0] || 'Someone'} sent you a message`;
+const notificationBody = (name?: string) => `${(name || 'Someone').trim().split(' ').filter(Boolean)[0] || 'Someone'} sent you a message`;
 
 type PushSubscriptionRow = {
   endpoint: string;
