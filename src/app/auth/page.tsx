@@ -8,6 +8,13 @@ import { VeloInlineSpinner } from '@/components/VeloLoader';
 import { VeloLogo, VeloMark } from '@/components/VeloLogo';
 import PWAInstallButton from '@/components/PWAInstallButton';
 import { isRunningStandalonePWA, useIsStandalonePWA } from '@/lib/pwa-install';
+import {
+  ensureServiceWorkerReady,
+  getVapidPublicKey,
+  persistPushSubscription,
+  subscriptionMatchesVapidKey,
+  urlBase64ToUint8Array,
+} from '@/lib/push-client';
 import { COUNTRY_OPTIONS } from '@/lib/country-currency';
 
 function ShieldCheckIcon() {
@@ -105,25 +112,29 @@ export default function AuthPage() {
     setMessage('');
     // Ask while this submit is still a user gesture; browsers do not allow
     // websites to silently grant notification permission.
+    const vapidKey = getVapidPublicKey();
     let devicePushSubscription: PushSubscription | null = null;
-    if (typeof window !== 'undefined' && 'Notification' in window &&
-        'serviceWorker' in navigator && 'PushManager' in window &&
-        process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) {
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      vapidKey
+    ) {
       try {
         let permission = Notification.permission;
         if (permission === 'default') permission = await Notification.requestPermission();
         if (permission === 'granted') {
-          const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-          const ready = await navigator.serviceWorker.ready;
+          const ready = await ensureServiceWorkerReady();
           devicePushSubscription = await ready.pushManager.getSubscription();
+          if (devicePushSubscription && !subscriptionMatchesVapidKey(devicePushSubscription, vapidKey)) {
+            await devicePushSubscription.unsubscribe().catch(() => undefined);
+            devicePushSubscription = null;
+          }
           if (!devicePushSubscription) {
-            const encoded = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-            const padding = '='.repeat((4 - encoded.length % 4) % 4);
-            const raw = window.atob((encoded + padding).replace(/-/g, '+').replace(/_/g, '/'));
-            const applicationServerKey = Uint8Array.from(raw, ch => ch.charCodeAt(0));
             devicePushSubscription = await ready.pushManager.subscribe({
               userVisibleOnly: true,
-              applicationServerKey,
+              applicationServerKey: urlBase64ToUint8Array(vapidKey),
             });
           }
         }
@@ -159,18 +170,11 @@ export default function AuthPage() {
 
       // Persist this browser/device subscription against the newly authenticated
       // Supabase user immediately, rather than waiting for the app bootstrap.
-      if (devicePushSubscription && result.data.user) {
-        const keys = devicePushSubscription.toJSON().keys;
-        if (devicePushSubscription.endpoint && keys?.p256dh && keys?.auth) {
-          const { error: pushSaveError } = await supabase.from('push_subscriptions').upsert({
-            user_id: result.data.user.id,
-            endpoint: devicePushSubscription.endpoint,
-            p256dh: keys.p256dh,
-            auth: keys.auth,
-          }, { onConflict: 'endpoint' });
-          if (pushSaveError) {
-            console.warn('[VELO push] Could not save signup device subscription:', pushSaveError);
-          }
+      if (devicePushSubscription && result.data.session?.access_token) {
+        try {
+          await persistPushSubscription(devicePushSubscription, result.data.session.access_token);
+        } catch (pushSaveError) {
+          console.warn('[VELO push] Could not save auth device subscription:', pushSaveError);
         }
       }
 

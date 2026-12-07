@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -10,6 +10,7 @@ import { VeloMark } from '@/components/VeloLogo';
 import ReportDialog from '@/components/ReportDialog';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
 import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import { triggerPushNotification } from '@/lib/push-client';
 import { ChatThreadSkeleton } from '@/components/VeloLoader';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import {
@@ -51,10 +52,18 @@ type DateInvite = {
   created_at: string;
   updated_at?: string;
 };
-type CallSessionRow = {
-  id: string; match_id: string; caller_id: string; call_type: VibeCallType;
-  status: 'ringing' | 'connected' | 'ended' | 'declined' | 'missed';
-  started_at: string; ended_at?: string | null; duration_seconds?: number | null;
+type DateFeedbackItem = {
+  invite_id: string;
+  did_meet: boolean;
+  would_see_again?: boolean | null;
+  no_show?: boolean;
+};
+type DateSafetyCheckinItem = {
+  invite_id: string;
+  token: string;
+  contact_label?: string | null;
+  safe_confirmed_at?: string | null;
+  expires_at: string;
 };
 type ConversationReadRow = {
   match_id: string;
@@ -72,8 +81,7 @@ type IncomingVibeCall = {
 };
 type TimelineItem =
   | { kind: 'message'; id: string; created_at: string; message: Message }
-  | { kind: 'invite'; id: string; created_at: string; invite: DateInvite }
-  | { kind: 'call'; id: string; created_at: string; call: CallSessionRow };
+  | { kind: 'invite'; id: string; created_at: string; invite: DateInvite };
 type PersonExtras = {
   zodiac?: string;
   lookingForGoal?: string;
@@ -93,6 +101,48 @@ const DATE_ACTIVITIES = [
   'Live Music',
   'Game Night',
 ] as const;
+
+const CURATED_DATE_SPOTS: Record<string, string[]> = {
+  nairobi: [
+    'Spring Valley Coffee, Westlands',
+    'The Alchemist, Westlands',
+    'Cultiva Farm, Karen',
+    'Karura Forest Cafe',
+  ],
+  mombasa: [
+    'Tamarind Dhow, Nyali',
+    'Café Mocha, Nyali',
+    'Forodhani Courtyard, Old Town',
+  ],
+  kisumu: [
+    'Dunga Hill Camp',
+    'Kiboko Bay Bistro',
+    'Milimani Coffee House',
+  ],
+  london: [
+    'Monmouth Coffee, Borough',
+    'Dishoom, Shoreditch',
+    'Southbank Book Market',
+  ],
+  'new york': [
+    'Stumptown Roasters, Village',
+    'Brooklyn Botanic Walk',
+    'Bryant Park Cafe',
+  ],
+  default: [
+    'Neighborhood specialty coffee shop',
+    'Botanical garden walk',
+    'Courtyard bistro',
+  ],
+};
+
+function getCuratedSpotsForCity(city?: string | null): string[] {
+  const key = (city ?? '').trim().toLowerCase();
+  for (const [k, spots] of Object.entries(CURATED_DATE_SPOTS)) {
+    if (k !== 'default' && key.includes(k)) return spots;
+  }
+  return CURATED_DATE_SPOTS.default;
+}
 
 const VIBE_CHECK_MAX_SECONDS = 300;
 const RTC_CONFIG: RTCConfiguration = {
@@ -207,7 +257,6 @@ export default function ConversationPage() {
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [dateInvites, setDateInvites] = useState<DateInvite[]>([]);
-  const [callSessions, setCallSessions] = useState<CallSessionRow[]>([]);
   const [matchedAt, setMatchedAt] = useState<string | null>(null);
   const [partnerLastReadAt, setPartnerLastReadAt] = useState<string | null>(null);
   const [partnerTyping, setPartnerTyping] = useState(false);
@@ -224,6 +273,12 @@ export default function ConversationPage() {
   const [dateNote, setDateNote] = useState('');
   const [busyDate, setBusyDate] = useState(false);
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
+  const [dateCheckinsByInvite, setDateCheckinsByInvite] = useState<Record<string, DateSafetyCheckinItem>>({});
+  const [dateFeedbackByInvite, setDateFeedbackByInvite] = useState<Record<string, DateFeedbackItem>>({});
+  const [busySafetyId, setBusySafetyId] = useState<string | null>(null);
+  const [busyFeedbackId, setBusyFeedbackId] = useState<string | null>(null);
+  const [nudgeDismissed, setNudgeDismissed] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [reportOpen, setReportOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const [unmatchOpen, setUnmatchOpen] = useState(false);
@@ -246,8 +301,6 @@ export default function ConversationPage() {
   const accessTokenRef = useRef<string | null>(null);
   const messageIdsRef = useRef<Set<string>>(new Set());
   const bottomRef = useRef<HTMLDivElement>(null);
-  const threadCanvasRef = useRef<HTMLElement>(null);
-  const didInitialThreadPositionRef = useRef(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null);
   const typingExpireRef = useRef<number | null>(null);
@@ -266,30 +319,6 @@ export default function ConversationPage() {
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
-
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const syncViewport = () => {
-      document.documentElement.style.setProperty('--dm-visual-height', `${Math.round(viewport.height)}px`);
-    };
-    syncViewport();
-    viewport.addEventListener('resize', syncViewport);
-    viewport.addEventListener('scroll', syncViewport);
-    window.addEventListener('orientationchange', syncViewport);
-    return () => {
-      viewport.removeEventListener('resize', syncViewport);
-      viewport.removeEventListener('scroll', syncViewport);
-      window.removeEventListener('orientationchange', syncViewport);
-      document.documentElement.style.removeProperty('--dm-visual-height');
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(''), 3600);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
 
   useEffect(() => {
     callStateRef.current = callState;
@@ -314,14 +343,9 @@ export default function ConversationPage() {
         patch.duration_seconds = durationSeconds;
       }
       try {
-        const { error: updateError } = await createClient().from('call_sessions').update(patch).eq('id', dbCallId);
-        if (updateError) throw updateError;
-        setCallSessions(current => current.map(call => call.id === dbCallId
-          ? { ...call, ...patch } as CallSessionRow
-          : call
-        ));
-      } catch (updateError) {
-        setNotice(updateError instanceof Error ? updateError.message : 'Could not save call history.');
+        await createClient().from('call_sessions').update(patch).eq('id', dbCallId);
+      } catch {
+        // Non-blocking audit update
       }
     },
     []
@@ -483,20 +507,11 @@ export default function ConversationPage() {
           payload: { callId, senderId: userId },
         });
       }
-      const dbCallId = callDbIdRef.current;
-      const wasOutgoingUnanswered = callStateRef.current === 'ringing-out' && !hadConnected;
-      const statusUpdate = updateCallSessionStatus(hadConnected ? 'ended' : 'missed');
+      void updateCallSessionStatus(hadConnected ? 'ended' : 'missed');
       cleanupCallResources();
-      if (wasOutgoingUnanswered && dbCallId && accessTokenRef.current) {
-        void statusUpdate.then(() => fetch('/api/push/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessTokenRef.current}` },
-          body: JSON.stringify({ type: 'missed_call', match_id: matchId, call_id: dbCallId }),
-        })).catch(() => undefined);
-      }
       if (customNotice) setNotice(customNotice);
     },
-    [cleanupCallResources, matchId, updateCallSessionStatus, userId]
+    [cleanupCallResources, updateCallSessionStatus, userId]
   );
 
   useEffect(() => {
@@ -555,23 +570,19 @@ export default function ConversationPage() {
       setCallState('ringing-out');
 
       let dbCallId: string | null = null;
-      const { data: sessionRow, error: sessionError } = await createClient()
+      const { data: sessionRow } = await createClient()
         .from('call_sessions')
-        .insert({ match_id: matchId, caller_id: userId, call_type: nextType, status: 'ringing' })
+        .insert({
+          match_id: matchId,
+          caller_id: userId,
+          call_type: nextType,
+          status: 'ringing',
+        })
         .select('id')
-        .single();
-      if (sessionError) throw sessionError;
+        .maybeSingle();
       if (sessionRow?.id) {
         dbCallId = sessionRow.id as string;
         callDbIdRef.current = dbCallId;
-        setCallSessions(current => [...current, { id: dbCallId!, match_id: matchId, caller_id: userId, call_type: nextType, status: 'ringing', started_at: new Date().toISOString() }]);
-        if (accessTokenRef.current) {
-          void fetch('/api/push/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessTokenRef.current}` },
-            body: JSON.stringify({ type: 'incoming_call', match_id: matchId, call_id: dbCallId }),
-          }).catch(() => undefined);
-        }
       }
 
       const pc = createPeerConnection(callId, stream);
@@ -590,6 +601,18 @@ export default function ConversationPage() {
         },
       });
 
+      if (dbCallId) {
+        void triggerPushNotification(
+          {
+            type: 'vibe_call',
+            match_id: matchId,
+            call_id: dbCallId,
+            preview: nextType,
+          },
+          accessTokenRef.current
+        );
+      }
+
       ringTimeoutRef.current = window.setTimeout(() => {
         if (callStateRef.current === 'ringing-out' && activeCallIdRef.current === callId) {
           endCall(`No answer from ${person.display_name.split(' ')[0]}.`);
@@ -597,15 +620,10 @@ export default function ConversationPage() {
       }, 35000);
     } catch (e) {
       cleanupCallResources();
-      const mediaError = e as { name?: string; message?: string };
       setError(
-        mediaError?.name === 'NotAllowedError' || mediaError?.name === 'SecurityError'
-          ? 'Allow microphone access for an audio Vibe Check. For video, allow both microphone and camera in your browser or device settings, then try again.'
-          : mediaError?.name === 'NotFoundError'
-            ? nextType === 'video' ? 'No camera was found on this device.' : 'No microphone was found on this device.'
-            : mediaError?.name === 'NotReadableError'
-              ? 'Your microphone or camera is already being used by another app. Close it and try again.'
-              : mediaError?.message || 'Could not start the Vibe Check. Check your microphone and camera permissions and try again.'
+        e instanceof Error
+          ? e.message
+          : 'Microphone or camera permission is needed to start a Vibe Check call.'
       );
     }
   }
@@ -653,15 +671,10 @@ export default function ConversationPage() {
       });
     } catch (e) {
       cleanupCallResources();
-      const mediaError = e as { name?: string; message?: string };
       setError(
-        mediaError?.name === 'NotAllowedError' || mediaError?.name === 'SecurityError'
-          ? 'Allow microphone access to join this audio call. For video calls, allow both microphone and camera in your browser or device settings, then tap Join again.'
-          : mediaError?.name === 'NotFoundError'
-            ? invite.callType === 'video' ? 'No camera was found on this device.' : 'No microphone was found on this device.'
-            : mediaError?.name === 'NotReadableError'
-              ? 'Your microphone or camera is being used by another app. Close it and try again.'
-              : mediaError?.message || 'Could not access the microphone or camera for this Vibe Check.'
+        e instanceof Error
+          ? e.message
+          : 'Could not access microphone or camera for this Vibe Check.'
       );
     }
   }
@@ -716,23 +729,24 @@ export default function ConversationPage() {
     try {
       const supabase = createClient();
       if (nextLiked) {
-        const { error: reactionError } = await supabase.from('message_reactions').upsert(
-          { message_id: messageId, user_id: userId, reaction: 'heart' },
-          { onConflict: 'message_id,user_id' }
+        const { error: upsertError } = await supabase
+          .from('message_reactions')
+          .upsert(
+            { message_id: messageId, user_id: userId, reaction: 'heart' },
+            { onConflict: 'message_id,user_id' }
+          );
+        if (upsertError) throw upsertError;
+        void triggerPushNotification(
+          { type: 'message_reaction', message_id: messageId },
+          accessTokenRef.current
         );
-        if (reactionError) throw reactionError;
-        if (accessTokenRef.current) {
-          void fetch('/api/push/send', {
-            method: 'POST',
-            keepalive: true,
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessTokenRef.current}` },
-            body: JSON.stringify({ type: 'message_liked', message_id: messageId }),
-          }).catch(() => undefined);
-        }
       } else {
-        const { error: reactionError } = await supabase.from('message_reactions')
-          .delete().eq('message_id', messageId).eq('user_id', userId);
-        if (reactionError) throw reactionError;
+        const { error: deleteError } = await supabase
+          .from('message_reactions')
+          .delete()
+          .eq('message_id', messageId)
+          .eq('user_id', userId);
+        if (deleteError) throw deleteError;
       }
     } catch (e) {
       setLikedIds(curr => {
@@ -781,10 +795,9 @@ export default function ConversationPage() {
       setUserId(user.id);
       accessTokenRef.current = session.access_token ?? null;
 
-      const [bundleRes, memberSettings, callsRes] = await Promise.all([
+      const [bundleRes, memberSettings] = await Promise.all([
         supabase.rpc('get_conversation_bundle', { p_match_id: matchId }),
         loadMemberSettings(supabase, user.id).catch(() => null),
-        supabase.from('call_sessions').select('id,match_id,caller_id,call_type,status,started_at,ended_at,duration_seconds').eq('match_id', matchId).order('started_at', { ascending: true }),
       ]);
       if (bundleRes.error) throw bundleRes.error;
       if (!bundleRes.data) {
@@ -804,6 +817,8 @@ export default function ConversationPage() {
         messages?: Message[];
         reactions?: MessageReactionRow[];
         date_invites?: DateInvite[];
+        my_date_feedback?: DateFeedbackItem[];
+        my_date_checkins?: DateSafetyCheckinItem[];
       };
       if (!payload.person) throw new Error('This member profile is unavailable.');
 
@@ -814,8 +829,19 @@ export default function ConversationPage() {
       const msgs = payload.messages ?? [];
       setMessages(msgs);
       setDateInvites(payload.date_invites ?? []);
-      // Call history is supplemental: an unavailable call table must never block a valid chat.
-      setCallSessions(callsRes.error ? [] : (callsRes.data ?? []) as CallSessionRow[]);
+      setNowMs(Date.now());
+
+      const nextCheckins: Record<string, DateSafetyCheckinItem> = {};
+      for (const item of payload.my_date_checkins ?? []) {
+        if (item?.invite_id) nextCheckins[item.invite_id] = item;
+      }
+      setDateCheckinsByInvite(nextCheckins);
+
+      const nextFeedback: Record<string, DateFeedbackItem> = {};
+      for (const item of payload.my_date_feedback ?? []) {
+        if (item?.invite_id) nextFeedback[item.invite_id] = item;
+      }
+      setDateFeedbackByInvite(nextFeedback);
 
       const nextMine: Record<string, boolean> = {};
       const nextTheirs: Record<string, boolean> = {};
@@ -838,8 +864,7 @@ export default function ConversationPage() {
         },
         { onConflict: 'match_id,user_id' }
       );
-      // Read receipts are best-effort and must not make an otherwise valid conversation appear unavailable.
-      if (readError) console.warn('Conversation read receipt was not saved:', readError.message);
+      if (readError) throw readError;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not open this conversation.');
     } finally {
@@ -871,6 +896,18 @@ export default function ConversationPage() {
   }, [loadConversation]);
 
   useEffect(() => {
+    const supabase = createClient();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      accessTokenRef.current = session?.access_token ?? null;
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!matchId || matchId === 'team-velo' || !userId) return;
     const supabase = createClient();
     const channel = supabase
@@ -890,7 +927,6 @@ export default function ConversationPage() {
           );
           if (incoming.sender_id !== userId) {
             setPartnerTyping(false);
-            setNotice('New message received');
             void supabase.from('conversation_reads').upsert(
               {
                 match_id: matchId,
@@ -998,17 +1034,6 @@ export default function ConversationPage() {
           }
         }
       )
-      .on('postgres_changes', {
-        event: '*', schema: 'public', table: 'call_sessions', filter: `match_id=eq.${matchId}`,
-      }, payload => {
-        if (payload.eventType === 'INSERT') {
-          const row = payload.new as CallSessionRow;
-          setCallSessions(current => current.some(call => call.id === row.id) ? current : [...current, row]);
-        } else if (payload.eventType === 'UPDATE') {
-          const row = payload.new as CallSessionRow;
-          setCallSessions(current => current.map(call => call.id === row.id ? row : call));
-        }
-      })
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
         const signal = payload as { senderId?: string; isTyping?: boolean } | null;
         if (!signal || signal.senderId === userId) return;
@@ -1098,24 +1123,9 @@ export default function ConversationPage() {
     };
   }, [cleanupCallResources, flushPendingIceCandidates, matchId, updateCallSessionStatus, userId]);
 
-  // Open every conversation at its latest message, restoring the bottom after
-  // the initial bundle has rendered. Use the actual scroll container: scrollIntoView
-  // can move the page viewport instead of the chat when the mobile keyboard is open.
-  useLayoutEffect(() => {
-    const canvas = threadCanvasRef.current;
-    if (!canvas || loading) return;
-    const shouldStickToLatest = !didInitialThreadPositionRef.current ||
-      canvas.scrollHeight - canvas.scrollTop - canvas.clientHeight < 180;
-    if (!shouldStickToLatest) return;
-    didInitialThreadPositionRef.current = true;
-    canvas.scrollTop = canvas.scrollHeight;
-    const frame = window.requestAnimationFrame(() => {
-      if (threadCanvasRef.current) {
-        threadCanvasRef.current.scrollTop = threadCanvasRef.current.scrollHeight;
-      }
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [loading, messages.length, dateInvites.length]);
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, dateInvites, partnerTyping]);
 
   function broadcastTyping(isTyping: boolean) {
     if (!channelRef.current || !userId) return;
@@ -1168,22 +1178,15 @@ export default function ConversationPage() {
         const withoutTemp = current.filter(m => m.id !== tempId);
         return withoutTemp.some(m => m.id === sent.id) ? withoutTemp : [...withoutTemp, sent];
       });
-      if (accessTokenRef.current) {
-        void fetch('/api/push/send', {
-          method: 'POST',
-          keepalive: true,
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessTokenRef.current}`,
-          },
-          body: JSON.stringify({
-            type: 'new_message',
-            match_id: matchId,
-            message_id: sent.id,
-            preview: sent.body,
-          }),
-        }).catch(() => undefined);
-      }
+      void triggerPushNotification(
+        {
+          type: 'new_message',
+          match_id: matchId,
+          message_id: sent.id,
+          preview: sent.body,
+        },
+        accessTokenRef.current
+      );
     } catch (e) {
       setMessages(current => current.filter(m => m.id !== tempId));
       if (clearComposer) {
@@ -1236,6 +1239,15 @@ export default function ConversationPage() {
       setDateWhen(defaultDateTimeValue());
       setDateSheetOpen(false);
       setNotice('Date invite sent!');
+      void triggerPushNotification(
+        {
+          type: 'date_invite',
+          match_id: matchId,
+          invite_id: created.id,
+          preview: created.place,
+        },
+        accessTokenRef.current
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send date invite.');
     } finally {
@@ -1261,6 +1273,109 @@ export default function ConversationPage() {
       setError(e instanceof Error ? e.message : 'Could not update this date invite.');
     } finally {
       setBusyInviteId(null);
+    }
+  }
+
+  async function shareDateCheckin(inviteId: string) {
+    if (!userId || busySafetyId) return;
+    setBusySafetyId(inviteId);
+    setError('');
+    try {
+      const { data, error: rpcError } = await createClient().rpc('create_date_safety_checkin', {
+        p_invite_id: inviteId,
+        p_contact_label: null,
+      });
+      if (rpcError) throw rpcError;
+      const item = data as DateSafetyCheckinItem;
+      setDateCheckinsByInvite(curr => ({ ...curr, [inviteId]: item }));
+      const shareUrl = `${window.location.origin}/checkin/${item.token}`;
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        try {
+          await navigator.share({
+            title: 'VELO Date Check-In',
+            text: `My date plan with ${person?.display_name?.split(' ')[0] || 'my match'} on VELO:`,
+            url: shareUrl,
+          });
+          setNotice('Safe check-in link shared with your trusted contact.');
+          return;
+        } catch {
+          // Fallback to clipboard below
+        }
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        setNotice('Safe check-in link copied — send it to a trusted friend.');
+      } else {
+        setNotice(`Check-in link ready: /checkin/${item.token}`);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not create safe date check-in link.');
+    } finally {
+      setBusySafetyId(null);
+    }
+  }
+
+  async function markDateSafe(inviteId: string) {
+    if (!userId || busySafetyId) return;
+    setBusySafetyId(inviteId);
+    setError('');
+    try {
+      const { data, error: rpcError } = await createClient().rpc('mark_date_safety_checkin_safe', {
+        p_invite_id: inviteId,
+      });
+      if (rpcError) throw rpcError;
+      const updated = data as {
+        invite_id: string;
+        token: string;
+        safe_confirmed_at?: string | null;
+        expires_at: string;
+      };
+      setDateCheckinsByInvite(curr => ({
+        ...curr,
+        [inviteId]: {
+          ...(curr[inviteId] ?? { invite_id: inviteId, token: updated.token, expires_at: updated.expires_at }),
+          safe_confirmed_at: updated.safe_confirmed_at ?? new Date().toISOString(),
+        },
+      }));
+      setNotice('Glad you made it back safely — your check-in page now shows Arrived home safe.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update safe check-in status.');
+    } finally {
+      setBusySafetyId(null);
+    }
+  }
+
+  async function submitPostDateFeedback(
+    inviteId: string,
+    didMeet: boolean,
+    wouldSeeAgain: boolean | null,
+    noShow: boolean
+  ) {
+    if (!userId || busyFeedbackId) return;
+    setBusyFeedbackId(inviteId);
+    setError('');
+    try {
+      const { error: rpcError } = await createClient().rpc('submit_date_feedback', {
+        p_invite_id: inviteId,
+        p_did_meet: didMeet,
+        p_would_see_again: wouldSeeAgain,
+        p_no_show: noShow,
+      });
+      if (rpcError) throw rpcError;
+      setDateFeedbackByInvite(curr => ({
+        ...curr,
+        [inviteId]: {
+          invite_id: inviteId,
+          did_meet: didMeet,
+          would_see_again: wouldSeeAgain,
+          no_show: noShow,
+        },
+      }));
+      setNotice('Private date feedback saved to improve future matches.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save private date feedback.');
+    } finally {
+      setBusyFeedbackId(null);
     }
   }
 
@@ -1460,9 +1575,6 @@ export default function ConversationPage() {
       id: `invite-${invite.id}`,
       created_at: invite.created_at,
       invite,
-    })),
-    ...callSessions.filter(call => call.status === 'missed' || call.status === 'declined').map(call => ({
-      kind: 'call' as const, id: `call-${call.id}`, created_at: call.ended_at || call.started_at, call,
     })),
   ].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
@@ -1687,7 +1799,7 @@ export default function ConversationPage() {
       )}
 
       {person && (
-        <main ref={threadCanvasRef} className="dm-canvas" aria-live="polite">
+        <main className="dm-canvas" aria-live="polite">
           <p className="dm-matched-caption">
             You matched with {firstName}
             {matchedDateStr ? ` on ${matchedDateStr}` : ''}
@@ -1734,15 +1846,6 @@ export default function ConversationPage() {
           {timelineItems.length ? (
             <div className="dm-thread-list">
               {timelineItems.map((item, index) => {
-                if (item.kind === 'call') {
-                  const call = item.call;
-                  const missedByMe = call.caller_id !== userId;
-                  return <div key={item.id} className={`dm-call-history-card ${missedByMe ? 'is-missed' : 'is-outgoing'}`}>
-                    <span className="dm-call-history-icon" aria-hidden="true">{call.call_type === 'video' ? '▣' : '☎'}</span>
-                    <div className="dm-call-history-copy"><strong>{missedByMe ? 'Missed call' : 'Call attempt'}</strong>
-                      <span>{missedByMe ? `${firstName} tried to call you` : `You tried to call ${firstName}`} · {call.call_type === 'video' ? 'Video' : 'Audio'}</span>
-                      <time>{formatDateInviteTime(call.started_at)}</time></div></div>;
-                }
                 if (item.kind === 'invite') {
                   const invite = item.invite;
                   const isSender = invite.sender_id === userId;
@@ -1797,6 +1900,75 @@ export default function ConversationPage() {
                           )}
                         </div>
                       )}
+
+                      {invite.status === 'accepted' && (() => {
+                        const checkin = dateCheckinsByInvite[invite.id];
+                        const feedback = dateFeedbackByInvite[invite.id];
+                        const isPast = new Date(invite.proposed_at).getTime() < nowMs;
+                        return (
+                          <>
+                            <div className="dm-checkin-bar">
+                              <button
+                                type="button"
+                                className="dm-checkin-btn"
+                                disabled={busySafetyId === invite.id}
+                                onClick={() => void shareDateCheckin(invite.id)}
+                              >
+                                {busySafetyId === invite.id
+                                  ? 'Preparing…'
+                                  : checkin
+                                    ? 'Copy safety link'
+                                    : 'Share safe check-in'}
+                              </button>
+                              {checkin && !checkin.safe_confirmed_at && (
+                                <button
+                                  type="button"
+                                  className="dm-checkin-btn is-safe"
+                                  disabled={busySafetyId === invite.id}
+                                  onClick={() => void markDateSafe(invite.id)}
+                                >
+                                  I&apos;m home safe ✓
+                                </button>
+                              )}
+                              {checkin?.safe_confirmed_at && (
+                                <span className="dm-checkin-confirmed">Safe check-in confirmed ✓</span>
+                              )}
+                            </div>
+
+                            {isPast &&
+                              (feedback ? (
+                                <p className="dm-feedback-done">Private date feedback recorded ✓</p>
+                              ) : (
+                                <div className="dm-feedback-box">
+                                  <strong>Private check-in: did you meet {firstName}?</strong>
+                                  <div className="dm-feedback-actions">
+                                    <button
+                                      type="button"
+                                      disabled={busyFeedbackId === invite.id}
+                                      onClick={() => void submitPostDateFeedback(invite.id, true, true, false)}
+                                    >
+                                      Yes — see again!
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyFeedbackId === invite.id}
+                                      onClick={() => void submitPostDateFeedback(invite.id, true, false, false)}
+                                    >
+                                      Yes — not a match
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyFeedbackId === invite.id}
+                                      onClick={() => void submitPostDateFeedback(invite.id, false, null, true)}
+                                    >
+                                      Didn&apos;t happen
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                          </>
+                        );
+                      })()}
                     </div>
                   );
                 }
@@ -1999,6 +2171,35 @@ export default function ConversationPage() {
             </div>
           )}
 
+          {messages.length >= 8 && dateInvites.length === 0 && !nudgeDismissed && (
+            <div className="dm-nudge-card" role="region" aria-label="Meet up suggestion">
+              <strong>You and {firstName} have great momentum.</strong>
+              <p>Move beyond texting — hop on a 5-min Vibe Check call or send a low-pressure coffee invite.</p>
+              <div className="dm-nudge-actions">
+                <button
+                  type="button"
+                  className="is-primary"
+                  disabled={callState !== 'idle'}
+                  onClick={() => void startVibeCall('audio')}
+                >
+                  5-min Vibe Call
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateActivity('Coffee');
+                    setDateSheetOpen(true);
+                  }}
+                >
+                  Suggest Coffee
+                </button>
+                <button type="button" onClick={() => setNudgeDismissed(true)}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+
           {partnerTyping && (
             <p className="dm-typing-indicator" aria-live="polite">
               {firstName} is typing…
@@ -2188,6 +2389,18 @@ export default function ConversationPage() {
                     onClick={() => setDateActivity(act)}
                   >
                     {act}
+                  </button>
+                ))}
+              </div>
+              <div className="dm-spots-row" aria-label="Curated first-date spots">
+                {getCuratedSpotsForCity(person.city).map(spot => (
+                  <button
+                    key={spot}
+                    type="button"
+                    className="dm-spot-chip"
+                    onClick={() => setDatePlace(spot)}
+                  >
+                    {spot}
                   </button>
                 ))}
               </div>

@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react';
 import { initPWAInstallListeners, useOnlineStatus } from '@/lib/pwa-install';
+import { persistPushSubscription, syncExistingPushSubscription } from '@/lib/push-client';
+import { createClient } from '@/lib/supabase/client';
 
 const SW_RELOAD_KEY = 'velo_sw_last_reload_ts';
 const UPDATE_INTERVAL_MS = 5 * 60 * 1000;
@@ -39,7 +41,16 @@ export default function PWABootstrap() {
       window.location.reload();
     };
 
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'PUSH_SUBSCRIPTION_CHANGED' && event.data?.subscription) {
+        void persistPushSubscription(event.data.subscription as PushSubscriptionJSON).catch(err => {
+          console.warn('[VELO Push] Failed to persist rotated SW subscription:', err);
+        });
+      }
+    };
+
     navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
 
     navigator.serviceWorker
       .register('/sw.js', { scope: '/', updateViaCache: 'none' })
@@ -59,12 +70,30 @@ export default function PWABootstrap() {
 
         // Immediately check for newer deploy
         reg.update().catch(() => undefined);
+        // Ensure active push subscriptions stay aligned with current VAPID key & signed-in account
+        void syncExistingPushSubscription();
       })
       .catch(() => undefined);
+
+    let unsubscribeAuth: (() => void) | null = null;
+    try {
+      const supabase = createClient();
+      const {
+        data: { subscription },
+      } = supabase.auth.onAuthStateChange((event, session) => {
+        if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.access_token) {
+          void syncExistingPushSubscription(session.access_token);
+        }
+      });
+      unsubscribeAuth = () => subscription.unsubscribe();
+    } catch {
+      // Ignore if public env keys are unavailable during static build
+    }
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         checkForUpdates();
+        void syncExistingPushSubscription();
       }
     };
 
@@ -77,6 +106,8 @@ export default function PWABootstrap() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('online', checkForUpdates);
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      unsubscribeAuth?.();
     };
   }, []);
 

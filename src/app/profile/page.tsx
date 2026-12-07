@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -888,7 +887,11 @@ export default function ProfilePage() {
   return (
     <div className="member-shell">
       <MemberNav isAdmin={isAdmin} />
-      <main className={`page-main page-main-narrow page-main-profile${!loading && profile && view === 'main' ? ' has-profile-dock' : ''}`}>
+      <main
+        className={`page-main page-main-profile${view === 'main' ? ' is-studio' : ''}${
+          !loading && profile && view === 'main' ? ' has-profile-dock' : ''
+        }`}
+      >
         {loading ? (
           <ProfilePageSkeleton />
         ) : !profile ? (
@@ -903,7 +906,21 @@ export default function ProfilePage() {
             prefs={prefs}
             settings={settings}
             isAdmin={isAdmin}
-            pushToggle={<PushNotificationToggle />}
+            pushToggle={
+              <PushNotificationToggle
+                pushAlertsEnabled={settings.pushAlerts}
+                onPushAlertsChange={enabledVal => {
+                  if (settings.pushAlerts === enabledVal) return;
+                  const next = { ...settings, pushAlerts: enabledVal };
+                  setSettings(next);
+                  if (profile?.id) {
+                    void saveMemberSettings(createClient(), profile.id, { settings: next }).catch(
+                      () => undefined
+                    );
+                  }
+                }}
+              />
+            }
             onBack={() => setView('main')}
             onEditProfile={() => setView('edit')}
             onOpenMode={() => router.push('/discover')}
@@ -1051,557 +1068,631 @@ export default function ProfilePage() {
           </>
         ) : (
           <>
-            <div className="profile-top-bar">
-              <div className="profile-identity">
-                <div className="profile-avatar-ring">
-                  {hasValidPreview ? (
-                    <Image
-                      src={preview}
-                      alt={name.trim() || 'Your avatar'}
-                      fill
-                      sizes="48px"
-                      unoptimized={!isOptimizableImageUrl(preview)}
-                      referrerPolicy="no-referrer"
-                      style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
-                      onError={() => setPreviewError(true)}
-                    />
-                  ) : (
-                    <span>{(name.trim().slice(0, 1) || 'V').toUpperCase()}</span>
-                  )}
-                </div>
-                <div className="profile-name-cluster">
-                  <div className="profile-name-line">
-                    <h1 className="tabular-nums">
-                      {name.trim() || 'Your name'}
-                      {previewAge ? `, ${previewAge}` : ''}
-                    </h1>
-                    {isVideoVerified && (
-                      <span className="swipe-verified" title="Video verified member" aria-label="Video verified profile">
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                          <path d="M12 2 14.9 4.2l3.6-.3 1.2 3.4 3.1 1.9-.9 3.5 1.8 3.2-2.6 2.5-.1 3.6-3.5.7L15.6 24 12 22.5 8.4 24l-1.9-3.1-3.5-.7-.1-3.6L.3 14.1l1.8-3.2-.9-3.5 3.1-1.9 1.2-3.4 3.6.3L12 2zm-1.1 13.7 5.3-5.3-1.4-1.4-3.9 3.9-1.9-1.9-1.4 1.4 3.3 3.3z" />
-                        </svg>
-                      </span>
+          <div className="profile-studio-shell">
+            <aside className="profile-studio-rail" aria-label="Member dossier">
+              <section className="profile-dossier-card">
+                <div className="profile-dossier-head">
+                  <button
+                    type="button"
+                    className="profile-dossier-avatar"
+                    aria-label="Manage profile photos"
+                    onClick={() => setPhotosModalOpen(true)}
+                  >
+                    {hasValidPreview ? (
+                      <Image
+                        src={preview}
+                        alt={name.trim() || 'Your avatar'}
+                        fill
+                        sizes="72px"
+                        unoptimized={!isOptimizableImageUrl(preview)}
+                        referrerPolicy="no-referrer"
+                        style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                        onError={() => setPreviewError(true)}
+                      />
+                    ) : (
+                      <span>{(name.trim().slice(0, 1) || 'V').toUpperCase()}</span>
                     )}
+                  </button>
+                  <div className="profile-dossier-title">
+                    <div className="profile-name-line">
+                      <h1 className="tabular-nums">
+                        {name.trim() || 'Your name'}
+                        {previewAge ? `, ${previewAge}` : ''}
+                      </h1>
+                      {isVideoVerified && (
+                        <span className="swipe-verified" title="Video verified member" aria-label="Video verified profile">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M12 2 14.9 4.2l3.6-.3 1.2 3.4 3.1 1.9-.9 3.5 1.8 3.2-2.6 2.5-.1 3.6-3.5.7L15.6 24 12 22.5 8.4 24l-1.9-3.1-3.5-.7-.1-3.6L.3 14.1l1.8-3.2-.9-3.5 3.1-1.9 1.2-3.4 3.6.3L12 2zm-1.1 13.7 5.3-5.3-1.4-1.4-3.9 3.9-1.9-1.9-1.4 1.4 3.3 3.3z" />
+                          </svg>
+                        </span>
+                      )}
+                    </div>
+                    <p className="profile-dossier-meta">
+                      {[
+                        city.trim() || 'Add city',
+                        extras.relationshipGoal || formatInterestedIn(interestedIn),
+                        isVideoVerified ? 'Video verified' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
                   </div>
-                  <button type="button" className="profile-preview-link" onClick={() => setView('preview')}>
-                    Preview ›
+                </div>
+
+                <div className="profile-dossier-meter">
+                  <div className="profile-dossier-meter-head">
+                    <span>Profile strength</span>
+                    <strong className="tabular-nums">{progressPercent}%</strong>
+                  </div>
+                  <div className="progress-track">
+                    <span style={{ width: `${progressPercent}%` }} />
+                  </div>
+                </div>
+
+                <div className="profile-dossier-actions">
+                  <button type="button" className="btn-secondary profile-dossier-btn" onClick={() => setView('preview')}>
+                    Preview card
+                  </button>
+                  <button type="button" className="btn-primary profile-dossier-btn" onClick={() => setView('edit')}>
+                    Edit details
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-circle-btn"
+                    aria-label="Share VELO"
+                    title="Share VELO"
+                    onClick={() => void shareProfile()}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                      <polyline points="16 6 12 2 8 6" />
+                      <line x1="12" y1="2" x2="12" y2="15" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-circle-btn"
+                    aria-label="Open Settings"
+                    title="Settings"
+                    onClick={() => setView('settings')}
+                  >
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z" />
+                    </svg>
                   </button>
                 </div>
-              </div>
 
-              <div className="matches-header-actions">
-                <button
-                  type="button"
-                  className="icon-circle-btn"
-                  aria-label="Share VELO"
-                  onClick={() => void shareProfile()}
-                >
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-                    <polyline points="16 6 12 2 8 6" />
-                    <line x1="12" y1="2" x2="12" y2="15" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className="icon-circle-btn"
-                  aria-label="Open Settings"
-                  onClick={() => setView('settings')}
-                >
-                  <svg
-                    width="17"
-                    height="17"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z" />
-                  </svg>
-                </button>
-              </div>
-            </div>
+                <div className="profile-dossier-rows" aria-label="Quick profile facts">
+                  <button type="button" className="profile-dossier-row" onClick={() => setView('edit')}>
+                    <span>Based in</span>
+                    <strong>{city.trim() || 'Add city'}</strong>
+                  </button>
+                  <button type="button" className="profile-dossier-row" onClick={() => setHighlightPickerKey('height')}>
+                    <span>Height</span>
+                    <strong>{extras.height || 'Add height'}</strong>
+                  </button>
+                  <button type="button" className="profile-dossier-row" onClick={() => setHighlightPickerKey('jobTitle')}>
+                    <span>Work</span>
+                    <strong>{extras.jobTitle || 'Add role'}</strong>
+                  </button>
+                  <button type="button" className="profile-dossier-row" onClick={() => setHighlightPickerKey('languages')}>
+                    <span>Languages</span>
+                    <strong>{extras.languages.length ? extras.languages.join(', ') : 'English'}</strong>
+                  </button>
+                </div>
+              </section>
 
-            <div className="profile-chip-rail" aria-label="Profile highlights">
-              <button
-                type="button"
-                className="profile-chip"
-                onClick={() => setView('edit')}
-                style={{ cursor: 'pointer' }}
-              >
-                📍 {city.trim() || 'Add city'}
-              </button>
-              <button
-                type="button"
-                className="profile-chip"
-                onClick={() => setHighlightPickerKey('height')}
-                style={{ cursor: 'pointer' }}
-              >
-                📏 {extras.height || 'Height +'}
-              </button>
-              <button
-                type="button"
-                className="profile-chip"
-                onClick={() => setHighlightPickerKey('jobTitle')}
-                style={{ cursor: 'pointer' }}
-              >
-                💼 {extras.jobTitle || 'Add role +'}
-              </button>
-              <button
-                type="button"
-                className="profile-chip"
-                onClick={() => setHighlightPickerKey('relationshipGoal')}
-                style={{ cursor: 'pointer' }}
-              >
-                ✨ {extras.relationshipGoal}
-              </button>
-              <span className="profile-chip">💬 {extras.languages.length ? extras.languages.join(', ') : 'English'}</span>
-              <span className="profile-chip tabular-nums">{progressPercent}% complete</span>
-            </div>
-
-            {message && (
-              <p className="banner-notice" role="status">
-                {message}
-              </p>
-            )}
-
-            {!isVideoVerified && (
-              <section className="profile-verify-card" aria-label="Video Verification">
-                <div className="profile-verify-left">
-                  <div className="profile-verify-icon" aria-hidden="true">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M15 10l4.553-2.276A1 1 0 0 1 21 8.618v6.764a1 1 0 0 1-1.447.894L15 14" />
-                      <rect x="3" y="6" width="12" height="12" rx="2.5" />
-                    </svg>
+              {!isVideoVerified ? (
+                <section className="profile-verify-card is-studio-rail" aria-label="Video Verification">
+                  <div className="profile-verify-left">
+                    <div className="profile-verify-icon" aria-hidden="true">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M15 10l4.553-2.276A1 1 0 0 1 21 8.618v6.764a1 1 0 0 1-1.447.894L15 14" />
+                        <rect x="3" y="6" width="12" height="12" rx="2.5" />
+                      </svg>
+                    </div>
+                    <div className="profile-verify-copy">
+                      <strong>Verify with live video</strong>
+                      <span>10-second camera check for the blue verified tick.</span>
+                    </div>
                   </div>
-                  <div className="profile-verify-copy">
-                    <strong>Verify with live video</strong>
-                    <span>
-                      Complete a quick 10-second live camera check to earn your blue verified tick.
+                  <button
+                    type="button"
+                    className="profile-verify-btn"
+                    onClick={() => setVerifyModalOpen(true)}
+                  >
+                    Verify now
+                  </button>
+                </section>
+              ) : (
+                <div className="profile-verified-note">
+                  <span className="swipe-verified" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12 2 14.9 4.2l3.6-.3 1.2 3.4 3.1 1.9-.9 3.5 1.8 3.2-2.6 2.5-.1 3.6-3.5.7L15.6 24 12 22.5 8.4 24l-1.9-3.1-3.5-.7-.1-3.6L.3 14.1l1.8-3.2-.9-3.5 3.1-1.9 1.2-3.4 3.6.3L12 2zm-1.1 13.7 5.3-5.3-1.4-1.4-3.9 3.9-1.9-1.9-1.4 1.4 3.3 3.3z" />
+                    </svg>
+                  </span>
+                  <span>Live video verified profile</span>
+                </div>
+              )}
+
+              <section className="profile-studio-wallet" aria-label="Membership and credits">
+                <button
+                  type="button"
+                  className={`profile-dock-banner ${
+                    safeTier === 'platinum' ? 'is-platinum' : safeTier === 'gold' ? 'is-gold' : 'is-plus'
+                  }`}
+                  onClick={() => {
+                    setTierSheetInitial(safeTier === 'free' ? 'plus' : safeTier);
+                    setTierSheetOpen(true);
+                  }}
+                >
+                  <div className="profile-dock-banner-copy">
+                    <div className="profile-dock-banner-head">
+                      <span className="profile-dock-brand">VELO</span>
+                      <span className="profile-dock-headline">
+                        {safeTier === 'free' ? 'Upgrade to Plus, Gold or Platinum' : `${safeTier.toUpperCase()} active`}
+                      </span>
+                    </div>
+                    <span className="profile-dock-sub">
+                      See who likes you, passport city filter &amp; weekly boosts
                     </span>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  className="profile-verify-btn"
-                  onClick={() => setVerifyModalOpen(true)}
-                >
-                  Verify now
+                  <span className="profile-dock-arrow" aria-hidden="true">›</span>
                 </button>
+
+                <div className="profile-wallet-stats">
+                  <button type="button" className="profile-wallet-cell" onClick={() => setSuperLikesSheetOpen(true)}>
+                    <span>Super Likes</span>
+                    <strong className="tabular-nums">{superLikesCount} left</strong>
+                  </button>
+                  <button type="button" className="profile-wallet-cell" onClick={() => setMyBoostsOpen(true)}>
+                    <span>Boost</span>
+                    <strong className="tabular-nums">{boostIsActive ? 'Live now' : `${boostCredits} credits`}</strong>
+                  </button>
+                  <button type="button" className="profile-wallet-cell" onClick={() => setSubscriptionsOpen(true)}>
+                    <span>Plan</span>
+                    <strong>{safeTier === 'free' ? 'Free' : safeTier}</strong>
+                  </button>
+                </div>
               </section>
-            )}
+            </aside>
 
-            <h2 className="profile-section-heading profile-photos-heading">My Photos</h2>
-            <section className="profile-photos-card profile-photos-strip-card" aria-label="My Photos">
-              <div className="profile-photos-strip-6">
-                {hasValidPreview ? (
-                  <button
-                    type="button"
-                    className="profile-strip-slot is-filled is-first"
-                    aria-label="Edit main profile photo"
-                    onClick={() => setPhotosModalOpen(true)}
-                  >
-                    <Image
-                      src={preview}
-                      alt="Primary profile photo"
-                      fill
-                      sizes="140px"
-                      unoptimized={!isOptimizableImageUrl(preview)}
-                      referrerPolicy="no-referrer"
-                      style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
-                      onError={() => setPreviewError(true)}
-                    />
-                  </button>
-                ) : (
-                  <label
-                    htmlFor="profile-photo"
-                    className="profile-strip-slot is-empty is-first"
-                    aria-label="Upload main profile photo"
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
-                      <path d="M12 5v14M5 12h14" />
-                    </svg>
-                  </label>
-                )}
-
-                {[0, 1, 2, 3, 4].map(idx => {
-                  const extraUrl = extras.extraPhotos[idx];
-                  const isLast = idx === 4;
-                  if (extraUrl && isSafeImageUrl(extraUrl)) {
-                    const isBroken = Boolean(brokenExtraUrls[extraUrl]);
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        className={`profile-strip-slot is-filled${isLast ? ' is-last' : ''}`}
-                        aria-label={`Edit photo ${idx + 2}`}
-                        onClick={() => setPhotosModalOpen(true)}
-                      >
-                        {!isBroken ? (
-                          <Image
-                            unoptimized={!isOptimizableImageUrl(extraUrl)}
-                            fill
-                            sizes="140px"
-                            src={extraUrl}
-                            alt={`Gallery photo ${idx + 2}`}
-                            referrerPolicy="no-referrer"
-                            style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
-                            onError={() => setBrokenExtraUrls(curr => ({ ...curr, [extraUrl]: true }))}
-                          />
-                        ) : (
-                          <span className="profile-strip-broken" aria-hidden="true">!</span>
-                        )}
-                      </button>
-                    );
-                  }
-                  return (
-                    <label
-                      key={idx}
-                      htmlFor={hasValidPreview ? 'profile-extra-photo' : 'profile-photo'}
-                      className={`profile-strip-slot is-empty${isLast ? ' is-last' : ''}`}
-                      aria-label={`Add photo ${idx + 2}`}
-                    >
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
-                        <path d="M12 5v14M5 12h14" />
-                      </svg>
-                    </label>
-                  );
-                })}
-              </div>
-
-              <input
-                id="profile-photo"
-                className="sr-only-input"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={event => {
-                  const file = event.target.files?.[0];
-                  event.target.value = '';
-                  void choosePhoto(file);
-                }}
-              />
-              <input
-                id="profile-extra-photo"
-                className="sr-only-input"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={event => {
-                  const file = event.target.files?.[0];
-                  event.target.value = '';
-                  void addExtraPhoto(file);
-                }}
-              />
-
-              <div className="profile-photos-strip-foot">
-                <p className="profile-strip-tip">
-                  <span className="profile-strip-info-dot" aria-hidden="true">i</span>
-                  <span>
-                    {photo
-                      ? 'New main photo selected. Tap Save to update your profile.'
-                      : totalPhotosCount >= 6
-                        ? 'All 6 photos added. Looking great on VELO.'
-                        : totalPhotosCount === 0
-                          ? 'Let’s add up to 6 photos so people can get to know you.'
-                          : `Let’s add ${6 - totalPhotosCount} more photo${6 - totalPhotosCount === 1 ? '' : 's'}, including a photo of you outdoors.`}
-                  </span>
+            <div className="profile-studio-main">
+              {message && (
+                <p className="banner-notice" role="status">
+                  {message}
                 </p>
-                {photo ? (
-                  <button
-                    type="button"
-                    className="profile-strip-edit-btn"
-                    disabled={busy}
-                    onClick={() => void saveProfileChanges(false)}
-                  >
-                    {busy ? 'Saving…' : 'Save'}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="profile-strip-edit-btn"
-                    onClick={() => setPhotosModalOpen(true)}
-                  >
-                    Edit
-                  </button>
-                )}
-              </div>
-            </section>
+              )}
 
-            <MyPhotosEditor
-              open={mounted && photosModalOpen}
-              onClose={() => setPhotosModalOpen(false)}
-              photos={hasValidPreview ? [preview, ...extras.extraPhotos] : extras.extraPhotos}
-              captions={extras.photoCaptions}
-              uploading={photoBusy || busy}
-              statusMessage={photosModalOpen ? message : ''}
-              onAddPhoto={handleEditorAddPhoto}
-              onReplacePhoto={handleEditorReplacePhoto}
-              onRemovePhoto={handleEditorRemovePhoto}
-              onReorderPhotos={handleEditorReorderPhotos}
-              onSaveCaption={handleEditorSaveCaption}
-            />
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
-              <h2 className="profile-section-heading" style={{ margin: 0 }}>
-                My Prompts
-              </h2>
-              <button
-                type="button"
-                className="btn-dark-pill"
-                style={{ width: 28, height: 28, minHeight: 28, padding: 0, borderRadius: '50%', fontSize: 16 }}
-                aria-label="Add photo prompt"
-                title="Add photo prompt"
-                onClick={() => setPhotoPromptOpen(true)}
-              >
-                +
-              </button>
-            </div>
-            <section className="prompts-grid" style={{ marginTop: 10 }} aria-label="My Prompts">
-              <button type="button" className="prompt-square-card" onClick={() => setView('edit')}>
-                <div>
-                  <small>About me</small>
-                  <p>{bio.trim() || 'Write a short bio so people know what you enjoy.'}</p>
-                </div>
-                <span className="prompt-pencil-btn" aria-hidden="true">
-                  ✎
-                </span>
-              </button>
-
-              <button type="button" className="prompt-square-card" onClick={() => setPhotoPromptOpen(true)}>
-                <div>
-                  <small>{extras.photoPromptTitle}</small>
-                  <p>{extras.photoPromptCaption || 'Tap to answer a photo prompt.'}</p>
-                </div>
-                <span className="prompt-pencil-btn" aria-hidden="true">
-                  ✎
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className="prompt-square-card"
-                onClick={() => setHighlightPickerKey('prompt3Answer')}
-              >
-                <div>
-                  <small>{extras.prompt3Title}</small>
-                  <p>{extras.prompt3Answer || 'Select a prompt & write your answer.'}</p>
-                </div>
-                <span className="prompt-pencil-btn" aria-hidden="true">
-                  ✎
-                </span>
-              </button>
-            </section>
-
-            <section className="voice-intro-card" aria-label="Voice Intro Prompt">
-              <div className="voice-intro-head">
-                <div>
-                  <span className="eyebrow-line">Voice Intro</span>
-                  <h3>Stand out with your voice</h3>
-                </div>
-                <select
-                  aria-label="Voice intro prompt title"
-                  className="voice-intro-select"
-                  value={extras.voicePromptTitle || 'A quick voice intro from me'}
-                  onChange={e => void saveExtras({ ...extras, voicePromptTitle: e.target.value })}
-                >
-                  <option value="A quick voice intro from me">A quick voice intro from me</option>
-                  <option value="My Sunday morning soundtrack">My Sunday morning soundtrack</option>
-                  <option value="Hot take I stand by">Hot take I stand by</option>
-                  <option value="Two truths in 15 seconds">Two truths in 15 seconds</option>
-                </select>
-              </div>
-
-              {isSafeAudioUrl(extras.voiceAudioUrl) && !voiceRecording ? (
-                <div className="voice-intro-player-wrap">
-                  <audio controls preload="metadata" src={extras.voiceAudioUrl} className="voice-intro-audio" />
-                  <div className="voice-intro-actions">
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={voiceUploading}
-                      onClick={() => void startVoiceRecording()}
-                    >
-                      Re-record
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-text-action"
-                      disabled={voiceUploading}
-                      onClick={() => void removeVoiceIntro()}
-                    >
-                      Remove
-                    </button>
+              <section className="profile-studio-section" aria-label="Photo Studio">
+                <div className="profile-studio-sec-head">
+                  <div>
+                    <span className="eyebrow-line">01 · Gallery</span>
+                    <h2>Photo Studio</h2>
                   </div>
-                </div>
-              ) : (
-                <div className="voice-intro-recorder">
-                  {voiceRecording ? (
-                    <>
-                      <span className="voice-intro-timer tabular-nums">
-                        Recording · {formatVoiceDuration(voiceSeconds)} / 0:30
-                      </span>
+                  <div className="profile-studio-sec-actions">
+                    <span className="profile-studio-count tabular-nums">{totalPhotosCount} / 6</span>
+                    {photo ? (
                       <button
                         type="button"
                         className="btn-primary"
-                        onClick={stopVoiceRecording}
+                        disabled={busy}
+                        onClick={() => void saveProfileChanges(false)}
                       >
-                        Stop &amp; Save
+                        {busy ? 'Saving…' : 'Save cover'}
                       </button>
-                    </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => setPhotosModalOpen(true)}
+                      >
+                        Edit &amp; captions
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="profile-bento-grid">
+                  {hasValidPreview ? (
+                    <button
+                      type="button"
+                      className="profile-bento-slot is-hero is-filled"
+                      aria-label="Edit cover profile photo"
+                      onClick={() => setPhotosModalOpen(true)}
+                    >
+                      <Image
+                        src={preview}
+                        alt="Primary profile photo"
+                        fill
+                        sizes="(max-width: 720px) 100vw, 420px"
+                        unoptimized={!isOptimizableImageUrl(preview)}
+                        referrerPolicy="no-referrer"
+                        style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                        onError={() => setPreviewError(true)}
+                      />
+                      <span className="profile-bento-tag">Cover</span>
+                    </button>
                   ) : (
-                    <>
-                      <p className="voice-intro-hint">
-                        Record a 5–30 second clip so people hear your vibe before matching.
-                      </p>
+                    <label
+                      htmlFor="profile-photo"
+                      className="profile-bento-slot is-hero is-empty"
+                      aria-label="Upload cover profile photo"
+                    >
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                      <span>Add cover photo</span>
+                    </label>
+                  )}
+
+                  {[0, 1, 2, 3, 4].map(idx => {
+                    const extraUrl = extras.extraPhotos[idx];
+                    if (extraUrl && isSafeImageUrl(extraUrl)) {
+                      const isBroken = Boolean(brokenExtraUrls[extraUrl]);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          className="profile-bento-slot is-filled"
+                          aria-label={`Edit photo ${idx + 2}`}
+                          onClick={() => setPhotosModalOpen(true)}
+                        >
+                          {!isBroken ? (
+                            <Image
+                              unoptimized={!isOptimizableImageUrl(extraUrl)}
+                              fill
+                              sizes="(max-width: 720px) 33vw, 210px"
+                              src={extraUrl}
+                              alt={`Gallery photo ${idx + 2}`}
+                              referrerPolicy="no-referrer"
+                              style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
+                              onError={() => setBrokenExtraUrls(curr => ({ ...curr, [extraUrl]: true }))}
+                            />
+                          ) : (
+                            <span className="profile-strip-broken" aria-hidden="true">!</span>
+                          )}
+                          <span className="profile-bento-num tabular-nums">{idx + 2}</span>
+                        </button>
+                      );
+                    }
+                    return (
+                      <label
+                        key={idx}
+                        htmlFor={hasValidPreview ? 'profile-extra-photo' : 'profile-photo'}
+                        className="profile-bento-slot is-empty"
+                        aria-label={`Add photo ${idx + 2}`}
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+                          <path d="M12 5v14M5 12h14" />
+                        </svg>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <input
+                  id="profile-photo"
+                  className="sr-only-input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={event => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    void choosePhoto(file);
+                  }}
+                />
+                <input
+                  id="profile-extra-photo"
+                  className="sr-only-input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={event => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    void addExtraPhoto(file);
+                  }}
+                />
+
+                <p className="profile-studio-tip">
+                  {photo
+                    ? 'New cover photo selected. Tap Save cover to publish.'
+                    : totalPhotosCount >= 6
+                      ? 'All 6 gallery slots filled — tap any photo to reorder or add a prompt caption.'
+                      : `Add ${6 - totalPhotosCount} more photo${6 - totalPhotosCount === 1 ? '' : 's'} — clear outdoor shots get the strongest first impressions.`}
+                </p>
+              </section>
+
+              <MyPhotosEditor
+                open={mounted && photosModalOpen}
+                onClose={() => setPhotosModalOpen(false)}
+                photos={hasValidPreview ? [preview, ...extras.extraPhotos] : extras.extraPhotos}
+                captions={extras.photoCaptions}
+                uploading={photoBusy || busy}
+                statusMessage={photosModalOpen ? message : ''}
+                onAddPhoto={handleEditorAddPhoto}
+                onReplacePhoto={handleEditorReplacePhoto}
+                onRemovePhoto={handleEditorRemovePhoto}
+                onReorderPhotos={handleEditorReorderPhotos}
+                onSaveCaption={handleEditorSaveCaption}
+              />
+
+              <section className="profile-studio-section voice-intro-card" aria-label="Voice Intro Prompt">
+                <div className="voice-intro-head">
+                  <div>
+                    <span className="eyebrow-line">02 · Voice</span>
+                    <h3>Stand out with a 15-second clip</h3>
+                  </div>
+                  <select
+                    aria-label="Voice intro prompt title"
+                    className="voice-intro-select"
+                    value={extras.voicePromptTitle || 'A quick voice intro from me'}
+                    onChange={e => void saveExtras({ ...extras, voicePromptTitle: e.target.value })}
+                  >
+                    <option value="A quick voice intro from me">A quick voice intro from me</option>
+                    <option value="My Sunday morning soundtrack">My Sunday morning soundtrack</option>
+                    <option value="Hot take I stand by">Hot take I stand by</option>
+                    <option value="Two truths in 15 seconds">Two truths in 15 seconds</option>
+                  </select>
+                </div>
+
+                {isSafeAudioUrl(extras.voiceAudioUrl) && !voiceRecording ? (
+                  <div className="voice-intro-player-wrap">
+                    <audio controls preload="metadata" src={extras.voiceAudioUrl} className="voice-intro-audio" />
+                    <div className="voice-intro-actions">
                       <button
                         type="button"
                         className="btn-secondary"
                         disabled={voiceUploading}
                         onClick={() => void startVoiceRecording()}
                       >
-                        {voiceUploading ? 'Saving clip…' : '🎙 Record Voice Intro'}
+                        Re-record
                       </button>
-                    </>
-                  )}
-                </div>
-              )}
-            </section>
-
-            <div style={{ height: 10 }} aria-hidden="true" />
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <h2 className="profile-section-heading" style={{ margin: 0 }}>My Interests</h2>
-              <button
-                type="button"
-                className="btn-dark-pill"
-                style={{ width: 28, height: 28, minHeight: 28, padding: 0, borderRadius: '50%', fontSize: 16 }}
-                aria-label="Add an interest"
-                title="Add an interest"
-                onClick={() => setInterestSheetTab('interests')}
-              >
-                +
-              </button>
-            </div>
-            {extras.interests.length > 0 && (
-              <div className="pref-chips-wrap" style={{ margin: '12px 0' }} aria-label="Saved interests">
-                {extras.interests.map(interest => (
-                  <span key={interest} className="pref-chip">
-                    {interest}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${interest}`}
-                      onClick={() => saveExtras({ ...extras, interests: extras.interests.filter(item => item !== interest) })}
-                      style={{ border: 0, background: 'transparent', marginLeft: 6, cursor: 'pointer', color: 'inherit' }}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="interests-grid" aria-label="My Interests">
-              {(
-                [
-                  { key: 'currentlyInto', label: 'Currently Into', icon: '⚡' },
-                  { key: 'movieNight', label: 'Movie night', icon: '🎬' },
-                  { key: 'watching', label: 'Watching', icon: '📺' },
-                  { key: 'rootingFor', label: 'Rooting for', icon: '🏆' },
-                  { key: 'playing', label: 'Playing', icon: '🎮' },
-                  { key: 'listening', label: 'Listening', icon: '🎧' },
-                ] as Array<{ key: InterestTabKey; label: string; icon: string }>
-              ).map(item => (
-                <button
-                  key={item.key}
-                  type="button"
-                  className="interest-tile"
-                  onClick={() => setInterestSheetTab(item.key)}
-                >
-                  <div className="interest-tile-top">
-                    <span className="interest-tile-kicker">
-                      {item.icon} {item.label}
-                    </span>
-                    <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>+</span>
+                      <button
+                        type="button"
+                        className="btn-text-action"
+                        disabled={voiceUploading}
+                        onClick={() => void removeVoiceIntro()}
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
-                  <p className="interest-tile-val">{String(extras[item.key] ?? '') || 'Tap to add'}</p>
-                </button>
-              ))}
-            </div>
+                ) : (
+                  <div className="voice-intro-recorder">
+                    {voiceRecording ? (
+                      <>
+                        <span className="voice-intro-timer tabular-nums">
+                          Recording · {formatVoiceDuration(voiceSeconds)} / 0:30
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          onClick={stopVoiceRecording}
+                        >
+                          Stop &amp; Save
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="voice-intro-hint">
+                          Record 5–30 seconds so matches hear your tone and humor before chatting.
+                        </p>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={voiceUploading}
+                          onClick={() => void startVoiceRecording()}
+                        >
+                          {voiceUploading ? 'Saving clip…' : 'Record Voice Intro'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </section>
 
-            <div className="settings-menu-card" style={{ marginBottom: 14 }}>
-              <button
-                type="button"
-                className="settings-menu-row is-compact"
-                onClick={() => setHighlightPickerKey('topArtists')}
-              >
-                <div className="settings-row-stack">
-                  <span className="settings-row-label">🎧 Top artists</span>
-                  <span className="settings-row-sub">{extras.topArtists ? extras.topArtists : 'Add favorite artists'}</span>
+              <section className="profile-studio-section" aria-label="Story and prompts">
+                <div className="profile-studio-sec-head">
+                  <div>
+                    <span className="eyebrow-line">03 · Story</span>
+                    <h2>About &amp; Prompts</h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setPhotoPromptOpen(true)}
+                  >
+                    + Photo prompt
+                  </button>
                 </div>
-                <span className="velo-free-badge">
-                  {extras.topArtists ? 'Edit' : 'Connect'}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="settings-menu-row is-compact"
-                onClick={() => setHighlightPickerKey('duolingoCourse')}
-              >
-                <div className="settings-row-stack">
-                  <span className="settings-row-label">🦉 Connect Duolingo</span>
-                  <span className="settings-row-sub">{extras.duolingoCourse ? extras.duolingoCourse : 'Add Courses & Streak'}</span>
-                </div>
-                <span className="velo-free-badge">
-                  {extras.duolingoCourse ? 'Edit' : 'Add Courses'}
-                </span>
-              </button>
-            </div>
 
-            <h2 className="profile-section-heading">My Basics &amp; Lifestyle</h2>
-            <div className="settings-menu-card" style={{ marginBottom: 14 }}>
-              <button type="button" className="settings-menu-row is-compact" onClick={() => setView('edit')}>
-                <span className="settings-row-label">Gender &amp; Age</span>
-                <span className="settings-row-end">
-                  <span className="settings-row-val tabular-nums">{gender || 'Add gender'}{previewAge ? ` · ${previewAge}` : ''}</span>
-                  <span className="settings-chevron" aria-hidden="true">{gender && previewAge ? '›' : '+'}</span>
-                </span>
-              </button>
-              {([
-                { key: 'zodiac', label: 'Zodiac' },
-                { key: 'education', label: 'Education' },
-                { key: 'familyPlans', label: 'Family Plans' },
-                { key: 'communicationStyle', label: 'Communication Style' },
-                { key: 'loveStyle', label: 'Love Style' },
-                { key: 'pets', label: 'Pets' },
-                { key: 'drinking', label: 'Drinking' },
-                { key: 'smoking', label: 'Smoking' },
-                { key: 'workout', label: 'Workout' },
-                { key: 'socialMedia', label: 'Social Media' },
-              ] as Array<{ key: HighlightPickerKey; label: string }>).map(item => {
-                const value = String(extras[item.key] ?? '');
-                return (
-                  <button key={item.key} type="button" className="settings-menu-row is-compact" onClick={() => setHighlightPickerKey(item.key)}>
-                    <span className="settings-row-label">{item.label}</span>
-                    <span className="settings-row-end">
-                      <span className="settings-row-val">{value || 'Select'}</span>
-                      <span className="settings-chevron" aria-hidden="true">{value ? '›' : '+'}</span>
+                <div className="profile-prompts-editorial">
+                  <button type="button" className="profile-prompt-row" onClick={() => setView('edit')}>
+                    <div className="profile-prompt-copy">
+                      <span className="profile-prompt-kicker">About me</span>
+                      <p className={bio.trim() ? 'has-copy' : 'is-empty'}>
+                        {bio.trim() || 'Write a short bio so people know what makes spending time with you easy.'}
+                      </p>
+                    </div>
+                    <span className="profile-prompt-edit">Edit</span>
+                  </button>
+
+                  <button type="button" className="profile-prompt-row" onClick={() => setPhotoPromptOpen(true)}>
+                    <div className="profile-prompt-copy">
+                      <span className="profile-prompt-kicker">{extras.photoPromptTitle}</span>
+                      <p className={extras.photoPromptCaption ? 'has-copy' : 'is-empty'}>
+                        {extras.photoPromptCaption || 'Add a short story behind one of your photos.'}
+                      </p>
+                    </div>
+                    <span className="profile-prompt-edit">Edit</span>
+                  </button>
+
+                  <button type="button" className="profile-prompt-row" onClick={() => setHighlightPickerKey('prompt3Answer')}>
+                    <div className="profile-prompt-copy">
+                      <span className="profile-prompt-kicker">{extras.prompt3Title}</span>
+                      <p className={extras.prompt3Answer ? 'has-copy' : 'is-empty'}>
+                        {extras.prompt3Answer || 'Pick a conversation prompt and share your answer.'}
+                      </p>
+                    </div>
+                    <span className="profile-prompt-edit">Edit</span>
+                  </button>
+                </div>
+              </section>
+
+              <section className="profile-studio-section" aria-label="Interests and culture">
+                <div className="profile-studio-sec-head">
+                  <div>
+                    <span className="eyebrow-line">04 · Taste</span>
+                    <h2>Interests &amp; Culture</h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setInterestSheetTab('interests')}
+                  >
+                    Edit interests
+                  </button>
+                </div>
+
+                {extras.interests.length > 0 && (
+                  <div className="profile-tags-strip" aria-label="Saved interests">
+                    {extras.interests.map(interest => (
+                      <span key={interest} className="profile-interest-tag">
+                        <span>{interest}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${interest}`}
+                          onClick={() =>
+                            void saveExtras({
+                              ...extras,
+                              interests: extras.interests.filter(item => item !== interest),
+                            })
+                          }
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="profile-kv-grid">
+                  {(
+                    [
+                      { key: 'currentlyInto', label: 'Currently into' },
+                      { key: 'movieNight', label: 'Movie night' },
+                      { key: 'watching', label: 'Watching' },
+                      { key: 'rootingFor', label: 'Rooting for' },
+                      { key: 'playing', label: 'Playing' },
+                      { key: 'listening', label: 'Listening' },
+                    ] as Array<{ key: InterestTabKey; label: string }>
+                  ).map(item => {
+                    const value = String(extras[item.key] ?? '');
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className="profile-kv-row"
+                        onClick={() => setInterestSheetTab(item.key)}
+                      >
+                        <span className="profile-kv-label">{item.label}</span>
+                        <span className={`profile-kv-val${value ? '' : ' is-empty'}`}>
+                          {value || 'Add'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    className="profile-kv-row"
+                    onClick={() => setHighlightPickerKey('topArtists')}
+                  >
+                    <span className="profile-kv-label">Top artists</span>
+                    <span className={`profile-kv-val${extras.topArtists ? '' : ' is-empty'}`}>
+                      {extras.topArtists || 'Connect'}
                     </span>
                   </button>
-                );
-              })}
+                  <button
+                    type="button"
+                    className="profile-kv-row"
+                    onClick={() => setHighlightPickerKey('duolingoCourse')}
+                  >
+                    <span className="profile-kv-label">Duolingo</span>
+                    <span className={`profile-kv-val${extras.duolingoCourse ? '' : ' is-empty'}`}>
+                      {extras.duolingoCourse || 'Add course'}
+                    </span>
+                  </button>
+                </div>
+              </section>
+
+              <section className="profile-studio-section" aria-label="Basics and lifestyle">
+                <div className="profile-studio-sec-head">
+                  <div>
+                    <span className="eyebrow-line">05 · Basics</span>
+                    <h2>Basics &amp; Lifestyle</h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setView('edit')}
+                  >
+                    Edit core info
+                  </button>
+                </div>
+
+                <div className="profile-kv-grid">
+                  <button type="button" className="profile-kv-row" onClick={() => setView('edit')}>
+                    <span className="profile-kv-label">Gender &amp; age</span>
+                    <span className={`profile-kv-val tabular-nums${gender ? '' : ' is-empty'}`}>
+                      {gender || 'Select'}
+                      {previewAge ? ` · ${previewAge}` : ''}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="profile-kv-row"
+                    onClick={() => setHighlightPickerKey('relationshipGoal')}
+                  >
+                    <span className="profile-kv-label">Looking for</span>
+                    <span className={`profile-kv-val${extras.relationshipGoal ? '' : ' is-empty'}`}>
+                      {extras.relationshipGoal || 'Select'}
+                    </span>
+                  </button>
+                  {(
+                    [
+                      { key: 'zodiac', label: 'Zodiac' },
+                      { key: 'education', label: 'Education' },
+                      { key: 'familyPlans', label: 'Family plans' },
+                      { key: 'communicationStyle', label: 'Communication' },
+                      { key: 'loveStyle', label: 'Love style' },
+                      { key: 'pets', label: 'Pets' },
+                      { key: 'drinking', label: 'Drinking' },
+                      { key: 'smoking', label: 'Smoking' },
+                      { key: 'workout', label: 'Workout' },
+                      { key: 'socialMedia', label: 'Social media' },
+                    ] as Array<{ key: HighlightPickerKey; label: string }>
+                  ).map(item => {
+                    const value = String(extras[item.key] ?? '');
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className="profile-kv-row"
+                        onClick={() => setHighlightPickerKey(item.key)}
+                      >
+                        <span className="profile-kv-label">{item.label}</span>
+                        <span className={`profile-kv-val${value ? '' : ' is-empty'}`}>
+                          {value || 'Select'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
             </div>
+          </div>
             {mounted && view === 'edit' && typeof document !== 'undefined' && createPortal(
               <div
                 className="profile-editor-backdrop"
@@ -1846,8 +1937,21 @@ export default function ProfilePage() {
         {highlightPickerKey && (
           <ProfileHighlightPickerSheet
             fieldKey={highlightPickerKey}
-            currentValue={String(extras[highlightPickerKey] ?? '')}
+            currentValue={
+              highlightPickerKey === 'languages'
+                ? extras.languages.join(', ')
+                : String(extras[highlightPickerKey] ?? '')
+            }
             onSelectValue={val => {
+              if (highlightPickerKey === 'languages') {
+                const parsed = val
+                  .split(',')
+                  .map(s => s.trim())
+                  .filter(Boolean)
+                  .slice(0, 6);
+                void saveExtras({ ...extras, languages: parsed.length ? parsed : ['English'] });
+                return;
+              }
               const patch: Partial<VeloProfileExtras> = { [highlightPickerKey]: val };
               if (highlightPickerKey === 'topArtists') patch.spotifyConnected = Boolean(val);
               if (highlightPickerKey === 'duolingoCourse') patch.duolingoConnected = Boolean(val);

@@ -90,6 +90,7 @@ export type VeloSettingsState = {
   freeTonightVibe: string;
   membershipTier: 'free' | 'plus' | 'gold' | 'platinum';
   mutedMatchIds: string[];
+  autoArchiveSilentChats: boolean;
 };
 
 export type VeloFriend = {
@@ -189,6 +190,7 @@ export const DEFAULT_SETTINGS: VeloSettingsState = {
   freeTonightVibe: '',
   membershipTier: 'free',
   mutedMatchIds: [],
+  autoArchiveSilentChats: true,
 };
 
 export const PREFS_STORAGE_KEY = 'velo_prefs_state_v1';
@@ -389,6 +391,7 @@ export function normalizeSettings(input: unknown): VeloSettingsState {
     freeTonightVibe: toStringValue(src.freeTonightVibe, DEFAULT_SETTINGS.freeTonightVibe),
     membershipTier: tier,
     mutedMatchIds: toStringArray(src.mutedMatchIds, DEFAULT_SETTINGS.mutedMatchIds),
+    autoArchiveSilentChats: toBooleanValue(src.autoArchiveSilentChats, DEFAULT_SETTINGS.autoArchiveSilentChats),
   };
 }
 

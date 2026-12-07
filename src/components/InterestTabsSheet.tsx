@@ -173,7 +173,8 @@ export type HighlightPickerKey =
   | 'socialMedia'
   | 'topArtists'
   | 'duolingoCourse'
-  | 'prompt3Answer';
+  | 'prompt3Answer'
+  | 'languages';
 
 export const HIGHLIGHT_CHIP_OPTIONS: Record<
   HighlightPickerKey,
@@ -289,6 +290,13 @@ export const HIGHLIGHT_CHIP_OPTIONS: Record<
     ],
     allowCustom: true,
     placeholder: 'Write your prompt answer...',
+  },
+  languages: {
+    title: 'Languages',
+    subtitle: 'Select or enter languages separated by commas',
+    options: ['English', 'Swahili', 'English, Swahili', 'English, French', 'English, Spanish', 'English, Kikuyu', 'English, Arabic'],
+    allowCustom: true,
+    placeholder: 'e.g. English, Swahili, French',
   },
 };
 

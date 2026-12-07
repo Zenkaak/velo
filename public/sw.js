@@ -1,4 +1,4 @@
-const CACHE_NAME = 'velo-pwa-runtime-v2';
+const CACHE_NAME = 'velo-pwa-runtime-v3';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -104,40 +104,124 @@ self.addEventListener('fetch', event => {
   }
 });
 
-// Preserve existing Web Push notifications
-self.addEventListener('push', event => {
-  let data = {};
+function resolveNotificationTarget(rawUrl) {
   try {
-    data = event.data ? event.data.json() : {};
+    const parsed = new URL(typeof rawUrl === 'string' && rawUrl ? rawUrl : '/notifications', self.location.origin);
+    if (parsed.origin !== self.location.origin) {
+      return new URL('/notifications', self.location.origin).href;
+    }
+    return parsed.href;
   } catch {
-    data = { body: event.data?.text() ?? 'You have a new notification.' };
+    return new URL('/notifications', self.location.origin).href;
   }
-  const title = data.title || 'VELO';
-  const options = {
-    body: data.body || 'You have a new notification.',
-    icon: data.icon || '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
-    data: { url: data.url || '/notifications' },
-    tag: data.tag || `velo-${data.type || 'notification'}`,
-    renotify: true,
-    timestamp: Date.now(),
-  };
-  event.waitUntil(self.registration.showNotification(title, options));
+}
+
+// Background Web Push handler — Android Chrome / installed PWA / desktop
+self.addEventListener('push', event => {
+  event.waitUntil(
+    (async () => {
+      let data = {};
+      if (event.data) {
+        try {
+          data = event.data.json();
+        } catch {
+          try {
+            data = { body: event.data.text() };
+          } catch {
+            data = {};
+          }
+        }
+      }
+
+      const eventType = typeof data.type === 'string' ? data.type : 'notification';
+      const matchId = typeof data.matchId === 'string' ? data.matchId : '';
+      const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : 'VELO';
+      const body =
+        typeof data.body === 'string' && data.body.trim()
+          ? data.body.trim()
+          : 'You have a new update on VELO.';
+      const tag =
+        typeof data.tag === 'string' && data.tag.trim()
+          ? data.tag.trim()
+          : matchId
+          ? `velo-${eventType}-${matchId}`
+          : `velo-${eventType}`;
+      const targetUrl = resolveNotificationTarget(data.url);
+
+      const options = {
+        body,
+        icon: typeof data.icon === 'string' && data.icon ? data.icon : '/pwa-192x192.png',
+        badge: typeof data.badge === 'string' && data.badge ? data.badge : '/pwa-192x192.png',
+        tag,
+        renotify: true,
+        requireInteraction: eventType === 'vibe_call',
+        timestamp: typeof data.timestamp === 'number' ? data.timestamp : Date.now(),
+        vibrate: eventType === 'vibe_call' ? [250, 120, 250, 120, 250] : [180, 70, 180],
+        data: {
+          url: targetUrl,
+          type: eventType,
+          matchId,
+        },
+      };
+
+      try {
+        await self.registration.showNotification(title, options);
+      } catch (err) {
+        console.error('[VELO SW] showNotification failed:', err);
+      }
+    })()
+  );
+});
+
+// Automatically recover when Chrome/Android rotates the push subscription in the background
+self.addEventListener('pushsubscriptionchange', event => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const applicationServerKey = event.oldSubscription?.options?.applicationServerKey;
+        if (!applicationServerKey) return;
+        const freshSub = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey,
+        });
+        const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const serialized = freshSub.toJSON();
+        for (const client of clients) {
+          client.postMessage({
+            type: 'PUSH_SUBSCRIPTION_CHANGED',
+            subscription: serialized,
+          });
+        }
+      } catch (err) {
+        console.warn('[VELO SW] pushsubscriptionchange recovery deferred:', err);
+      }
+    })()
+  );
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || '/notifications', self.location.origin).href;
+  const target = resolveNotificationTarget(event.notification.data?.url);
+
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of windows) {
         if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-          await client.navigate(target);
-          return client.focus();
+          try {
+            if ('navigate' in client && typeof client.navigate === 'function') {
+              await client.navigate(target);
+            }
+            return await client.focus();
+          } catch {
+            // Fall through to openWindow if frozen/unresponsive background client cannot navigate
+          }
         }
       }
-      return self.clients.openWindow(target);
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(target);
+      }
+      return undefined;
     })()
   );
 });

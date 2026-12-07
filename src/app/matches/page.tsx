@@ -63,6 +63,8 @@ export default function MatchesPage() {
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
   const [upgradeTierOpen, setUpgradeTierOpen] = useState(false);
+  const [quietOpen, setQuietOpen] = useState(false);
+  const [nowMs] = useState(() => Date.now());
 
   const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
 
@@ -318,8 +320,179 @@ export default function MatchesPage() {
     : matches;
   const newMatches = filteredMatches.filter(match => !match.latestMessage);
   const conversations = filteredMatches.filter(match => Boolean(match.latestMessage));
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+  const isQuietThread = (match: MatchCard) => {
+    if (!settings.autoArchiveSilentChats || Boolean(normalizedQuery) || match.unreadCount > 0) {
+      return false;
+    }
+    const ts = match.latestMessage?.created_at
+      ? new Date(match.latestMessage.created_at).getTime()
+      : 0;
+    return ts > 0 && nowMs - ts >= sevenDaysMs;
+  };
+  const quietConversations = conversations.filter(isQuietThread);
+  const activeConversations = conversations.filter(match => !isQuietThread(match));
 
   const placeholderSlots = Math.max(0, 3 - newMatches.length);
+
+  function renderConversationRow(match: MatchCard) {
+    const sentByMe = Boolean(
+      match.latestMessage && match.latestMessage.sender_id !== match.person.id
+    );
+    const firstName = match.person.display_name.split(' ')[0] || match.person.display_name;
+    const reactionTs = match.latestReaction?.created_at
+      ? new Date(match.latestReaction.created_at).getTime()
+      : 0;
+    const msgTs = match.latestMessage?.created_at
+      ? new Date(match.latestMessage.created_at).getTime()
+      : 0;
+    const showReactionPreview = Boolean(match.latestReaction && reactionTs >= msgTs);
+    const reactionPreviewText =
+      match.latestReaction?.user_id === memberIdRef.current
+        ? 'You liked a message'
+        : `${firstName} liked your message`;
+    const previewText = showReactionPreview
+      ? reactionPreviewText
+      : match.latestMessage?.body
+        ? formatInboxMessageBody(match.latestMessage.body)
+        : 'Say hello';
+    return (
+      <article
+        className={`chat-thread-row${match.unreadCount > 0 ? ' is-unread' : ''}`}
+        key={match.id}
+      >
+        <Link href={`/messages/${match.id}`} className="chat-thread-avatar-wrap">
+          <span className="chat-thread-avatar">
+            {match.person.avatar_url && !brokenImages[match.person.id] ? (
+              <Image
+                unoptimized={!isOptimizableImageUrl(match.person.avatar_url)}
+                width={240}
+                height={240}
+                src={match.person.avatar_url}
+                alt={`${match.person.display_name} avatar`}
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onError={() =>
+                  setBrokenImages(current => ({ ...current, [match.person.id]: true }))
+                }
+              />
+            ) : (
+              <span>{firstName.slice(0, 1).toUpperCase()}</span>
+            )}
+          </span>
+        </Link>
+
+        <div className="chat-thread-body">
+          <div className="chat-thread-title-line">
+            <button
+              type="button"
+              className="chat-thread-name-btn"
+              onClick={() => setDetailMatch(match)}
+            >
+              {firstName}
+            </button>
+            {match.unreadCount > 0 && (
+              <span className="chat-unread-dot" aria-label={`${match.unreadCount} unread`} />
+            )}
+          </div>
+          <Link href={`/messages/${match.id}`} className="chat-thread-preview">
+            {sentByMe && !showReactionPreview && (
+              <svg
+                className="chat-reply-arrow"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-label="You replied"
+              >
+                <polyline points="9 14 4 9 9 4" />
+                <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+              </svg>
+            )}
+            <span>{previewText}</span>
+          </Link>
+        </div>
+
+        <div className="chat-thread-end">
+          {!sentByMe && match.latestMessage && (
+            <span className="chat-your-turn-pill" aria-label="Your turn to reply">
+              Your Turn
+            </span>
+          )}
+          <div className="inbox-menu-wrap">
+            <button
+              type="button"
+              className="inbox-menu-btn chat-row-menu-btn"
+              aria-label={`Safety options for ${match.person.display_name}`}
+              aria-expanded={openMenuId === match.id}
+              onClick={() =>
+                setOpenMenuId(current => (current === match.id ? null : match.id))
+              }
+            >
+              ⋯
+            </button>
+            {openMenuId === match.id && (
+              <div className="inbox-popover">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    toggleMuteMatch(match);
+                  }}
+                >
+                  {settings.mutedMatchIds.includes(match.id) ||
+                  settings.mutedMatchIds.includes(match.person.id)
+                    ? 'Unmute'
+                    : 'Mute'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    setDetailMatch(match);
+                  }}
+                >
+                  View profile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    setUnmatchingMatch(match);
+                  }}
+                >
+                  Unmatch
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    setReportingPerson(match.person);
+                  }}
+                >
+                  Report
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    setBlockingPerson(match.person);
+                  }}
+                >
+                  Block
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  }
 
   return (
     <div className="member-shell chat-screen-shell">
@@ -560,164 +733,22 @@ export default function MatchesPage() {
                 </button>
               )}
 
-              {conversations.map(match => {
-                const sentByMe = Boolean(
-                  match.latestMessage && match.latestMessage.sender_id !== match.person.id
-                );
-                const firstName = match.person.display_name.split(' ')[0] || match.person.display_name;
-                const reactionTs = match.latestReaction?.created_at
-                  ? new Date(match.latestReaction.created_at).getTime()
-                  : 0;
-                const msgTs = match.latestMessage?.created_at
-                  ? new Date(match.latestMessage.created_at).getTime()
-                  : 0;
-                const showReactionPreview = Boolean(match.latestReaction && reactionTs >= msgTs);
-                const reactionPreviewText =
-                  match.latestReaction?.user_id === memberIdRef.current
-                    ? 'You liked a message'
-                    : `${firstName} liked your message`;
-                const previewText = showReactionPreview
-                  ? reactionPreviewText
-                  : match.latestMessage?.body
-                    ? formatInboxMessageBody(match.latestMessage.body)
-                    : 'Say hello';
-                return (
-                  <article
-                    className={`chat-thread-row${match.unreadCount > 0 ? ' is-unread' : ''}`}
-                    key={match.id}
+              {activeConversations.map(renderConversationRow)}
+
+              {quietConversations.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className="chat-quiet-folder-btn"
+                    aria-expanded={quietOpen}
+                    onClick={() => setQuietOpen(open => !open)}
                   >
-                    <Link href={`/messages/${match.id}`} className="chat-thread-avatar-wrap">
-                      <span className="chat-thread-avatar">
-                        {match.person.avatar_url && !brokenImages[match.person.id] ? (
-                          <Image
-                            unoptimized={!isOptimizableImageUrl(match.person.avatar_url)}
-                            width={240}
-                            height={240}
-                            src={match.person.avatar_url}
-                            alt={`${match.person.display_name} avatar`}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setBrokenImages(current => ({ ...current, [match.person.id]: true }))
-                            }
-                          />
-                        ) : (
-                          <span>{firstName.slice(0, 1).toUpperCase()}</span>
-                        )}
-                      </span>
-                    </Link>
-
-                    <div className="chat-thread-body">
-                      <div className="chat-thread-title-line">
-                        <button
-                          type="button"
-                          className="chat-thread-name-btn"
-                          onClick={() => setDetailMatch(match)}
-                        >
-                          {firstName}
-                        </button>
-                        {match.unreadCount > 0 && (
-                          <span className="chat-unread-dot" aria-label={`${match.unreadCount} unread`} />
-                        )}
-                      </div>
-                      <Link href={`/messages/${match.id}`} className="chat-thread-preview">
-                        {sentByMe && !showReactionPreview && (
-                          <svg
-                            className="chat-reply-arrow"
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2.1"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-label="You replied"
-                          >
-                            <polyline points="9 14 4 9 9 4" />
-                            <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
-                          </svg>
-                        )}
-                        <span>{previewText}</span>
-                      </Link>
-                    </div>
-
-                    <div className="chat-thread-end">
-                      {!sentByMe && match.latestMessage && (
-                        <span className="chat-your-turn-pill" aria-label="Your turn to reply">
-                          Your Turn
-                        </span>
-                      )}
-                      <div className="inbox-menu-wrap">
-                        <button
-                          type="button"
-                          className="inbox-menu-btn chat-row-menu-btn"
-                          aria-label={`Safety options for ${match.person.display_name}`}
-                          aria-expanded={openMenuId === match.id}
-                          onClick={() =>
-                            setOpenMenuId(current => (current === match.id ? null : match.id))
-                          }
-                        >
-                          ⋯
-                        </button>
-                        {openMenuId === match.id && (
-                          <div className="inbox-popover">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                toggleMuteMatch(match);
-                              }}
-                            >
-                              {settings.mutedMatchIds.includes(match.id) ||
-                              settings.mutedMatchIds.includes(match.person.id)
-                                ? 'Unmute'
-                                : 'Mute'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setDetailMatch(match);
-                              }}
-                            >
-                              View profile
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setUnmatchingMatch(match);
-                              }}
-                            >
-                              Unmatch
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setReportingPerson(match.person);
-                              }}
-                            >
-                              Report
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setBlockingPerson(match.person);
-                              }}
-                            >
-                              Block
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
+                    <span>Quiet ({quietConversations.length}) · 7+ days inactive</span>
+                    <span aria-hidden="true">{quietOpen ? '▾' : '▸'}</span>
+                  </button>
+                  {quietOpen && quietConversations.map(renderConversationRow)}
+                </>
+              )}
 
               {!normalizedQuery && (
                 <div className="chat-thread-row">

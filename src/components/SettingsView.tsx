@@ -726,6 +726,23 @@ export default function SettingsView({
             onClick={() => onSettingsChange({ ...settings, photoVerifiedChat: !settings.photoVerifiedChat })}
           />
         </div>
+        <div className="settings-menu-row">
+          <div className="settings-row-stack">
+            <span className="settings-row-label">Quiet Silent Chats (7d+)</span>
+            <span className="settings-row-sub">
+              Automatically tuck inactive 7+ day read conversations into a collapsible Quiet folder.
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.autoArchiveSilentChats}
+            className={`velo-switch${settings.autoArchiveSilentChats ? ' on' : ''}`}
+            onClick={() =>
+              onSettingsChange({ ...settings, autoArchiveSilentChats: !settings.autoArchiveSilentChats })
+            }
+          />
+        </div>
       </div>
 
       <div className="settings-menu-card" style={{ marginTop: 14 }}>

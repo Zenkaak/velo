@@ -13,6 +13,7 @@ import MemberProfileModal, {
 } from '@/components/MemberProfileModal';
 import { TierPerksSheet } from '@/components/SwipeExtrasModals';
 import { loadMemberSettings } from '@/lib/member-settings';
+import { triggerPushNotification } from '@/lib/push-client';
 import { AlertsListSkeleton, LikesGridSkeleton } from '@/components/VeloLoader';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import {
@@ -237,19 +238,13 @@ export default function NotificationsPage() {
       const res = data as { matched?: boolean; match_id?: string | null } | null;
       if (res?.match_id) {
         setMatchedBanner({ matchId: String(res.match_id), name: person.display_name });
-        if (accessTokenRef.current) {
-          void fetch('/api/push/send', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${accessTokenRef.current}`,
-            },
-            body: JSON.stringify({
-              type: 'new_match',
-              match_id: String(res.match_id),
-            }),
-          }).catch(() => undefined);
-        }
+        void triggerPushNotification(
+          {
+            type: 'new_match',
+            match_id: String(res.match_id),
+          },
+          accessTokenRef.current
+        );
       }
     } catch (e) {
       setPendingLikes(current => (current.some(item => item.id === person.id) ? current : [person, ...current]));
@@ -631,6 +626,11 @@ export default function NotificationsPage() {
                         <span>{person.city || 'Nearby'}</span>
                         {person.first_impression && (
                           <span style={{ display: 'block', marginTop: 6, padding: '7px 9px', borderRadius: 10, background: 'rgba(255,255,255,0.16)', fontSize: 12, lineHeight: 1.35 }}>
+                            {person.first_impression_context && (
+                              <span style={{ display: 'block', fontSize: 10.5, fontWeight: 700, opacity: 0.78, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 2 }}>
+                                {person.first_impression_context}
+                              </span>
+                            )}
                             “{person.first_impression}”
                           </span>
                         )}

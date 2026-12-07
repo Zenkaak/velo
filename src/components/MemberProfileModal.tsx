@@ -55,6 +55,8 @@ export type MemberProfileModalData = {
   last_active_at?: string | null;
   distance_km?: number | null;
   first_impression?: string | null;
+  first_impression_context?: string | null;
+  match_reasons?: string[] | null;
   is_verified?: boolean | null;
 };
 
@@ -315,9 +317,18 @@ export default function MemberProfileModal({
             {distanceText && <span className="tabular-nums">· {distanceText}</span>}
           </div>
 
+          {Array.isArray(member.match_reasons) && member.match_reasons.length > 0 && (
+            <p className="member-detail-reasons">
+              {member.match_reasons.slice(0, 3).join(' · ')}
+            </p>
+          )}
+
           {member.first_impression && (
             <div className="member-detail-note">
               <span className="eyebrow-line">First Impression</span>
+              {member.first_impression_context && (
+                <p className="member-detail-note-ctx">{member.first_impression_context}</p>
+              )}
               <p>“{member.first_impression}”</p>
             </div>
           )}

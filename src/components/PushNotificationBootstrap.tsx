@@ -2,73 +2,48 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-
-function base64ToBytes(value: string) {
-  const padding = '='.repeat((4 - value.length % 4) % 4);
-  const raw = window.atob((value + padding).replace(/-/g, '+').replace(/_/g, '/'));
-  return Uint8Array.from(raw, char => char.charCodeAt(0));
-}
-
-function hasCurrentApplicationKey(subscription: PushSubscription, expected: Uint8Array) {
-  const current = subscription.options.applicationServerKey;
-  if (!current) return false;
-  const actual = new Uint8Array(current);
-  return actual.length === expected.length && actual.every((byte, index) => byte === expected[index]);
-}
+import {
+  PUSH_OPT_OUT_KEY,
+  ensureServiceWorkerReady,
+  getVapidPublicKey,
+  isPushSupported,
+  subscribeAndSyncDevicePush,
+} from '@/lib/push-client';
 
 export default function PushNotificationBootstrap() {
   const [userId, setUserId] = useState<string | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+  const vapidKey = getVapidPublicKey();
 
-  const saveSubscription = useCallback(async (uid: string, registration: ServiceWorkerRegistration) => {
-    if (!vapidKey || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return false;
-
-    const applicationServerKey = base64ToBytes(vapidKey);
-    let subscription = await registration.pushManager.getSubscription();
-
-    // A subscription created with an old VAPID key cannot receive messages
-    // signed by the current server key. Replace it instead of silently reusing it.
-    if (subscription && !hasCurrentApplicationKey(subscription, applicationServerKey)) {
-      await subscription.unsubscribe();
-      subscription = null;
-    }
-    if (!subscription) {
-      subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey,
-      });
-    }
-
-    const keys = subscription.toJSON().keys;
-    if (!subscription.endpoint || !keys?.p256dh || !keys?.auth) {
-      throw new Error('This device returned an incomplete push subscription. Please retry.');
-    }
-
-    const { error } = await createClient().from('push_subscriptions').upsert({
-      user_id: uid,
-      endpoint: subscription.endpoint,
-      p256dh: keys.p256dh,
-      auth: keys.auth,
-    }, { onConflict: 'endpoint' });
-    if (error) throw new Error(`Could not save this device for notifications: ${error.message}`);
-
-    setShowPrompt(false);
-    setMessage('Notifications are enabled on this device.');
-    return true;
-  }, [vapidKey]);
+  const saveSubscription = useCallback(
+    async (accessToken?: string | null) => {
+      if (!vapidKey || !isPushSupported() || Notification.permission !== 'granted') return false;
+      try {
+        if (window.localStorage.getItem(PUSH_OPT_OUT_KEY) === '1') return false;
+      } catch {
+        // Ignore storage restrictions
+      }
+      await subscribeAndSyncDevicePush(accessToken);
+      setShowPrompt(false);
+      setMessage('');
+      return true;
+    },
+    [vapidKey]
+  );
 
   useEffect(() => {
-    if (!vapidKey || !('serviceWorker' in navigator) || !('Notification' in window) || !('PushManager' in window)) return;
+    if (!vapidKey || !isPushSupported()) return;
     const supabase = createClient();
     let active = true;
     let currentUid: string | null = null;
+    let currentToken: string | null = null;
     let syncing = false;
 
-    const syncUser = async (uid: string | null) => {
+    const syncUser = async (uid: string | null, token?: string | null) => {
       currentUid = uid;
+      if (token) currentToken = token;
       if (!active || syncing) return;
       setUserId(uid);
       if (!uid) {
@@ -78,27 +53,32 @@ export default function PushNotificationBootstrap() {
       }
       syncing = true;
       try {
-        const registration = await navigator.serviceWorker.register('/sw.js', {
-          scope: '/',
-          updateViaCache: 'none',
-        });
-        await registration.update().catch(() => undefined);
-        const readyRegistration = await navigator.serviceWorker.ready;
+        await ensureServiceWorkerReady();
         if (!active) return;
 
         if (Notification.permission === 'granted') {
-          await saveSubscription(uid, readyRegistration);
+          await saveSubscription(currentToken);
         } else if (Notification.permission === 'default') {
-          setShowPrompt(true);
+          const optedOut = (() => {
+            try {
+              return window.localStorage.getItem(PUSH_OPT_OUT_KEY) === '1';
+            } catch {
+              return false;
+            }
+          })();
+          setShowPrompt(!optedOut);
           setMessage('');
         } else {
           setShowPrompt(false);
-          setMessage('Notifications are blocked for VELO on this device. Enable them in your browser or Android app notification settings.');
         }
       } catch (error) {
         if (active) {
           setShowPrompt(false);
-          setMessage(error instanceof Error ? error.message : 'Could not register notifications on this device. Please retry.');
+          setMessage(
+            error instanceof Error
+              ? error.message
+              : 'Could not register notifications on this device. Please retry.'
+          );
         }
       } finally {
         syncing = false;
@@ -106,15 +86,17 @@ export default function PushNotificationBootstrap() {
     };
 
     const refreshCurrentDevice = () => {
-      if (currentUid) void syncUser(currentUid);
+      if (currentUid) void syncUser(currentUid, currentToken);
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') refreshCurrentDevice();
     };
 
-    void supabase.auth.getSession().then(({ data }) => syncUser(data.session?.user.id ?? null));
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => syncUser(data.session?.user.id ?? null, data.session?.access_token ?? null));
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      void syncUser(session?.user.id ?? null);
+      void syncUser(session?.user.id ?? null, session?.access_token ?? null);
     });
     window.addEventListener('online', refreshCurrentDevice);
     window.addEventListener('focus', refreshCurrentDevice);
@@ -134,23 +116,21 @@ export default function PushNotificationBootstrap() {
     setBusy(true);
     setMessage('');
     try {
-      const permission = Notification.permission === 'granted'
-        ? 'granted'
-        : await Notification.requestPermission();
+      const permission =
+        Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
       if (permission !== 'granted') {
         setShowPrompt(false);
-        setMessage(permission === 'denied'
-          ? 'Notifications are blocked. Open Android Settings → Apps → Chrome (or VELO) → Notifications and allow them, then reopen VELO.'
-          : 'Allow notifications when your browser asks so VELO can alert you.');
+        setMessage(
+          permission === 'denied'
+            ? 'Notifications are blocked. Open Android Settings → Apps → Chrome (or VELO) → Notifications and allow them, then reopen VELO.'
+            : 'Allow notifications when your browser asks so VELO can alert you.'
+        );
         return;
       }
-      const registration = await navigator.serviceWorker.register('/sw.js', {
-        scope: '/',
-        updateViaCache: 'none',
-      });
-      await registration.update().catch(() => undefined);
-      const readyRegistration = await navigator.serviceWorker.ready;
-      await saveSubscription(userId, readyRegistration);
+      await ensureServiceWorkerReady();
+      await subscribeAndSyncDevicePush();
+      setShowPrompt(false);
+      setMessage('Notifications enabled on this device.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not enable notifications on this device.');
     } finally {
@@ -158,18 +138,51 @@ export default function PushNotificationBootstrap() {
     }
   }
 
+  function dismissPrompt() {
+    setShowPrompt(false);
+    setMessage('');
+    try {
+      window.localStorage.setItem(PUSH_OPT_OUT_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   if (!userId || (!showPrompt && !message)) return null;
+
   return (
     <div className="velo-push-prompt" role="status" aria-live="polite">
       <div className="velo-push-prompt-copy">
         <strong>{showPrompt ? 'Stay connected on VELO' : 'VELO notifications'}</strong>
-        <span>{showPrompt ? 'Enable this device to receive new likes, matches, messages and call alerts even when VELO is closed.' : message}</span>
+        <span>
+          {showPrompt
+            ? 'Enable alerts for new likes, matches, messages, and Vibe Check calls even when VELO is closed.'
+            : message}
+        </span>
       </div>
-      {showPrompt && <button type="button" onClick={() => void enable()} disabled={busy}>{busy ? 'Enabling…' : 'Allow notifications'}</button>}
-      {!showPrompt && Notification.permission === 'granted' && !message.startsWith('Notifications are enabled') && (
-        <button type="button" onClick={() => void enable()} disabled={busy}>{busy ? 'Checking…' : 'Retry setup'}</button>
-      )}
-      {!showPrompt && <button type="button" className="velo-push-dismiss" onClick={() => setMessage('')} aria-label="Dismiss">×</button>}
+      <div className="velo-push-prompt-actions">
+        {showPrompt && (
+          <button type="button" className="velo-push-allow" onClick={() => void enable()} disabled={busy}>
+            {busy ? 'Enabling…' : 'Allow notifications'}
+          </button>
+        )}
+        {!showPrompt &&
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted' &&
+          !message.startsWith('Notifications enabled') && (
+            <button type="button" className="velo-push-allow" onClick={() => void enable()} disabled={busy}>
+              {busy ? 'Checking…' : 'Retry setup'}
+            </button>
+          )}
+        <button
+          type="button"
+          className="velo-push-dismiss"
+          onClick={dismissPrompt}
+          aria-label="Dismiss notification prompt"
+        >
+          ×
+        </button>
+      </div>
     </div>
   );
 }
