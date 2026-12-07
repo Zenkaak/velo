@@ -312,9 +312,14 @@ export default function ConversationPage() {
         patch.duration_seconds = durationSeconds;
       }
       try {
-        await createClient().from('call_sessions').update(patch).eq('id', dbCallId);
-      } catch {
-        // Non-blocking audit update
+        const { error: updateError } = await createClient().from('call_sessions').update(patch).eq('id', dbCallId);
+        if (updateError) throw updateError;
+        setCallSessions(current => current.map(call => call.id === dbCallId
+          ? { ...call, ...patch } as CallSessionRow
+          : call
+        ));
+      } catch (updateError) {
+        setNotice(updateError instanceof Error ? updateError.message : 'Could not save call history.');
       }
     },
     []
