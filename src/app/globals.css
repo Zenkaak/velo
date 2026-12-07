@@ -20015,4 +20015,174 @@ html[data-theme='dark'] .v4-nudge-pill {
 }
 
 
+/* VELO landing footer — keep the editorial layout, reduce excess vertical height. */
+.lp-footer {
+  padding: 42px 0 24px;
+}
+
+.lp-footer-grid {
+  gap: 28px 36px;
+  padding-bottom: 28px;
+}
+
+.lp-footer-brand {
+  gap: 12px;
+}
+
+.lp-footer-col {
+  gap: 10px;
+}
+
+.lp-footer-list {
+  gap: 8px;
+}
+
+.lp-footer-bottom {
+  padding-top: 16px;
+  gap: 10px 20px;
+}
+
+@media (max-width: 720px) {
+  .lp-footer {
+    padding: 32px 0 20px;
+  }
+
+  .lp-footer-grid {
+    gap: 24px 20px;
+    padding-bottom: 22px;
+  }
+
+  .lp-footer-bottom {
+    padding-top: 14px;
+  }
+}
+
+/* Auth — premium obsidian treatment; no white page or form surfaces. */
+.auth-v2-shell {
+  background: #101014;
+  color: #f4f4f5;
+}
+
+.auth-v2-form-stage {
+  background:
+    radial-gradient(ellipse at 85% 12%, rgba(225, 29, 46, 0.09), transparent 38%),
+    #101014;
+  color: #f4f4f5;
+}
+
+.auth-v2-back-link,
+.auth-v2-foot-links a {
+  color: rgba(244, 244, 245, 0.68);
+}
+
+.auth-v2-back-link:hover,
+.auth-v2-foot-links a:hover {
+  color: #ffffff;
+}
+
+.auth-v2-form-head h1 {
+  color: #ffffff;
+}
+
+.auth-v2-eyebrow,
+.auth-v2-sub,
+.auth-v2-legal,
+.auth-v2-trust-strip {
+  color: rgba(244, 244, 245, 0.62);
+}
+
+.auth-v2-switch {
+  background: #1b1b21;
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+.auth-v2-switch button {
+  color: rgba(244, 244, 245, 0.66);
+}
+
+.auth-v2-switch button.is-active {
+  background: #303039;
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.auth-v2-field label {
+  color: #eeeeef;
+}
+
+.auth-v2-field input,
+.auth-v2-field select,
+.auth-v2-password-wrap input {
+  background-color: #1b1b21;
+  border-color: #393941;
+  color: #ffffff;
+  color-scheme: dark;
+}
+
+.auth-v2-field input::placeholder {
+  color: #85858f;
+}
+
+.auth-v2-field input:focus,
+.auth-v2-field select:focus {
+  background-color: #222229;
+  border-color: #e11d2e;
+  box-shadow: 0 0 0 3.5px rgba(225, 29, 46, 0.18);
+}
+
+.auth-v2-field input:-webkit-autofill,
+.auth-v2-field input:-webkit-autofill:hover,
+.auth-v2-field input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #ffffff;
+  box-shadow: 0 0 0 1000px #1b1b21 inset;
+  caret-color: #ffffff;
+}
+
+.auth-v2-pw-toggle {
+  color: rgba(244, 244, 245, 0.72);
+}
+
+.auth-v2-pw-toggle:hover {
+  background: #34343d;
+  color: #ffffff;
+}
+
+.auth-v2-notice.is-info {
+  background: rgba(255, 255, 255, 0.055);
+  color: #eeeeef;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.auth-v2-notice.is-error {
+  background: rgba(185, 28, 28, 0.14);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.28);
+}
+
+.auth-v2-alt-row {
+  color: rgba(244, 244, 245, 0.68);
+}
+
+.auth-v2-alt-row button,
+.auth-v2-legal a {
+  color: #ffffff;
+}
+
+.auth-v2-stage-foot {
+  border-top-color: rgba(255, 255, 255, 0.1);
+  color: rgba(244, 244, 245, 0.5);
+}
+
+.auth-v2-forgot-link {
+  margin: -2px 0 0;
+  text-align: right;
+}
+
+@media (max-width: 900px) {
+  .auth-v2-form-stage {
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(225, 29, 46, 0.11), transparent 42%),
+      #101014;
+  }
+}
 
