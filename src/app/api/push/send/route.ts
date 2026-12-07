@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 type PushEventType = 'new_message' | 'new_match' | 'new_like' | 'message_liked' | 'incoming_call' | 'missed_call';
 
 const notificationTitle = 'velo notifications';
-const notificationBody = (name?: string) => `${(name || 'Someone').trim().split(' ').filter(Boolean)[0] || 'Someone'} sent you a message`;
+const notificationBody = () => 'You have a new notification.';
 
 // Ask push services to retain notifications for up to 28 days while a device is
 // offline, and deliver them with high urgency as soon as its connection returns.
@@ -75,11 +75,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not verify notification recipient.' }, { status: 403 });
     }
 
-    const { data: senderProfile } = await supabase.from('profiles').select('display_name').eq('id', user.id).maybeSingle();
-    const actorName = senderProfile?.display_name || 'Your match';
     const payload = JSON.stringify({
       title: notificationTitle,
-      body: notificationBody(actorName),
+      body: notificationBody(),
       url: `/messages/${body.match_id}`,
       tag: `velo-message-${body.message_id}`,
     });
@@ -104,7 +102,7 @@ export async function POST(request: NextRequest) {
     const payload = JSON.stringify({
       type: 'message_liked',
       title: notificationTitle,
-      body: notificationBody(actor),
+      body: notificationBody(),
       url: '/messages',
       tag: `velo-message-liked-${body.message_id}`,
     });
