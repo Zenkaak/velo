@@ -20190,3 +20190,84 @@ html[data-theme='dark'] .v4-nudge-pill {
 .auth-v2-shell > .auth-v2-form-stage:only-child {
   grid-column: 1 / -1;
 }
+
+
+/* VELO compact footer and consistently dark authentication surfaces. */
+.lp-footer {
+  padding: 28px 0 18px;
+}
+.lp-footer-grid {
+  gap: 22px 30px;
+  padding-bottom: 20px;
+}
+.lp-footer-brand {
+  gap: 9px;
+}
+.lp-footer-tagline {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.lp-footer-brand-actions {
+  margin-top: 0;
+  gap: 8px 12px;
+}
+.lp-footer-col {
+  gap: 8px;
+}
+.lp-footer-list {
+  gap: 6px;
+}
+.lp-footer-list a {
+  font-size: 13px;
+}
+.lp-footer-bottom {
+  padding-top: 12px;
+  gap: 8px 16px;
+}
+.lp-footer-meta {
+  font-size: 11px;
+}
+
+.auth-v2-shell,
+.auth-v2-form-stage {
+  background-color: #101014 !important;
+  color: #f4f4f5 !important;
+}
+.auth-v2-form-wrap,
+.auth-v2-form,
+.auth-v2-form-head,
+.auth-v2-form-stage > * {
+  color: inherit;
+}
+.auth-v2-field input,
+.auth-v2-field select,
+.auth-v2-password-wrap input {
+  background: #1b1b21 !important;
+  color: #fff !important;
+  border-color: #393941 !important;
+  color-scheme: dark;
+}
+.auth-v2-switch,
+.auth-v2-switch button.is-active {
+  background-color: #1b1b21;
+}
+.auth-v2-switch button.is-active {
+  background-color: #303039;
+}
+.auth-v2-forgot-link a,
+.auth-v2-legal a {
+  color: #fff !important;
+}
+
+@media (max-width: 720px) {
+  .lp-footer {
+    padding: 24px 0 16px;
+  }
+  .lp-footer-grid {
+    gap: 18px 16px;
+    padding-bottom: 16px;
+  }
+  .lp-footer-bottom {
+    padding-top: 10px;
+  }
+}
