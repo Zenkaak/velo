@@ -463,8 +463,17 @@ export default function ConversationPage() {
           payload: { callId, senderId: userId },
         });
       }
-      void updateCallSessionStatus(hadConnected ? 'ended' : 'missed');
+      const dbCallId = callDbIdRef.current;
+      const wasOutgoingUnanswered = callStateRef.current === 'ringing-out' && !hadConnected;
+      const statusUpdate = updateCallSessionStatus(hadConnected ? 'ended' : 'missed');
       cleanupCallResources();
+      if (wasOutgoingUnanswered && dbCallId && accessTokenRef.current) {
+        void statusUpdate.then(() => fetch('/api/push/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessTokenRef.current}` },
+          body: JSON.stringify({ type: 'missed_call', match_id: matchId, call_id: dbCallId }),
+        })).catch(() => undefined);
+      }
       if (customNotice) setNotice(customNotice);
     },
     [cleanupCallResources, updateCallSessionStatus, userId]
@@ -539,6 +548,13 @@ export default function ConversationPage() {
       if (sessionRow?.id) {
         dbCallId = sessionRow.id as string;
         callDbIdRef.current = dbCallId;
+        if (accessTokenRef.current) {
+          void fetch('/api/push/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessTokenRef.current}` },
+            body: JSON.stringify({ type: 'incoming_call', match_id: matchId, call_id: dbCallId }),
+          }).catch(() => undefined);
+        }
       }
 
       const pc = createPeerConnection(callId, stream);
