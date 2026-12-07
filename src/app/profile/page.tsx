@@ -540,6 +540,10 @@ export default function ProfilePage() {
           return;
         }
 
+        // Start the independent member-settings read alongside the profile query.
+        // This avoids serial network round-trips on the first Profile render.
+        const memberSettingsPromise = loadMemberSettings(supabase, user.id);
+
         // Load the core profile first (with graceful fallback if video-verification columns are not migrated yet).
         let data: Profile | null = null;
         const withVerify = await supabase
@@ -596,9 +600,9 @@ export default function ProfilePage() {
         setBio(typeof normalizedProfile.bio === 'string' ? normalizedProfile.bio : '');
         setPreview(rawAvatar);
 
-        // Load all durable member state from Supabase before exposing editable settings.
+        // Resolve durable member state after the profile query; both requests ran concurrently.
         // No browser-local preference fallback: changes must follow the member across devices.
-        const memberSettings = await loadMemberSettings(supabase, user.id);
+        const memberSettings = await memberSettingsPromise;
         if (!active) return;
         const initialPrefs = normalizePrefs(memberSettings?.preferences ?? DEFAULT_PREFS);
         const initialSettings = normalizeSettings(memberSettings?.settings ?? DEFAULT_SETTINGS);
