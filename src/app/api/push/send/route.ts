@@ -6,6 +6,9 @@ export const runtime = 'nodejs';
 
 type PushEventType = 'new_message' | 'new_match' | 'new_like' | 'message_liked' | 'incoming_call' | 'missed_call';
 
+const notificationTitle = 'velo notifications';
+const notificationBody = (name?: string) => `${(name || 'Someone').trim().split(/\\s+/)[0] || 'Someone'} sent you a message`;
+
 type PushSubscriptionRow = {
   endpoint: string;
   p256dh: string;
@@ -80,8 +83,8 @@ export async function POST(request: NextRequest) {
       : rawPreview || 'You have a new message.';
 
     const payload = JSON.stringify({
-      title: `${actorName} sent you a message`,
-      body: safePreview.slice(0, 120),
+      title: notificationTitle,
+      body: notificationBody(actorName),
       url: `/messages/${body.match_id}`,
     });
     const rows = (subscriptions ?? []) as PushSubscriptionRow[];
@@ -104,8 +107,8 @@ export async function POST(request: NextRequest) {
     const actor = rows[0]?.actor_name || 'Your match';
     const payload = JSON.stringify({
       type: 'message_liked',
-      title: `${actor} liked your message ❤️`,
-      body: 'Open your conversation to see the reaction.',
+      title: notificationTitle,
+      body: notificationBody(actor),
       url: '/messages',
       tag: `velo-message-liked-${body.message_id}`,
     });
@@ -129,8 +132,8 @@ export async function POST(request: NextRequest) {
     const rows = (subscriptions ?? []) as PushSubscriptionRow[];
     const actor = rows[0]?.actor_name || 'Someone';
     const payload = JSON.stringify({
-      title: "It's a match on VELO!",
-      body: `${actor} liked you back — say hello.`,
+      title: notificationTitle,
+      body: notificationBody(actor),
       url: `/messages/${body.match_id}`,
     });
     const results = await Promise.allSettled(
@@ -155,8 +158,8 @@ export async function POST(request: NextRequest) {
     }
     const payload = JSON.stringify({
       type: eventType,
-      title: eventType === 'incoming_call' ? 'Incoming VELO Vibe Check' : 'Missed Vibe Check call',
-      body: eventType === 'incoming_call' ? 'Your match is calling. Tap to open the conversation.' : 'Your match tried to reach you. Tap to call them back.',
+      title: notificationTitle,
+      body: notificationBody((subscriptions ?? [])[0]?.actor_name),
       url: `/messages/${body.match_id}`,
       tag: `velo-call-${body.call_id}`,
     });
@@ -190,15 +193,15 @@ export async function POST(request: NextRequest) {
         hasGold
           ? {
               type: 'new_like',
-              title: `${actor} likes you 💛`,
-              body: 'Open VELO to see their profile.',
+              title: notificationTitle,
+              body: notificationBody(actor),
               url: '/notifications',
               tag: 'velo-new-like',
             }
           : {
               type: 'new_like',
-              title: 'You have 1 new like 💛',
-              body: 'Open VELO to see who likes you.',
+              title: notificationTitle,
+              body: notificationBody(actor),
               url: '/notifications',
               tag: 'velo-new-like',
             }
