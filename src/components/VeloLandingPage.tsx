@@ -9,7 +9,6 @@ import LandingDeckPreview from '@/components/LandingDeckPreview';
 import PWAInstallButton from '@/components/PWAInstallButton';
 import { getCuratedSpotsForCity } from '@/lib/curated-date-spots';
 import { isRunningStandalonePWA } from '@/lib/pwa-install';
-import { createClient } from '@/lib/supabase/client';
 import brandEmblemImg from '@/assets/images/velo_brand_logo_1796417765112.jpg';
 import coffeeDateImg from '@/assets/images/courtyard_coffee_date_1796661402582.jpg';
 import dinnerLoungeImg from '@/assets/images/landing_dinner_lounge_1796417770062.jpg';
@@ -90,23 +89,10 @@ export default function VeloLandingPage() {
 
   useEffect(() => {
     if (!isRunningStandalonePWA()) return;
+    // Route immediately; /auth resolves any saved session in the background.
+    // Do not hold the PWA launch screen open while waiting for a network/session check.
     setStandaloneRedirecting(true);
-    let active = true;
-    (async () => {
-      try {
-        const supabase = createClient();
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        if (!active) return;
-        router.replace(session?.user ? '/discover' : '/auth?source=pwa');
-      } catch {
-        if (active) router.replace('/auth?source=pwa');
-      }
-    })();
-    return () => {
-      active = false;
-    };
+    router.replace('/auth?source=pwa');
   }, [router]);
 
   function switchUnit(next: 'km' | 'mi') {
