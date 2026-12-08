@@ -89,8 +89,7 @@ export default function VeloLandingPage() {
 
   useEffect(() => {
     if (!isRunningStandalonePWA()) return;
-    // Route immediately; /auth resolves any saved session in the background.
-    // Do not hold the PWA launch screen open while waiting for a network/session check.
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') return;
     setStandaloneRedirecting(true);
     router.replace('/auth?source=pwa');
   }, [router]);
@@ -138,7 +137,7 @@ export default function VeloLandingPage() {
             <Link href="/auth?mode=signin" className="lp-header-signin">
               Sign in
             </Link>
-            <Link href="/auth" className="lp-btn-primary">
+            <Link href="/auth?mode=signup" className="lp-btn-primary">
               Join free
             </Link>
           </div>

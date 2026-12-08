@@ -1,5 +1,5 @@
-import VeloLandingPage from '@/components/VeloLandingPage';
+import AuthPage from '@/app/auth/page';
 
 export default function Home() {
-  return <VeloLandingPage />;
+  return <AuthPage />;
 }

@@ -17,6 +17,11 @@ import {
   urlBase64ToUint8Array,
 } from '@/lib/push-client';
 import { COUNTRY_OPTIONS } from '@/lib/country-currency';
+import {
+  getApiStringField,
+  parseApiJson,
+  sanitizeAuthErrorMessage,
+} from '@/lib/safe-json';
 import authHeroPhoto from '@/assets/images/kenyan_couple_dinner_1796660533794.jpg';
 
 function MailIcon() {
@@ -132,36 +137,117 @@ export default function AuthPage() {
     setMessage('');
     try {
       if (view === 'signup') {
+        const trimmedEmail = email.trim().toLowerCase();
+        const trimmedPhone = phone.trim();
+
         if (signupStep === 'details') {
           const response = await fetch('/api/auth/otp/send', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
             body: JSON.stringify({
               purpose: 'signup',
-              email: email.trim(),
+              email: trimmedEmail,
               password,
-              phone: phone.trim(),
+              phone: trimmedPhone,
               countryCode,
             }),
           });
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.error || 'Could not send your verification code.');
+          const { data: result, isHtml } = await parseApiJson(response);
+
+          if (!response.ok) {
+            const errorCode = getApiStringField(result, 'code');
+            if (errorCode === 'SMS_OTP_UNAVAILABLE') {
+              const supabase = createClient();
+              const redirectTo =
+                typeof window !== 'undefined'
+                  ? `${window.location.origin}/auth?mode=signin`
+                  : undefined;
+              const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+                email: trimmedEmail,
+                password,
+                options: {
+                  emailRedirectTo: redirectTo,
+                  data: {
+                    phone: trimmedPhone,
+                    country_code: countryCode,
+                    phone_verified: false,
+                  },
+                },
+              });
+              if (signUpError) {
+                throw new Error(
+                  sanitizeAuthErrorMessage(
+                    signUpError,
+                    'Could not create your account right now. Please try again.'
+                  )
+                );
+              }
+              if (signUpData.session) {
+                const safeNext = getSafeNextPath(window.location.search);
+                router.replace(safeNext && !safeNext.startsWith('/messages/') ? safeNext : '/discover');
+                return;
+              }
+              const identities = signUpData.user?.identities;
+              if (Array.isArray(identities) && identities.length === 0) {
+                throw new Error(
+                  'An account already exists with this email. Try logging in or resetting your password.'
+                );
+              }
+              setView('signin');
+              setPassword('');
+              setMessageTone('info');
+              setMessage(
+                'Account created! Check your email for a confirmation link, then log in below.'
+              );
+              return;
+            }
+
+            if (isHtml || !result) {
+              throw new Error(
+                'The authentication server returned an unexpected response. Please try again in a moment.'
+              );
+            }
+            throw new Error(
+              getApiStringField(result, 'error') || 'Could not send your verification code.'
+            );
+          }
+
           setSignupStep('verify');
-          setMessage(result.message || 'Enter the six-digit code sent to your phone.');
+          setMessage(
+            getApiStringField(result, 'message') || 'Enter the six-digit code sent to your phone.'
+          );
           setMessageTone('info');
           return;
         }
 
         const verifyResponse = await fetch('/api/auth/otp/verify', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ purpose: 'signup', email: email.trim(), code: signupCode }),
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ purpose: 'signup', email: trimmedEmail, code: signupCode }),
         });
-        const verifyResult = await verifyResponse.json();
-        if (!verifyResponse.ok) throw new Error(verifyResult.error || 'Could not verify your phone number.');
+        const { data: verifyResult, isHtml: verifyIsHtml } = await parseApiJson(verifyResponse);
+        if (!verifyResponse.ok) {
+          if (verifyIsHtml || !verifyResult) {
+            throw new Error(
+              'The verification server returned an unexpected response. Please try again in a moment.'
+            );
+          }
+          throw new Error(
+            getApiStringField(verifyResult, 'error') || 'Could not verify your phone number.'
+          );
+        }
 
         const supabase = createClient();
-        const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
         if (error) throw error;
         if (!data.session) throw new Error('Your phone is verified. Please sign in to continue.');
         const safeNext = getSafeNextPath(window.location.search);
@@ -212,7 +298,9 @@ export default function AuthPage() {
       router.replace(safeNext || '/discover');
     } catch (error) {
       setMessageTone('error');
-      setMessage(error instanceof Error ? error.message : 'Something went wrong.');
+      setMessage(
+        sanitizeAuthErrorMessage(error, 'Something went wrong. Please try again in a moment.')
+      );
     } finally {
       setBusy(false);
     }
@@ -237,12 +325,6 @@ export default function AuthPage() {
         />
         <div className="auth-v3-hero-scrim" aria-hidden="true" />
 
-        {!isStandalone && (
-          <Link className="auth-v3-hero-back" href="/" aria-label="Back to home">
-            ← Home
-          </Link>
-        )}
-
         <div className="auth-v3-spot-float">
           <span className="auth-v3-spot-badge" aria-hidden="true">
             <VeloMark size={17} variant="light" boxed={false} />
@@ -258,14 +340,20 @@ export default function AuthPage() {
       <section className="auth-v3-stage">
         <div className="auth-v3-content">
           <div className="auth-v3-brand-row">
-            {isStandalone ? (
+            {isFormView ? (
+              <button
+                type="button"
+                className="auth-v3-brand-lockup"
+                onClick={() => openView('welcome')}
+                aria-label="Back to VELO welcome"
+                style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
+              >
+                <VeloLogo size="sm" tone="dark" />
+              </button>
+            ) : (
               <span className="auth-v3-brand-lockup" aria-label="VELO">
                 <VeloLogo size="sm" tone="dark" />
               </span>
-            ) : (
-              <Link href="/" className="auth-v3-brand-lockup" aria-label="VELO Home">
-                <VeloLogo size="sm" tone="dark" />
-              </Link>
             )}
 
             {isFormView && (
@@ -320,7 +408,7 @@ export default function AuthPage() {
                 </button>
 
                 {!isStandalone && (
-                  <Link href="/#how-it-works" className="auth-v3-btn-secondary">
+                  <Link href="/how-it-works" className="auth-v3-btn-secondary">
                     <CompassIcon />
                     <span>See how VELO works</span>
                   </Link>
