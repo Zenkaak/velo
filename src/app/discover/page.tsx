@@ -1899,8 +1899,10 @@ function DiscoverContent() {
           const normalized = audienceToInterestedIn(next.lookingForAudience);
           setMyProfile(curr => (curr ? { ...curr, interested_in: [normalized] } : curr));
         }
+        // A preference save is complete once Supabase confirms the write.
+        // Feed refresh is separate work and must not keep the Save indicator spinning.
         if (refreshFeed) {
-          await fetchFeedPage({
+          void fetchFeedPage({
             offset: 0,
             append: false,
             tag: feedTag,
@@ -1952,6 +1954,11 @@ function DiscoverContent() {
   }
 
   async function flushPendingPrefs(finalPrefs: VeloPrefsState = latestPrefsRef.current) {
+    // Lifecycle events fire on ordinary tab switches and route changes too.
+    // Never write the default in-memory state over the user's saved preferences
+    // unless this session actually contains a user edit.
+    if (prefsEditRevisionRef.current === 0) return;
+
     if (prefsSaveTimer.current) {
       clearTimeout(prefsSaveTimer.current);
       prefsSaveTimer.current = null;
