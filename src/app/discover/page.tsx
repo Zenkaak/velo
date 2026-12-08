@@ -265,6 +265,8 @@ function DiscoverContent() {
   const accessTokenRef = useRef<string | null>(null);
   const prefsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPrefsRef = useRef<VeloPrefsState | null>(null);
+  // Prevent a slow initial settings read from overwriting changes made in this session.
+  const prefsEditRevisionRef = useRef(0);
   const lastSavedAudienceRef = useRef<string>(DEFAULT_PREFS.lookingForAudience);
   const geoSyncedRef = useRef(false);
   const feedRequestSeq = useRef(0);
@@ -423,6 +425,7 @@ function DiscoverContent() {
         silent = false,
       } = opts;
       const reqId = ++feedRequestSeq.current;
+      const prefsRevisionAtRequest = prefsEditRevisionRef.current;
       if (append) setLoadingMore(true);
       else if (initial) setLoading(true);
       else if (exploreDbId) setCategoryLoading(true);
@@ -493,13 +496,16 @@ function DiscoverContent() {
               ? memberSettings.double_date_friends
               : [];
 
-            lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
-            setPrefs(initialPrefs);
+            const hasLocalPreferenceEdits = prefsEditRevisionRef.current !== prefsRevisionAtRequest;
+            if (!hasLocalPreferenceEdits) {
+              lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
+              setPrefs(initialPrefs);
+            }
             setSettings(initialSettings);
             applyAppearanceTheme(initialSettings.appearance);
             setProfileExtras(initialExtras);
             setFriends(initialFriends);
-            if (!memberSettings) {
+            if (!memberSettings && !hasLocalPreferenceEdits) {
               void saveMemberSettings(supabase, session.user.id, {
                 preferences: initialPrefs,
                 settings: initialSettings,
@@ -533,7 +539,7 @@ function DiscoverContent() {
           city: null,
         };
 
-        if (initial && me.interested_in?.length) {
+        if (initial && me.interested_in?.length && prefsEditRevisionRef.current === prefsRevisionAtRequest) {
           const fromProfile = interestedInToAudience(me.interested_in);
           lastSavedAudienceRef.current = fromProfile;
           setPrefs(curr => ({ ...curr, lookingForAudience: fromProfile }));
@@ -1835,6 +1841,7 @@ function DiscoverContent() {
   );
 
   function updatePrefs(next: VeloPrefsState, immediate = false) {
+    prefsEditRevisionRef.current += 1;
     setPrefs(next);
     pendingPrefsRef.current = next;
     if (prefsSaveTimer.current) {
