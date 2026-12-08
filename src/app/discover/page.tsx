@@ -265,6 +265,7 @@ function DiscoverContent() {
   const accessTokenRef = useRef<string | null>(null);
   const prefsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPrefsRef = useRef<VeloPrefsState | null>(null);
+  const prefsSaveInFlightRef = useRef<Promise<boolean> | null>(null);
   // Prevent a slow initial settings read from overwriting changes made in this session.
   const prefsEditRevisionRef = useRef(0);
   const settingsRefreshInFlightRef = useRef(false);
@@ -648,7 +649,8 @@ function DiscoverContent() {
         if (
           prefsEditRevisionRef.current !== revisionAtStart ||
           pendingPrefsRef.current ||
-          prefsSaveTimer.current
+          prefsSaveTimer.current ||
+          prefsSaveInFlightRef.current
         ) return;
 
         if (memberSettings?.preferences) {
@@ -1907,6 +1909,15 @@ function DiscoverContent() {
     [exploreTag?.dbId, feedTag, fetchFeedPage]
   );
 
+  function runPrefsSave(next: VeloPrefsState, opts: { refreshFeed?: boolean } = {}) {
+    const task = persistPrefsAndRefresh(next, opts);
+    prefsSaveInFlightRef.current = task;
+    void task.finally(() => {
+      if (prefsSaveInFlightRef.current === task) prefsSaveInFlightRef.current = null;
+    });
+    return task;
+  }
+
   function updatePrefs(next: VeloPrefsState, immediate = false) {
     prefsEditRevisionRef.current += 1;
     setPrefs(next);
@@ -1917,7 +1928,7 @@ function DiscoverContent() {
     }
     if (immediate) {
       pendingPrefsRef.current = null;
-      void persistPrefsAndRefresh(next, { refreshFeed: true });
+      void runPrefsSave(next, { refreshFeed: true });
       return;
     }
     prefsSaveTimer.current = setTimeout(() => {
@@ -1925,7 +1936,7 @@ function DiscoverContent() {
       const toSave = pendingPrefsRef.current;
       pendingPrefsRef.current = null;
       if (toSave) {
-        void persistPrefsAndRefresh(toSave, { refreshFeed: true });
+        void runPrefsSave(toSave, { refreshFeed: true });
       }
     }, 450);
   }
@@ -1940,7 +1951,17 @@ function DiscoverContent() {
     if (toSave) {
       // Closing Preferences is an explicit save boundary: wait for Supabase to
       // confirm the write before unmounting the sheet or navigating away.
-      const saved = await persistPrefsAndRefresh(toSave, { refreshFeed: false });
+      const saved = await runPrefsSave(toSave, { refreshFeed: false });
+      if (!saved) {
+        throw new Error('VELO could not confirm this preference save. Check your connection and try again.');
+      }
+      return;
+    }
+    // The debounce callback clears pendingPrefsRef before the network write
+    // completes. Done must also await that already-started save.
+    const inFlight = prefsSaveInFlightRef.current;
+    if (inFlight) {
+      const saved = await inFlight;
       if (!saved) {
         throw new Error('VELO could not confirm this preference save. Check your connection and try again.');
       }
