@@ -1875,7 +1875,7 @@ function DiscoverContent() {
   const persistPrefsAndRefresh = useCallback(
     async (next: VeloPrefsState, opts: { refreshFeed?: boolean } = {}) => {
       const userId = memberIdRef.current;
-      if (!userId) return;
+      if (!userId) return false;
       const { refreshFeed = true } = opts;
       setPrefsSaving(true);
       try {
