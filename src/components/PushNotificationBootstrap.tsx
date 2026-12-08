@@ -38,7 +38,17 @@ export default function PushNotificationBootstrap() {
   );
 
   useEffect(() => {
-    if (!vapidKey || !isPushSupported()) return;
+    const isPublicRoute =
+      pathname === '/' ||
+      pathname === '/auth' ||
+      pathname === '/forgot-password' ||
+      pathname === '/how-it-works' ||
+      pathname === '/privacy' ||
+      pathname === '/terms' ||
+      pathname.startsWith('/vouch') ||
+      pathname.startsWith('/checkin');
+    if (isPublicRoute || !vapidKey || !isPushSupported()) return;
+
     const supabase = createClient();
     let active = true;
     let currentUid: string | null = null;
@@ -96,9 +106,14 @@ export default function PushNotificationBootstrap() {
       if (document.visibilityState === 'visible') refreshCurrentDevice();
     };
 
-    void supabase.auth
-      .getSession()
-      .then(({ data }) => syncUser(data.session?.user.id ?? null, data.session?.access_token ?? null));
+    const startSync = () => {
+      if (!active) return;
+      void supabase.auth
+        .getSession()
+        .then(({ data }) => syncUser(data.session?.user.id ?? null, data.session?.access_token ?? null));
+    };
+
+    const timerId = window.setTimeout(startSync, 900);
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       void syncUser(session?.user.id ?? null, session?.access_token ?? null);
     });
@@ -108,12 +123,13 @@ export default function PushNotificationBootstrap() {
 
     return () => {
       active = false;
+      window.clearTimeout(timerId);
       listener.subscription.unsubscribe();
       window.removeEventListener('online', refreshCurrentDevice);
       window.removeEventListener('focus', refreshCurrentDevice);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [saveSubscription, vapidKey]);
+  }, [pathname, saveSubscription, vapidKey]);
 
   async function enable() {
     if (!userId || busy) return;

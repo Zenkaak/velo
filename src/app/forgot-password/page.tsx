@@ -1,5 +1,6 @@
 'use client';
 
+import '@/styles/auth.css';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';

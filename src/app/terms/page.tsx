@@ -1,3 +1,4 @@
+import '@/styles/landing.css';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { VeloLogo } from '@/components/VeloLogo';

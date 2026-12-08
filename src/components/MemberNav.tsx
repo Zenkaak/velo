@@ -1,5 +1,6 @@
 'use client';
 
+import '@/styles/member.css';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';

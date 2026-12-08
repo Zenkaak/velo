@@ -1,4 +1,4 @@
-const CACHE_NAME = 'velo-pwa-runtime-v5';
+const CACHE_NAME = 'velo-pwa-runtime-v6';
 const PUSH_DIAG_CACHE = 'velo-push-diag-v1';
 const PUSH_DIAG_KEY = '/_velo_sw_last_push.json';
 const PRECACHE_ASSETS = [
@@ -42,7 +42,7 @@ self.addEventListener('message', event => {
   }
 });
 
-// Strict network-first strategy so every deployment updates automatically while staying installable
+// Network-first for HTML pages; fast cache strategies for static assets & hashed chunks
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -67,7 +67,7 @@ self.addEventListener('fetch', event => {
   ) {
     event.respondWith(
       caches.match(request, { ignoreSearch: true }).then(cached => {
-        const networkFetch = fetch(request, { cache: 'no-cache' })
+        const networkFetch = fetch(request)
           .then(response => {
             if (response && response.ok && response.type === 'basic') {
               const copy = response.clone();
@@ -85,7 +85,7 @@ self.addEventListener('fetch', event => {
   // HTML page navigations: always load live server response so updates appear immediately
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request, { cache: 'no-cache' })
+      fetch(request)
         .then(response => {
           if (response && response.ok && url.pathname === '/auth') {
             const copy = response.clone();
@@ -107,23 +107,42 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Same-origin static assets (fonts, Next.js chunks): network-first with offline cache fallback
-  const isStaticAsset =
-    url.pathname.startsWith('/_next/static/') ||
-    url.pathname === '/manifest.json' ||
-    /\.(?:png|jpg|jpeg|webp|svg|ico|woff2?|css|js)$/i.test(url.pathname);
-
-  if (isStaticAsset) {
+  // Immutable Next.js hashed assets (JS/CSS/fonts): instant cache-first
+  if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(
-      fetch(request, { cache: 'no-cache' })
-        .then(response => {
+      caches.match(request).then(cached => {
+        if (cached) return cached;
+        return fetch(request).then(response => {
           if (response && response.ok && response.type === 'basic') {
             const copy = response.clone();
             caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => undefined);
           }
           return response;
-        })
-        .catch(() => caches.match(request))
+        });
+      })
+    );
+    return;
+  }
+
+  // Static images, fonts, manifest: stale-while-revalidate for fast paint
+  const isStaticAsset =
+    url.pathname === '/manifest.json' ||
+    /\.(?:png|jpg|jpeg|webp|avif|svg|ico|woff2?|css|js)$/i.test(url.pathname);
+
+  if (isStaticAsset) {
+    event.respondWith(
+      caches.match(request).then(cached => {
+        const networkFetch = fetch(request)
+          .then(response => {
+            if (response && response.ok && response.type === 'basic') {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => undefined);
+            }
+            return response;
+          })
+          .catch(() => cached);
+        return cached || networkFetch;
+      })
     );
   }
 });

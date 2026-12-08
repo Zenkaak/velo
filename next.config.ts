@@ -7,6 +7,9 @@ export default function nextConfig(phase: string): NextConfig {
     compress: true,
     poweredByHeader: false,
     distDir: phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next',
+    experimental: {
+      optimizePackageImports: ['@supabase/supabase-js'],
+    },
     images: {
       formats: ['image/avif', 'image/webp'],
       minimumCacheTTL: 86400,

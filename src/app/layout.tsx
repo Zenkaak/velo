@@ -6,7 +6,6 @@ import PushNotificationBootstrap from '@/components/PushNotificationBootstrap';
 import PresenceBootstrap from '@/components/PresenceBootstrap';
 import ThemeBootstrap from '@/components/ThemeBootstrap';
 import './globals.css';
-import './velo-v5.css';
 
 const figtree = Figtree({
   subsets: ['latin'],
@@ -98,7 +97,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" className={`${figtree.variable} ${lora.variable}`} suppressHydrationWarning>
       <body className={figtree.className}>
         <script type="application/ld+json">{JSON.stringify(veloStructuredData)}</script>
-        <Script src="/pwa-capture.js" strategy="beforeInteractive" />
+        <Script id="velo-pwa-capture" strategy="beforeInteractive">{`
+          (function(){if(typeof window==='undefined')return;window.__veloDeferredInstallPrompt=null;window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__veloDeferredInstallPrompt=e;});try{var p=window.location.pathname;if(p==='/'||p===''){var s=(window.matchMedia&&(window.matchMedia('(display-mode: standalone)').matches||window.matchMedia('(display-mode: minimal-ui)').matches||window.matchMedia('(display-mode: fullscreen)').matches))||window.navigator.standalone===true||(document.referrer&&document.referrer.indexOf('android-app://')===0)||window.location.search.indexOf('source=pwa')!==-1;if(s){window.location.replace('/auth?source=pwa');}}}catch(e){}})();
+        `}</Script>
         <ThemeBootstrap />
         <PWABootstrap />
         <PushNotificationBootstrap />

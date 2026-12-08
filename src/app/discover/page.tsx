@@ -7,13 +7,11 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
-import ReportDialog from '@/components/ReportDialog';
-const PreferencesSheet = dynamic(() => import('@/components/PreferencesSheet'));
-import MemberProfileModal, {
-  formatRelativeActive,
-  isActiveNow,
-  type MemberProfileModalData,
-} from '@/components/MemberProfileModal';
+import type { MemberProfileModalData } from '@/components/MemberProfileModal';
+import { formatRelativeActive, isActiveNow } from '@/lib/member-activity';
+const ReportDialog = dynamic(() => import('@/components/ReportDialog'), { ssr: false });
+const PreferencesSheet = dynamic(() => import('@/components/PreferencesSheet'), { ssr: false });
+const MemberProfileModal = dynamic(() => import('@/components/MemberProfileModal'), { ssr: false });
 import {
   cleanProfileExtras,
   ensureMemberSettingsRow,
