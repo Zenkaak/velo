@@ -688,7 +688,7 @@ function DiscoverContent() {
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [fetchFeedPage]);
+  }, [fetchFeedPage, flushPendingPrefs]);
 
   const loadHangouts = useCallback(async () => {
     if (!memberIdRef.current) return;
@@ -1941,7 +1941,7 @@ function DiscoverContent() {
     }, 450);
   }
 
-  async function flushPendingPrefs(finalPrefs: VeloPrefsState) {
+  async function flushPendingPrefs(finalPrefs: VeloPrefsState = pendingPrefsRef.current ?? prefs) {
     if (prefsSaveTimer.current) {
       clearTimeout(prefsSaveTimer.current);
       prefsSaveTimer.current = null;
@@ -2004,7 +2004,7 @@ function DiscoverContent() {
       // Do not silently discard a debounced preference edit on route changes.
       flushPendingPrefs();
     };
-  }, []);
+  }, [flushPendingPrefs]);
 
   function openExploreCategory(category: ExploreCategory) {
     if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
