@@ -57,24 +57,24 @@ export async function saveMemberSettings(
 ) {
   const previous = memberSettingsWriteQueues.get(userId) ?? Promise.resolve();
   const current = previous.catch(() => undefined).then(async () => {
+    // Never write settings for a stale or different browser session.
+    const { data: { user }, error: authError } = await client.auth.getUser();
+    if (authError) throw authError;
+    if (!user || user.id !== userId) {
+      throw new Error('Your session changed before preferences could be saved. Please sign in again.');
+    }
+
+    // Upsert the exact member row and require a returned row. A zero-row
+    // UPDATE followed by a duplicate INSERT must never be reported as success.
     const { data, error } = await client
       .from('member_settings')
-      .update(patch)
-      .eq('user_id', userId)
+      .upsert({ user_id: userId, ...patch }, { onConflict: 'user_id' })
       .select('user_id')
-      .maybeSingle();
+      .single();
     if (error) throw error;
-    if (data) return;
-
-    const { error: insertError } = await client
-      .from('member_settings')
-      .insert({ user_id: userId, ...patch });
-    if (insertError?.code === '23505') {
-      const retry = await client.from('member_settings').update(patch).eq('user_id', userId);
-      if (retry.error) throw retry.error;
-      return;
+    if (!data || data.user_id !== userId) {
+      throw new Error('Preferences were not confirmed as saved. Please try again.');
     }
-    if (insertError) throw insertError;
   });
   memberSettingsWriteQueues.set(userId, current);
   try {
