@@ -669,13 +669,21 @@ function DiscoverContent() {
     };
 
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') void refreshAccountSettings();
+      if (document.visibilityState === 'visible') {
+        void refreshAccountSettings();
+      } else {
+        // Persist an in-progress preference edit immediately when the app is backgrounded.
+        flushPendingPrefs();
+      }
     };
+    const onPageHide = () => flushPendingPrefs();
     window.addEventListener('focus', refreshAccountSettings);
+    window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       disposed = true;
       window.removeEventListener('focus', refreshAccountSettings);
+      window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [fetchFeedPage]);
@@ -1967,7 +1975,8 @@ function DiscoverContent() {
   useEffect(() => {
     return () => {
       if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
-      if (prefsSaveTimer.current) clearTimeout(prefsSaveTimer.current);
+      // Do not silently discard a debounced preference edit on route changes.
+      flushPendingPrefs();
     };
   }, []);
 
