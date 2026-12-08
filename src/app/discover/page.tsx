@@ -265,6 +265,9 @@ function DiscoverContent() {
   const accessTokenRef = useRef<string | null>(null);
   const prefsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPrefsRef = useRef<VeloPrefsState | null>(null);
+  // Keep the latest user selection synchronously, even before React commits a render
+  // or after the debounce has cleared pendingPrefsRef.
+  const latestPrefsRef = useRef<VeloPrefsState>(DEFAULT_PREFS);
   const prefsSaveInFlightRef = useRef<Promise<boolean> | null>(null);
   // Prevent a slow initial settings read from overwriting changes made in this session.
   const prefsEditRevisionRef = useRef(0);
@@ -501,6 +504,7 @@ function DiscoverContent() {
             const hasLocalPreferenceEdits = prefsEditRevisionRef.current !== prefsRevisionAtRequest;
             if (!hasLocalPreferenceEdits) {
               lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
+              latestPrefsRef.current = initialPrefs;
               setPrefs(initialPrefs);
             }
             setSettings(initialSettings);
@@ -544,7 +548,11 @@ function DiscoverContent() {
         if (initial && me.interested_in?.length && prefsEditRevisionRef.current === prefsRevisionAtRequest) {
           const fromProfile = interestedInToAudience(me.interested_in);
           lastSavedAudienceRef.current = fromProfile;
-          setPrefs(curr => ({ ...curr, lookingForAudience: fromProfile }));
+          setPrefs(curr => {
+            const next = { ...curr, lookingForAudience: fromProfile };
+            latestPrefsRef.current = next;
+            return next;
+          });
         }
 
         if (reqId !== feedRequestSeq.current && !initial) return;
@@ -656,6 +664,7 @@ function DiscoverContent() {
         if (memberSettings?.preferences) {
           const refreshedPrefs = normalizePrefs(memberSettings.preferences);
           lastSavedAudienceRef.current = refreshedPrefs.lookingForAudience;
+          latestPrefsRef.current = refreshedPrefs;
           setPrefs(refreshedPrefs);
         }
         if (memberSettings?.settings) {
@@ -1920,6 +1929,7 @@ function DiscoverContent() {
 
   function updatePrefs(next: VeloPrefsState, immediate = false) {
     prefsEditRevisionRef.current += 1;
+    latestPrefsRef.current = next;
     setPrefs(next);
     pendingPrefsRef.current = next;
     if (prefsSaveTimer.current) {
@@ -1941,7 +1951,7 @@ function DiscoverContent() {
     }, 450);
   }
 
-  async function flushPendingPrefs(finalPrefs: VeloPrefsState = pendingPrefsRef.current ?? prefs) {
+  async function flushPendingPrefs(finalPrefs: VeloPrefsState = latestPrefsRef.current) {
     if (prefsSaveTimer.current) {
       clearTimeout(prefsSaveTimer.current);
       prefsSaveTimer.current = null;
@@ -3476,7 +3486,7 @@ function DiscoverContent() {
             }}
             onClose={async () => {
               try {
-                await flushPendingPrefs(prefs);
+                await flushPendingPrefs(latestPrefsRef.current);
                 setPrefsOpen(false);
               } catch (saveError) {
                 setError(saveError instanceof Error ? saveError.message : 'Could not confirm your preferences were saved. Please try again.');
