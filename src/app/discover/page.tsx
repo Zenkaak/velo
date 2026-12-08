@@ -1941,30 +1941,28 @@ function DiscoverContent() {
     }, 450);
   }
 
-  async function flushPendingPrefs() {
+  async function flushPendingPrefs(finalPrefs: VeloPrefsState) {
     if (prefsSaveTimer.current) {
       clearTimeout(prefsSaveTimer.current);
       prefsSaveTimer.current = null;
     }
-    const toSave = pendingPrefsRef.current;
     pendingPrefsRef.current = null;
-    if (toSave) {
-      // Closing Preferences is an explicit save boundary: wait for Supabase to
-      // confirm the write before unmounting the sheet or navigating away.
-      const saved = await runPrefsSave(toSave, { refreshFeed: false });
-      if (!saved) {
-        throw new Error('VELO could not confirm this preference save. Check your connection and try again.');
-      }
-      return;
-    }
-    // The debounce callback clears pendingPrefsRef before the network write
-    // completes. Done must also await that already-started save.
+
+    // Always persist the exact state currently rendered by the sheet at the
+    // explicit close boundary. A completed debounce can leave no pending ref,
+    // even if a stale value was the one written; this final snapshot closes
+    // that gap. The member-settings write queue orders it after older writes.
     const inFlight = prefsSaveInFlightRef.current;
     if (inFlight) {
-      const saved = await inFlight;
-      if (!saved) {
+      const previousSaved = await inFlight;
+      if (!previousSaved) {
         throw new Error('VELO could not confirm this preference save. Check your connection and try again.');
       }
+    }
+
+    const saved = await runPrefsSave(finalPrefs, { refreshFeed: false });
+    if (!saved) {
+      throw new Error('VELO could not confirm this preference save. Check your connection and try again.');
     }
   }
 
@@ -3478,7 +3476,7 @@ function DiscoverContent() {
             }}
             onClose={async () => {
               try {
-                await flushPendingPrefs();
+                await flushPendingPrefs(prefs);
                 setPrefsOpen(false);
               } catch (saveError) {
                 setError(saveError instanceof Error ? saveError.message : 'Could not confirm your preferences were saved. Please try again.');
