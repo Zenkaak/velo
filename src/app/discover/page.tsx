@@ -1896,8 +1896,10 @@ function DiscoverContent() {
             exploreDbId: exploreTag?.dbId ?? '',
           });
         }
+        return true;
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not save discovery preferences to database.');
+        return false;
       } finally {
         setPrefsSaving(false);
       }
@@ -1938,7 +1940,10 @@ function DiscoverContent() {
     if (toSave) {
       // Closing Preferences is an explicit save boundary: wait for Supabase to
       // confirm the write before unmounting the sheet or navigating away.
-      await persistPrefsAndRefresh(toSave, { refreshFeed: false });
+      const saved = await persistPrefsAndRefresh(toSave, { refreshFeed: false });
+      if (!saved) {
+        throw new Error('VELO could not confirm this preference save. Check your connection and try again.');
+      }
     }
   }
 
