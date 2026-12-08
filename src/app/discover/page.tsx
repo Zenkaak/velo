@@ -1928,7 +1928,7 @@ function DiscoverContent() {
     }, 450);
   }
 
-  function flushPendingPrefs() {
+  async function flushPendingPrefs() {
     if (prefsSaveTimer.current) {
       clearTimeout(prefsSaveTimer.current);
       prefsSaveTimer.current = null;
@@ -1936,7 +1936,9 @@ function DiscoverContent() {
     const toSave = pendingPrefsRef.current;
     pendingPrefsRef.current = null;
     if (toSave) {
-      void persistPrefsAndRefresh(toSave, { refreshFeed: true });
+      // Closing Preferences is an explicit save boundary: wait for Supabase to
+      // confirm the write before unmounting the sheet or navigating away.
+      await persistPrefsAndRefresh(toSave, { refreshFeed: false });
     }
   }
 
@@ -3448,9 +3450,13 @@ function DiscoverContent() {
               setViewMode('deck');
               setPrefsOpen(false);
             }}
-            onClose={() => {
-              flushPendingPrefs();
-              setPrefsOpen(false);
+            onClose={async () => {
+              try {
+                await flushPendingPrefs();
+                setPrefsOpen(false);
+              } catch (saveError) {
+                setError(saveError instanceof Error ? saveError.message : 'Could not confirm your preferences were saved. Please try again.');
+              }
             }}
           />
         )}
