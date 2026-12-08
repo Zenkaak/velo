@@ -5,6 +5,7 @@ import PWABootstrap from '@/components/PWABootstrap';
 import PushNotificationBootstrap from '@/components/PushNotificationBootstrap';
 import ThemeBootstrap from '@/components/ThemeBootstrap';
 import './globals.css';
+import './velo-v5.css';
 
 const figtree = Figtree({
   subsets: ['latin'],

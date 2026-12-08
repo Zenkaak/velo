@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import webpush from 'web-push';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+import { isWithinQuietHours } from '@/lib/safety-filter';
 
 export const runtime = 'nodejs';
 
@@ -1199,6 +1200,57 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  // High-signal notification hygiene: respect recipient quiet hours & coalesce rapid like bursts
+  if (adminClient) {
+    try {
+      const { data: prefRow } = await adminClient
+        .from('member_settings')
+        .select('settings')
+        .eq('user_id', body.target_user_id)
+        .maybeSingle();
+      const s = (prefRow?.settings ?? {}) as {
+        quietHoursEnabled?: boolean;
+        quietHoursStart?: number;
+        quietHoursEnd?: number;
+      };
+      if (
+        s.quietHoursEnabled === true &&
+        isWithinQuietHours(
+          typeof s.quietHoursStart === 'number' ? s.quietHoursStart : 22,
+          typeof s.quietHoursEnd === 'number' ? s.quietHoursEnd : 7
+        )
+      ) {
+        return NextResponse.json({
+          ok: true,
+          eventType,
+          delivered: 0,
+          attempted: 0,
+          failed: 0,
+          pruned: 0,
+          reason: 'deferred_quiet_hours',
+          results: [],
+        });
+      }
+    } catch {
+      // Fail open on settings lookup error
+    }
+  }
+
+  // Batch repeated like alerts per recipient (max 1 alert every 20 minutes) so users don't mute VELO
+  const likeDigestLimit = checkRateLimit(`push-like-digest:${body.target_user_id}`, 1, 20 * 60_000);
+  if (!likeDigestLimit.allowed) {
+    return NextResponse.json({
+      ok: true,
+      eventType,
+      delivered: 0,
+      attempted: 0,
+      failed: 0,
+      pruned: 0,
+      reason: 'batched_like_digest',
+      results: [],
+    });
+  }
+
   const summary = await dispatchWebPushBatch(
     rows.map(sub => {
       const hasGold = Boolean(sub.recipient_has_gold);
@@ -1210,15 +1262,15 @@ export async function POST(request: NextRequest) {
               title: 'Someone new likes you',
               body: `${actor} liked your profile on VELO.`,
               url: '/notifications',
-              tag: `velo-like-${user.id}`,
+              tag: 'velo-like-digest',
               timestamp: Date.now(),
             }
           : {
               type: 'new_like',
-              title: 'Someone new likes you on VELO',
-              body: 'Open Likes to see your new admirer.',
+              title: 'New admirers waiting on VELO',
+              body: 'Open Likes to view or claim your weekly free reveal.',
               url: '/notifications',
-              tag: `velo-like-${user.id}`,
+              tag: 'velo-like-digest',
               timestamp: Date.now(),
             }
       );

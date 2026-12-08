@@ -23,10 +23,27 @@ type Profile = {
   moderation_status?: 'active' | 'warned' | 'suspended' | null;
 };
 
+type FunnelSummary = {
+  window_days: number;
+  likes: number;
+  matches: number;
+  first_messages: number;
+  five_msg_convos: number;
+  date_invites_sent: number;
+  date_invites_accepted: number;
+  safety_checkins_created: number;
+  weekly_reveals_claimed: number;
+  speed_dates_joined: number;
+  safety_signals_total: number;
+  duplicate_photo_flags: number;
+  throttled_accounts: number;
+};
+
 export default function AdminReportsPage() {
   const router = useRouter();
   const [reports, setReports] = useState<Report[]>([]);
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
+  const [funnel, setFunnel] = useState<FunnelSummary | null>(null);
   const [filter, setFilter] = useState('open');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -55,7 +72,7 @@ export default function AdminReportsPage() {
         return;
       }
       const countStatuses = ['open', 'reviewing', 'resolved', 'dismissed'];
-      const [reportResult, ...countResults] = await Promise.all([
+      const [reportResult, funnelRes, ...countResults] = await Promise.all([
         filter === 'all'
           ? supabase
               .from('user_reports')
@@ -68,6 +85,7 @@ export default function AdminReportsPage() {
               .eq('status', filter)
               .order('created_at', { ascending: false })
               .limit(100),
+        Promise.resolve(supabase.rpc('get_funnel_health_summary', { p_days: 30 })).catch(() => ({ data: null, error: true })),
         ...countStatuses.map(status =>
           supabase.from('user_reports').select('id', { count: 'exact', head: true }).eq('status', status)
         ),
@@ -76,6 +94,9 @@ export default function AdminReportsPage() {
         setError(reportResult.error.message);
         setLoading(false);
         return;
+      }
+      if (!funnelRes.error && funnelRes.data && typeof funnelRes.data === 'object') {
+        setFunnel(funnelRes.data as FunnelSummary);
       }
       setStatusCounts(
         Object.fromEntries(countStatuses.map((status, index) => [status, countResults[index].count ?? 0]))
@@ -208,6 +229,27 @@ export default function AdminReportsPage() {
             </button>
           ))}
         </div>
+
+        {funnel && (
+          <section className="v5-admin-funnel" aria-label="30-day match-to-date funnel">
+            <div className="v5-admin-funnel-head">
+              <strong>Match-to-Date Funnel (30d)</strong>
+              <span>
+                Auto-shield: {funnel.safety_signals_total} signals · {funnel.duplicate_photo_flags} duplicate photos · {funnel.throttled_accounts} throttled
+              </span>
+            </div>
+            <div className="v5-admin-funnel-grid">
+              <div className="v5-funnel-cell"><span>Likes</span><strong className="tabular-nums">{funnel.likes}</strong></div>
+              <div className="v5-funnel-cell"><span>Matches</span><strong className="tabular-nums">{funnel.matches}</strong></div>
+              <div className="v5-funnel-cell"><span>1st Msg</span><strong className="tabular-nums">{funnel.first_messages}</strong></div>
+              <div className="v5-funnel-cell"><span>5+ Msg Chats</span><strong className="tabular-nums">{funnel.five_msg_convos}</strong></div>
+              <div className="v5-funnel-cell"><span>Date Invites</span><strong className="tabular-nums">{funnel.date_invites_sent}</strong></div>
+              <div className="v5-funnel-cell"><span>Accepted Dates</span><strong className="tabular-nums">{funnel.date_invites_accepted}</strong></div>
+              <div className="v5-funnel-cell"><span>Safety Check-Ins</span><strong className="tabular-nums">{funnel.safety_checkins_created}</strong></div>
+              <div className="v5-funnel-cell"><span>Weekly Reveals</span><strong className="tabular-nums">{funnel.weekly_reveals_claimed}</strong></div>
+            </div>
+          </section>
+        )}
 
         <div className="admin-toolbar">
           <div className="admin-filters" role="tablist" aria-label="Filter reports by status">

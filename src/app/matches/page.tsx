@@ -341,7 +341,7 @@ export default function MatchesPage() {
     : matches;
   const newMatches = filteredMatches.filter(match => !match.latestMessage);
   const conversations = filteredMatches.filter(match => Boolean(match.latestMessage));
-  const quietHours = settings.autoArchiveHours === 168 ? 168 : 48;
+  const quietHours = settings.autoArchiveHours === 168 ? 168 : settings.autoArchiveHours === 48 ? 48 : 72;
   const quietThresholdMs = quietHours * 60 * 60 * 1000;
   const fortyEightHoursMs = 48 * 60 * 60 * 1000;
   const isQuietThread = (match: MatchCard) => {
@@ -652,7 +652,11 @@ export default function MatchesPage() {
                       </button>
                     ))}
 
-                  {newMatches.map(match => (
+                  {newMatches.map(match => {
+                    const ageHours = Math.max(0, (nowMs - new Date(match.created_at).getTime()) / 3_600_000);
+                    const hoursLeft = Math.max(1, Math.ceil(72 - ageHours));
+                    const showNudge = ageHours >= 24 && ageHours < 72;
+                    return (
                     <div key={match.id} className="chat-match-card">
                       <Link href={`/messages/${match.id}`} className="chat-match-frame">
                         {match.person.avatar_url && !brokenImages[match.person.id] ? (
@@ -674,6 +678,11 @@ export default function MatchesPage() {
                             {match.person.display_name.slice(0, 1).toUpperCase()}
                           </span>
                         )}
+                        {showNudge && (
+                          <span className="v5-match-nudge-badge tabular-nums" title="Say hello before this match goes quiet">
+                            {hoursLeft}h · Say hi
+                          </span>
+                        )}
                       </Link>
                       <button
                         type="button"
@@ -684,7 +693,8 @@ export default function MatchesPage() {
                         <strong>{match.person.display_name.split(' ')[0]}</strong>
                       </button>
                     </div>
-                  ))}
+                    );
+                  })}
 
                   {Array.from({ length: placeholderSlots }).map((_, idx) => (
                     <Link
@@ -754,10 +764,9 @@ export default function MatchesPage() {
               )}
 
               {!likesUnlocked && pendingLikesCount > 0 && !normalizedQuery && (
-                <button
-                  type="button"
+                <Link
+                  href="/notifications"
                   className="chat-thread-row is-button"
-                  onClick={() => setUpgradeTierOpen(true)}
                 >
                   <span className="chat-thread-avatar-wrap">
                     <span className="chat-thread-avatar is-blurred">
@@ -767,14 +776,16 @@ export default function MatchesPage() {
                   </span>
                   <div className="chat-thread-body">
                     <div className="chat-thread-title-line">
-                      <strong className="chat-thread-name">Someone new</strong>
-                      <span className="chat-likes-you-pill">Likes you</span>
+                      <strong className="chat-thread-name">
+                        {pendingLikesCount} {pendingLikesCount === 1 ? 'person likes' : 'people like'} you
+                      </strong>
+                      <span className="chat-likes-you-pill">Free reveal</span>
                     </div>
                     <p className="chat-thread-preview">
-                      Recently active, match now!
+                      Claim 1 free weekly reveal or unlock with a 24h Pass.
                     </p>
                   </div>
-                </button>
+                </Link>
               )}
 
               {activeConversations.map(renderConversationRow)}
@@ -788,7 +799,8 @@ export default function MatchesPage() {
                     onClick={() => setQuietOpen(open => !open)}
                   >
                     <span>
-                      Quiet ({quietConversations.length}) · {quietHours === 48 ? '48h+' : '7+ days'} inactive
+                      Quiet ({quietConversations.length}) ·{' '}
+                      {quietHours === 48 ? '48h+' : quietHours === 72 ? '72h+' : '7+ days'} inactive
                     </span>
                     <span aria-hidden="true">{quietOpen ? '▾' : '▸'}</span>
                   </button>

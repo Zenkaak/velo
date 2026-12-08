@@ -4,14 +4,30 @@ import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 export default function nextConfig(phase: string): NextConfig {
   return {
     output: 'standalone',
+    compress: true,
+    poweredByHeader: false,
     distDir: phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next',
     images: {
+      formats: ['image/avif', 'image/webp'],
+      minimumCacheTTL: 86400,
       remotePatterns: [
         { protocol: 'https', hostname: 'gsjjxdcbjrkpsjjootte.supabase.co' },
       ],
     },
     async headers() {
       return [
+        {
+          source: '/portraits/:path*',
+          headers: [
+            { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=86400' },
+          ],
+        },
+        {
+          source: '/assets/:path*',
+          headers: [
+            { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=86400' },
+          ],
+        },
         {
           source: '/sw.js',
           headers: [

@@ -48,6 +48,15 @@ type LikedByMember = MemberProfileModalData & {
   city: string;
   liked_at: string;
   distance_km?: number | null;
+  is_weekly_reveal?: boolean;
+};
+
+type WeeklyRevealState = {
+  available: boolean;
+  revealed_user_id: string | null;
+  revealed_at: string | null;
+  expires_at: string | null;
+  next_available_at: string | null;
 };
 
 type MyProfile = {
@@ -101,6 +110,8 @@ export default function NotificationsPage() {
   const [matchedBanner, setMatchedBanner] = useState<{ matchId: string; name: string } | null>(null);
   const [needsProfileComplete, setNeedsProfileComplete] = useState(false);
   const [verifiedToggleBusy, setVerifiedToggleBusy] = useState(false);
+  const [weeklyReveal, setWeeklyReveal] = useState<WeeklyRevealState | null>(null);
+  const [claimingReveal, setClaimingReveal] = useState(false);
   const [error, setError] = useState('');
 
   const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
@@ -142,10 +153,12 @@ export default function NotificationsPage() {
 
       const feed = feedResult.data as {
         profile: MyProfile | null;
+        weekly_reveal?: WeeklyRevealState | null;
         pending_likes: LikedByMember[];
         notifications: Array<NotificationRow & { actor: Actor | null }>;
       };
       setMyProfile(feed.profile ?? null);
+      setWeeklyReveal(feed.weekly_reveal ?? null);
       setPendingLikes(feed.pending_likes ?? []);
       const rows = feed.notifications ?? [];
       setItems(
@@ -169,6 +182,21 @@ export default function NotificationsPage() {
       if (!silent) setLoading(false);
     }
   }, [router]);
+
+  const claimWeeklyReveal = useCallback(async () => {
+    if (claimingReveal || likesUnlocked) return;
+    setClaimingReveal(true);
+    setError('');
+    try {
+      const { error: claimErr } = await createClient().rpc('claim_weekly_like_reveal');
+      if (claimErr) throw claimErr;
+      await load(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not unlock your weekly reveal right now.');
+    } finally {
+      setClaimingReveal(false);
+    }
+  }, [claimingReveal, likesUnlocked, load]);
 
   useEffect(() => {
     void load(false);
@@ -631,23 +659,61 @@ export default function NotificationsPage() {
           )
         ) : visibleLikes.length ? (
           <>
+            {!likesUnlocked && pendingLikes.length > 0 && (
+              <div className="v5-weekly-reveal-bar">
+                <div>
+                  <strong>
+                    {weeklyReveal?.available !== false
+                      ? '🎁 1 Free Weekly Reveal Ready'
+                      : '✨ Weekly Free Reveal Active'}
+                  </strong>
+                  <span>
+                    {weeklyReveal?.available !== false
+                      ? 'Unblur one real person who liked you this week — no subscription required.'
+                      : weeklyReveal?.next_available_at
+                        ? `Next free reveal unlocks ${new Date(weeklyReveal.next_available_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}.`
+                        : 'Your revealed admirer is unlocked below.'}
+                  </span>
+                </div>
+                {weeklyReveal?.available !== false ? (
+                  <button
+                    type="button"
+                    className="v5-reveal-cta"
+                    disabled={claimingReveal}
+                    onClick={() => void claimWeeklyReveal()}
+                  >
+                    {claimingReveal ? 'Revealing…' : 'Reveal 1 Free'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="v5-reveal-cta is-secondary"
+                    onClick={() => setUpgradeTierOpen(true)}
+                  >
+                    24h Pass · See All
+                  </button>
+                )}
+              </div>
+            )}
             <div className="likes-grid">
-              {visibleLikes.map(person => (
+              {visibleLikes.map(person => {
+                const cardUnlocked = likesUnlocked || Boolean(person.is_weekly_reveal);
+                return (
                 <article
                   key={person.id}
-                  className={`likes-portrait-card${!likesUnlocked ? ' is-blurred' : ''}`}
-                  style={!likesUnlocked ? { cursor: 'pointer' } : undefined}
-                  onClick={!likesUnlocked ? () => setUpgradeTierOpen(true) : undefined}
+                  className={`likes-portrait-card${!cardUnlocked ? ' is-blurred' : ''}${person.is_weekly_reveal && !likesUnlocked ? ' is-weekly-revealed' : ''}`}
+                  style={!cardUnlocked ? { cursor: 'pointer' } : undefined}
+                  onClick={!cardUnlocked ? () => setUpgradeTierOpen(true) : undefined}
                 >
                   {person.avatar_url && !brokenImages[person.id] ? (
                     <Image unoptimized={!isOptimizableImageUrl(person.avatar_url)} width={800} height={1000}
                       src={person.avatar_url}
-                      alt={likesUnlocked ? `${person.display_name}, ${person.age}` : 'Blurred admirer portrait'}
+                      alt={cardUnlocked ? `${person.display_name}, ${person.age}` : 'Blurred admirer portrait'}
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
                       style={{ cursor: 'pointer' }}
-                      onClick={() => (likesUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true))}
+                      onClick={() => (cardUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true))}
                       onError={() =>
                         setBrokenImages(current => ({ ...current, [person.id]: true }))
                       }
@@ -655,19 +721,23 @@ export default function NotificationsPage() {
                   ) : (
                     <span
                       className="swipe-card-monogram"
-                      onClick={() => (likesUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true))}
+                      onClick={() => (cardUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true))}
                       style={{ cursor: 'pointer' }}
                     >
-                      {likesUnlocked ? person.display_name.slice(0, 1).toUpperCase() : '♥'}
+                      {cardUnlocked ? person.display_name.slice(0, 1).toUpperCase() : '♥'}
                     </span>
                   )}
                   <div className="likes-portrait-scrim" style={{ pointerEvents: 'none' }} />
                   <div className="likes-portrait-overlay">
                     <div className="swipe-status-pill" style={{ marginBottom: 6 }}>
                       <span className="swipe-active-dot" aria-hidden="true" />
-                      <span>{formatRelativeActive(person.last_active_at)}</span>
+                      <span>
+                        {person.is_weekly_reveal && !likesUnlocked
+                          ? 'Free Reveal'
+                          : formatRelativeActive(person.last_active_at)}
+                      </span>
                     </div>
-                    {likesUnlocked ? (
+                    {cardUnlocked ? (
                       <>
                         <button
                           type="button"
@@ -730,12 +800,13 @@ export default function NotificationsPage() {
                     )}
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
             {!likesUnlocked && (
               <div className="likes-upgrade-sticky">
                 <button type="button" onClick={() => setUpgradeTierOpen(true)}>
-                  See All Your Likes Now
+                  See All Likes · 24h Pass Available
                 </button>
               </div>
             )}

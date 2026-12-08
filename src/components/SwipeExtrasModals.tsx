@@ -2568,15 +2568,21 @@ type MembershipPrice = {
 };
 
 const FALLBACK_TIER_STARTING: Record<VeloTierId, string> = {
-  plus: 'KES290.00',
-  gold: 'KES484.50',
-  platinum: 'KES839.00',
+  plus: 'KES79.00',
+  gold: 'KES149.00',
+  platinum: 'KES249.00',
 };
 
 function formatPerWeekPrice(price?: MembershipDurationPrice): string {
   if (!price) return '';
   if (typeof price.displayAmount !== 'number' || !Number.isFinite(price.displayAmount)) {
     return price.formatted;
+  }
+  if (price.durationDays === 1) {
+    return `${price.formatted} · 24h`;
+  }
+  if (price.durationDays === 3) {
+    return `${price.formatted} · 3 days`;
   }
   const weeks = price.durationDays === 7 ? 1 : price.durationDays === 30 ? 4 : 26;
   const perWeek = price.displayAmount / weeks;
@@ -2593,6 +2599,8 @@ function formatPerWeekPrice(price?: MembershipDurationPrice): string {
 }
 
 function computeSavePercent(durations: MembershipDurationPrice[] | undefined, days: number): string {
+  if (days === 1) return 'Try tonight';
+  if (days === 3) return 'Fri–Sun';
   if (days === 7) return '';
   const weekly = durations?.find(item => item.durationDays === 7)?.displayAmount;
   const target = durations?.find(item => item.durationDays === days)?.displayAmount;
@@ -2607,7 +2615,7 @@ function computeSavePercent(durations: MembershipDurationPrice[] | undefined, da
 
 type CheckoutMethod = 'mpesa' | 'card' | 'airtel';
 
-const DURATION_LIST = [7, 30, 180] as const;
+const DURATION_LIST = [1, 3, 7, 30, 180] as const;
 
 export function TierPerksSheet({
   initialTier = 'gold',
@@ -2747,13 +2755,33 @@ export function TierPerksSheet({
   const current = tierDetails[tier];
   const currentPlan = plans.find(plan => plan.tier === tier);
   const selectedPrice = currentPlan?.durations.find(item => item.durationDays === duration);
-  const durationNames: Record<number, string> = { 7: '1 Week', 30: '1 Month', 180: '6 Months' };
-  const durationKickers: Record<number, string> = { 7: 'Popular', 30: '', 180: 'Best Value' };
+  const durationNames: Record<number, string> = {
+    1: '24h Pass',
+    3: 'Weekend Pass',
+    7: '1 Week',
+    30: '1 Month',
+    180: '6 Months',
+  };
+  const durationKickers: Record<number, string> = {
+    1: 'Micro-Pass',
+    3: 'Flexible',
+    7: 'Popular',
+    30: '',
+    180: 'Best Value',
+  };
 
   function selectDurationAndScroll(days: number) {
     setDuration(days);
     setCheckoutError('');
-    const idx = DURATION_LIST.indexOf(days as 7 | 30 | 180);
+    if (days === 1 || days === 3) {
+      void Promise.resolve(
+        createClient().rpc('log_funnel_event', {
+          p_event_type: 'micro_pass_selected',
+          p_meta: { tier, days },
+        })
+      ).catch(() => undefined);
+    }
+    const idx = DURATION_LIST.indexOf(days as 1 | 3 | 7 | 30 | 180);
     const track = carouselRef.current;
     if (!track || idx < 0) return;
     const card = track.children[idx] as HTMLElement | undefined;

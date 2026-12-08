@@ -818,7 +818,13 @@ export default function SettingsView({
           <div className="settings-row-stack">
             <span className="settings-row-label">Anti-Ghosting Quiet Folder</span>
             <span className="settings-row-sub">
-              Auto-tuck silent threads into Quiet after {settings.autoArchiveHours === 48 ? '48 hours' : '7 days'} of inactivity.
+              Auto-tuck silent threads into Quiet after{' '}
+              {settings.autoArchiveHours === 48
+                ? '48 hours'
+                : settings.autoArchiveHours === 72
+                  ? '72 hours'
+                  : '7 days'}{' '}
+              of inactivity.
             </span>
           </div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -827,14 +833,16 @@ export default function SettingsView({
                 aria-label="Quiet archive delay"
                 className="settings-inline-select"
                 value={String(settings.autoArchiveHours)}
-                onChange={e =>
+                onChange={e => {
+                  const val = Number(e.target.value);
                   onSettingsChange({
                     ...settings,
-                    autoArchiveHours: Number(e.target.value) === 168 ? 168 : 48,
-                  })
-                }
+                    autoArchiveHours: val === 168 ? 168 : val === 48 ? 48 : 72,
+                  });
+                }}
               >
                 <option value="48">48h</option>
+                <option value="72">72h</option>
                 <option value="168">7d</option>
               </select>
             )}
@@ -848,6 +856,40 @@ export default function SettingsView({
               }
             />
           </div>
+        </div>
+        <div className="settings-menu-row">
+          <div className="settings-row-stack">
+            <span className="settings-row-label">Quiet Hours (10 PM – 7 AM)</span>
+            <span className="settings-row-sub">
+              Pause low-urgency like alerts overnight while keeping matches, replies, and calls live.
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.quietHoursEnabled}
+            className={`velo-switch${settings.quietHoursEnabled ? ' on' : ''}`}
+            onClick={() =>
+              onSettingsChange({ ...settings, quietHoursEnabled: !settings.quietHoursEnabled })
+            }
+          />
+        </div>
+        <div className="settings-menu-row">
+          <div className="settings-row-stack">
+            <span className="settings-row-label">Speed Date Live Drop Alerts</span>
+            <span className="settings-row-sub">
+              Remind me before Thu &amp; Sun 8:00 PM EAT featured audio speed-dating windows.
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.speedDateReminder}
+            className={`velo-switch${settings.speedDateReminder ? ' on' : ''}`}
+            onClick={() =>
+              onSettingsChange({ ...settings, speedDateReminder: !settings.speedDateReminder })
+            }
+          />
         </div>
       </div>
 

@@ -92,10 +92,14 @@ export type VeloSettingsState = {
   membershipTier: 'free' | 'plus' | 'gold' | 'platinum';
   mutedMatchIds: string[];
   autoArchiveSilentChats: boolean;
-  autoArchiveHours: 48 | 168;
+  autoArchiveHours: 48 | 72 | 168;
   activeCapEnabled: boolean;
   trustedContactName: string;
   trustedContactPhone: string;
+  quietHoursEnabled: boolean;
+  quietHoursStart: number;
+  quietHoursEnd: number;
+  speedDateReminder: boolean;
 };
 
 export type VeloFriend = {
@@ -197,10 +201,14 @@ export const DEFAULT_SETTINGS: VeloSettingsState = {
   membershipTier: 'free',
   mutedMatchIds: [],
   autoArchiveSilentChats: true,
-  autoArchiveHours: 48,
+  autoArchiveHours: 72,
   activeCapEnabled: false,
   trustedContactName: '',
   trustedContactPhone: '',
+  quietHoursEnabled: true,
+  quietHoursStart: 22,
+  quietHoursEnd: 7,
+  speedDateReminder: false,
 };
 
 export const PREFS_STORAGE_KEY = 'velo_prefs_state_v1';
@@ -466,10 +474,20 @@ export function normalizeSettings(input: unknown): VeloSettingsState {
     membershipTier: tier,
     mutedMatchIds: toStringArray(src.mutedMatchIds, DEFAULT_SETTINGS.mutedMatchIds),
     autoArchiveSilentChats: toBooleanValue(src.autoArchiveSilentChats, DEFAULT_SETTINGS.autoArchiveSilentChats),
-    autoArchiveHours: src.autoArchiveHours === 168 ? 168 : 48,
+    autoArchiveHours: src.autoArchiveHours === 168 ? 168 : src.autoArchiveHours === 48 ? 48 : 72,
     activeCapEnabled: toBooleanValue(src.activeCapEnabled, DEFAULT_SETTINGS.activeCapEnabled),
     trustedContactName: toStringValue(src.trustedContactName, DEFAULT_SETTINGS.trustedContactName).slice(0, 60),
     trustedContactPhone: toStringValue(src.trustedContactPhone, DEFAULT_SETTINGS.trustedContactPhone).slice(0, 32),
+    quietHoursEnabled: toBooleanValue(src.quietHoursEnabled, DEFAULT_SETTINGS.quietHoursEnabled),
+    quietHoursStart:
+      typeof src.quietHoursStart === 'number' && Number.isFinite(src.quietHoursStart)
+        ? Math.min(23, Math.max(0, Math.round(src.quietHoursStart)))
+        : DEFAULT_SETTINGS.quietHoursStart,
+    quietHoursEnd:
+      typeof src.quietHoursEnd === 'number' && Number.isFinite(src.quietHoursEnd)
+        ? Math.min(23, Math.max(0, Math.round(src.quietHoursEnd)))
+        : DEFAULT_SETTINGS.quietHoursEnd,
+    speedDateReminder: toBooleanValue(src.speedDateReminder, DEFAULT_SETTINGS.speedDateReminder),
   };
 }
 

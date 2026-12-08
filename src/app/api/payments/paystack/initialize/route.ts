@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
     ? BOOST_AMOUNTS_MINOR[boostCount]
     : isSuperLikes
       ? SUPER_LIKE_AMOUNTS_MINOR[superLikesCount]
-      : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '7' | '30' | '180'];
+      : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '1' | '3' | '7' | '30' | '180'];
   const reference = `VELO_${isBoosts ? 'BOOST_' : isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: profile } = await admin.from('profiles').select('country_code').eq('id', user.id).maybeSingle();

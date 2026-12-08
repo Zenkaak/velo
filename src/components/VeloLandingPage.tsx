@@ -802,98 +802,26 @@ export default function VeloLandingPage() {
         </section>
       </main>
 
-      {/* Editorial Obsidian Footer */}
+      {/* Compact Single-Row Footer */}
       <footer className="lp-footer">
-        <div className="lp-container">
-          <div className="lp-footer-grid">
-            <div className="lp-footer-brand">
-              <Link href="/" className="lp-brand-link" aria-label="VELO Home">
-                <VeloLogo size="md" tone="light" />
-              </Link>
-              <p className="lp-footer-tagline">
-                Intentional dating worldwide. Live 3D verification, Tonight &amp; This Week IRL
-                windows, and curated city date spots built for real plans.
-              </p>
-              <div className="lp-footer-brand-actions">
-                <Link href="/auth" className="lp-footer-cta">
-                  Create free profile ↗
-                </Link>
-                <PWAInstallButton variant="closing" label="Install app" />
-              </div>
-            </div>
-
-            <div className="lp-footer-col">
-              <h2 className="lp-footer-heading">Explore</h2>
-              <ul className="lp-footer-list">
-                <li>
-                  <a href="#how-it-works">How it works</a>
-                </li>
-                <li>
-                  <a href="#date-spots">Curated date spots</a>
-                </li>
-                <li>
-                  <a href="#membership">Fairness &amp; Gold</a>
-                </li>
-                <li>
-                  <a href="#stories">Member notes</a>
-                </li>
-                <li>
-                  <a href="#faq">Questions &amp; FAQ</a>
-                </li>
-              </ul>
-            </div>
-
-            <div className="lp-footer-col">
-              <h2 className="lp-footer-heading">Member access</h2>
-              <ul className="lp-footer-list">
-                <li>
-                  <Link href="/auth">Create account</Link>
-                </li>
-                <li>
-                  <Link href="/auth?mode=signin">Sign in</Link>
-                </li>
-                <li>
-                  <Link href="/discover">Discovery deck</Link>
-                </li>
-                <li>
-                  <Link href="/matches">Matches &amp; invites</Link>
-                </li>
-              </ul>
-            </div>
-
-            <div className="lp-footer-col">
-              <h2 className="lp-footer-heading">Safety &amp; legal</h2>
-              <ul className="lp-footer-list">
-                <li>
-                  <Link href="/privacy">Privacy Policy</Link>
-                </li>
-                <li>
-                  <Link href="/terms">Terms &amp; Conditions</Link>
-                </li>
-                <li>
-                  <a href="#how-it-works">Live 3D verification</a>
-                </li>
-                <li>
-                  <a href="#how-it-works">Trusted contact check-ins</a>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="lp-footer-bottom">
-            <p className="lp-footer-meta">
-              <span>© 2026 VELO</span>
-              <span aria-hidden="true">·</span>
-              <span>18+ verified community</span>
-              <span aria-hidden="true">·</span>
-              <span>Available in 140+ countries</span>
-            </p>
-            <p className="lp-footer-meta">
-              <span>$0 Verified-Only filter</span>
-              <span aria-hidden="true">·</span>
-              <span>Unlimited worldwide distance</span>
-            </p>
-          </div>
+        <div className="lp-container lp-footer-inner">
+          <Link href="/" className="lp-brand-link" aria-label="VELO Home">
+            <VeloLogo size="sm" tone="light" />
+          </Link>
+          <nav className="lp-footer-links" aria-label="Footer">
+            <a href="#how-it-works">How it works</a>
+            <a href="#date-spots">Spots</a>
+            <a href="#membership">Membership</a>
+            <a href="#faq">FAQ</a>
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/auth?mode=signin">Sign in</Link>
+          </nav>
+          <p className="lp-footer-meta">
+            <span>© 2026 VELO</span>
+            <span aria-hidden="true">·</span>
+            <span>18+</span>
+          </p>
         </div>
       </footer>
     </div>

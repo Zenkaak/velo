@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -24,6 +24,29 @@ import {
   buildWhatsAppShareUrl,
   generateQuietThreadIcebreaker,
 } from '@/lib/social-helpers';
+import { inspectIncomingMessageSafety, type MessageSafetyTip } from '@/lib/safety-filter';
+
+type QueuedChatMessage = {
+  id: string;
+  body: string;
+  replyToId: string | null;
+};
+
+function isLikelyNetworkSendError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (!err || typeof err !== 'object') return false;
+  const maybeCode = (err as { code?: unknown }).code;
+  if (typeof maybeCode === 'string' && /^(42|22|23|PGRST)/i.test(maybeCode)) return false;
+  const msg =
+    err instanceof Error
+      ? err.message
+      : typeof (err as { message?: unknown }).message === 'string'
+        ? String((err as { message?: unknown }).message)
+        : '';
+  return /(failed to fetch|networkerror|network request failed|load failed|err_internet|timed out|timeout|aborted)/i.test(
+    msg
+  );
+}
 
 type Message = {
   id: string;
@@ -308,6 +331,30 @@ export default function ConversationPage() {
   }, [messages]);
 
   const [dmViewportHeight, setDmViewportHeight] = useState<string | null>(null);
+  const [queuedMessages, setQueuedMessages] = useState<QueuedChatMessage[]>([]);
+  const [flushingQueue, setFlushingQueue] = useState(false);
+  const [dismissedSafetyCodes, setDismissedSafetyCodes] = useState<string[]>([]);
+  const queuedMessagesRef = useRef<QueuedChatMessage[]>([]);
+  useEffect(() => {
+    queuedMessagesRef.current = queuedMessages;
+  }, [queuedMessages]);
+
+  const activeSafetyTip = useMemo<MessageSafetyTip | null>(() => {
+    if (!userId || messages.length === 0) return null;
+    const incoming = messages.filter(m => m.sender_id !== userId).slice(0, 4);
+    for (let i = 0; i < incoming.length; i += 1) {
+      const tip = inspectIncomingMessageSafety(incoming[i].body, i);
+      if (tip && !dismissedSafetyCodes.includes(tip.code)) {
+        return tip;
+      }
+    }
+    return null;
+  }, [messages, userId, dismissedSafetyCodes]);
+
+  const quickDateSpots = useMemo<CuratedDateSpot[]>(() => {
+    if (!person) return [];
+    return getCuratedSpotsForCity(person.city).spots.slice(0, 2);
+  }, [person]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return;
@@ -1264,7 +1311,20 @@ export default function ConversationPage() {
     const body = rawText.trim();
     if (!body || !userId) return;
     const replyTarget = replyingTo;
+    const safeReplyToId = replyTarget && !replyTarget.id.startsWith('temp-') ? replyTarget.id : null;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setError('');
+      if (clearComposer) {
+        setDraft('');
+        setReplyingTo(null);
+        broadcastTyping(false);
+      }
+      setQueuedMessages(curr => [...curr.slice(-19), { id: tempId, body, replyToId: safeReplyToId }]);
+      return;
+    }
+
     const optimistic: Message = {
       id: tempId,
       match_id: matchId,
@@ -1290,7 +1350,7 @@ export default function ConversationPage() {
           match_id: matchId,
           sender_id: userId,
           body,
-          reply_to_id: replyTarget && !replyTarget.id.startsWith('temp-') ? replyTarget.id : null,
+          reply_to_id: safeReplyToId,
         })
         .select('id, match_id, sender_id, body, reply_to_id, created_at')
         .single();
@@ -1311,6 +1371,10 @@ export default function ConversationPage() {
       );
     } catch (e) {
       setMessages(current => current.filter(m => m.id !== tempId));
+      if (isLikelyNetworkSendError(e)) {
+        setQueuedMessages(curr => [...curr.slice(-19), { id: tempId, body, replyToId: safeReplyToId }]);
+        return;
+      }
       if (clearComposer) {
         setDraft(body);
         if (replyTarget) setReplyingTo(replyTarget);
@@ -1318,6 +1382,68 @@ export default function ConversationPage() {
       setError(e instanceof Error ? e.message : 'Your message could not be sent.');
     }
   }
+
+  const flushQueuedMessages = useCallback(async () => {
+    if (!userId || !matchId || flushingQueue) return;
+    const pending = queuedMessagesRef.current;
+    if (pending.length === 0) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    setFlushingQueue(true);
+    setError('');
+    const supabase = createClient();
+    const remaining: QueuedChatMessage[] = [];
+    let hardError = '';
+
+    for (let i = 0; i < pending.length; i += 1) {
+      const item = pending[i];
+      try {
+        const { data, error: sendError } = await supabase
+          .from('messages')
+          .insert({
+            match_id: matchId,
+            sender_id: userId,
+            body: item.body,
+            reply_to_id: item.replyToId,
+          })
+          .select('id, match_id, sender_id, body, reply_to_id, created_at')
+          .single();
+        if (sendError) throw sendError;
+        const sent = data as Message;
+        setMessages(current => (current.some(m => m.id === sent.id) ? current : [...current, sent]));
+        void triggerPushNotification(
+          {
+            type: 'new_message',
+            match_id: matchId,
+            message_id: sent.id,
+            preview: sent.body,
+          },
+          accessTokenRef.current
+        );
+      } catch (e) {
+        if (isLikelyNetworkSendError(e)) {
+          remaining.push(...pending.slice(i));
+          break;
+        }
+        hardError = e instanceof Error ? e.message : 'A queued message could not be sent.';
+      }
+    }
+
+    setQueuedMessages(remaining);
+    if (hardError) setError(hardError);
+    setFlushingQueue(false);
+  }, [flushingQueue, matchId, userId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      if (queuedMessagesRef.current.length > 0) {
+        void flushQueuedMessages();
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [flushQueuedMessages]);
 
   function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2529,6 +2655,82 @@ export default function ConversationPage() {
         <p className="banner-error dm-error-banner" role="alert">
           {error}
         </p>
+      )}
+
+      {activeSafetyTip && person && (
+        <div className="v5-safety-tip-banner" role="note" aria-label="Safety reminder">
+          <div className="v5-safety-tip-copy">
+            <strong>🛡 {activeSafetyTip.title}</strong>
+            <span>{activeSafetyTip.body}</span>
+          </div>
+          <div className="v5-safety-tip-actions">
+            <button type="button" onClick={() => setReportOpen(true)}>
+              Report
+            </button>
+            <button
+              type="button"
+              className="is-muted"
+              onClick={() =>
+                setDismissedSafetyCodes(curr =>
+                  curr.includes(activeSafetyTip.code) ? curr : [...curr, activeSafetyTip.code]
+                )
+              }
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
+
+      {queuedMessages.length > 0 && person && (
+        <div className="v5-queued-bar" role="status" aria-live="polite">
+          <span>
+            {queuedMessages.length === 1
+              ? '1 message waiting for signal'
+              : `${queuedMessages.length} messages waiting for signal`}
+          </span>
+          <div className="v5-queued-actions">
+            <button
+              type="button"
+              disabled={flushingQueue}
+              onClick={() => void flushQueuedMessages()}
+            >
+              {flushingQueue ? 'Sending…' : 'Retry now'}
+            </button>
+            <button
+              type="button"
+              className="is-muted"
+              disabled={flushingQueue}
+              onClick={() => setQueuedMessages([])}
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+
+      {person && messages.length === 0 && dateInvites.length === 0 && quickDateSpots.length > 0 && !draft.trim() && (
+        <div className="v5-quick-date-strip" role="group" aria-label="One-tap micro-date ideas">
+          {quickDateSpots.map(spot => (
+            <button
+              key={spot.id}
+              type="button"
+              className="v5-opener-chip is-date"
+              onClick={() => {
+                setDraft(`Hey ${firstName}! Up for a quick ${spot.activity.toLowerCase()} at ${spot.name} (${spot.neighborhood}) this week?`);
+                composerRef.current?.focus();
+                void Promise.resolve(
+                  createClient().rpc('log_funnel_event', {
+                    p_event_type: 'micro_date_chip_used',
+                    p_meta: { spot: spot.name, city: person.city ?? null },
+                  })
+                ).catch(() => undefined);
+              }}
+            >
+              📍 {spot.activity} · {spot.name}
+            </button>
+          ))}
+        </div>
       )}
 
       {replyingTo && (

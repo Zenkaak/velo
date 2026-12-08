@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
     ? BOOST_AMOUNTS_MINOR[boostCount]
     : isSuperLikes
       ? SUPER_LIKE_AMOUNTS_MINOR[superLikesCount]
-      : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '7' | '30' | '180'];
+      : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '1' | '3' | '7' | '30' | '180'];
   const amountKes = Math.round(amountMinor / 100);
   const reference = `VELO_MPESA_${isBoosts ? 'BOOST_' : isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(supabaseUrl, serviceKey, {

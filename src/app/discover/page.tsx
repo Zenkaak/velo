@@ -71,6 +71,13 @@ import {
   SPEED_DATE_TOPICS,
   isSpeedDatePeakHour,
 } from '@/lib/social-helpers';
+import {
+  buildContextualOpeners,
+  getNextSpeedDateDrop,
+  isSaveDataOrSlowNetwork,
+  triggerHaptic,
+} from '@/lib/safety-filter';
+import { getCuratedSpotsForCity } from '@/lib/curated-date-spots';
 
 type Member = MemberProfileModalData & {
   age: number;
@@ -79,8 +86,12 @@ type Member = MemberProfileModalData & {
   city: string;
   bio: string;
   boosted?: boolean;
+  out_of_distance?: boolean;
+  out_of_age?: boolean;
   reply_badge?: string | null;
+  reply_rate_pct?: number | null;
   reliability_badge?: string | null;
+  vouch_count?: number;
   free_tonight_until?: string | null;
   free_tonight_vibe?: string | null;
   free_tonight_window?: string | null;
@@ -356,9 +367,18 @@ function DiscoverContent() {
   const [categoryLoading, setCategoryLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState('');
-  const [matchedChat, setMatchedChat] = useState<{ matchId: string; name: string; avatarUrl: string | null; myAvatarUrl: string | null } | null>(null);
+  const [matchedChat, setMatchedChat] = useState<{
+    matchId: string;
+    name: string;
+    city?: string | null;
+    sharedInterest?: string | null;
+    avatarUrl: string | null;
+    myAvatarUrl: string | null;
+  } | null>(null);
   const [matchMessageDraft, setMatchMessageDraft] = useState('');
   const [sendingMatchMessage, setSendingMatchMessage] = useState(false);
+  const hapticThresholdHitRef = useRef<'none' | 'like' | 'pass' | 'super'>('none');
+  const preloadedUrlsRef = useRef<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [likeToast, setLikeToast] = useState('');
   const likeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1609,15 +1629,30 @@ function DiscoverContent() {
     void audio.play().catch(() => setVoicePlayingId(null));
   }
 
-  // Preload next 2 cards' photos so swiping feels instantaneous
+  // Adaptive photo preloading: current card's next slide + next 3 profiles' lead photos
+  // (throttled automatically on Data Saver / slow-2g connections)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const urls = visibleMembers.slice(1, 3).flatMap(m => getMemberPhotos(m).slice(0, 2));
-    for (const url of urls) {
+    const lowBandwidth = isSaveDataOrSlowNetwork();
+    const depth = lowBandwidth ? 2 : 4;
+    const perCard = lowBandwidth ? 1 : 2;
+    const activePhotos = topCard ? getMemberPhotos(topCard) : [];
+    const nextSlideUrl = activePhotos.length > 1 ? activePhotos[(cardSlide + 1) % activePhotos.length] : null;
+    const upcomingUrls = visibleMembers.slice(1, depth).flatMap(m => getMemberPhotos(m).slice(0, perCard));
+    const queue = [nextSlideUrl, ...upcomingUrls].filter((u): u is string => Boolean(u));
+    for (const url of queue) {
+      if (preloadedUrlsRef.current.has(url)) continue;
+      preloadedUrlsRef.current.add(url);
+      if (preloadedUrlsRef.current.size > 80) {
+        const first = preloadedUrlsRef.current.values().next().value;
+        if (first) preloadedUrlsRef.current.delete(first);
+      }
       const img = new window.Image();
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
       img.src = url;
     }
-  }, [visibleMembers]);
+  }, [cardSlide, topCard, visibleMembers]);
 
   // Auto-load next batch from Postgres when fewer than 8 profiles remain in the current stack
   useEffect(() => {
@@ -1690,7 +1725,15 @@ function DiscoverContent() {
 
 
         if (res?.matched && res.match_id) {
-          setMatchedChat({ matchId: String(res.match_id), name: person.display_name, avatarUrl: person.avatar_url || null, myAvatarUrl: myProfile?.avatar_url || null });
+          triggerHaptic('match', settings.swipeHaptics);
+          setMatchedChat({
+            matchId: String(res.match_id),
+            name: person.display_name,
+            city: person.city || myProfile?.city || null,
+            sharedInterest: person.interests?.[0] ?? null,
+            avatarUrl: person.avatar_url || null,
+            myAvatarUrl: myProfile?.avatar_url || null,
+          });
           setMatchMessageDraft('');
           setActiveChatsCount(c => c + 1);
         }
@@ -1723,7 +1766,7 @@ function DiscoverContent() {
         pendingSwipeIds.current.delete(person.id);
       }
     },
-    [goldUnlocked, myProfile, openGoldPrompt, pinnedId, router]
+    [goldUnlocked, myProfile, openGoldPrompt, pinnedId, router, settings.swipeHaptics]
   );
 
   const pass = useCallback(
@@ -1817,6 +1860,7 @@ function DiscoverContent() {
   const triggerAnimatedSwipe = useCallback(
     (person: Member, action: 'pass' | 'like') => {
       if (swipeExit || pendingSwipeIds.current.has(person.id)) return;
+      triggerHaptic('swipe', settings.swipeHaptics);
       const dir = action === 'like' ? 'right' : 'left';
       setIsDragging(false);
       setSwipeExit({ id: person.id, dir });
@@ -1829,9 +1873,9 @@ function DiscoverContent() {
         } else {
           void pass(person.id);
         }
-      }, 200);
+      }, 210);
     },
-    [like, pass, swipeExit]
+    [like, pass, settings.swipeHaptics, swipeExit]
   );
 
   useEffect(() => {
@@ -1969,12 +2013,27 @@ function DiscoverContent() {
       g.lastY = dy * 0.22;
       setDragOffset(dx);
       setDragY(dy * 0.22);
+      if (dx > 78 && hapticThresholdHitRef.current !== 'like') {
+        hapticThresholdHitRef.current = 'like';
+        triggerHaptic('threshold', settings.swipeHaptics);
+      } else if (dx < -78 && hapticThresholdHitRef.current !== 'pass') {
+        hapticThresholdHitRef.current = 'pass';
+        triggerHaptic('threshold', settings.swipeHaptics);
+      } else if (Math.abs(dx) <= 64 && hapticThresholdHitRef.current !== 'none') {
+        hapticThresholdHitRef.current = 'none';
+      }
     } else if (g.axis === 'vertical_up') {
       const clampedY = Math.min(0, dy);
       g.lastX = dx * 0.25;
       g.lastY = clampedY;
       setDragOffset(dx * 0.25);
       setDragY(clampedY);
+      if (clampedY < -85 && hapticThresholdHitRef.current !== 'super') {
+        hapticThresholdHitRef.current = 'super';
+        triggerHaptic('threshold', settings.swipeHaptics);
+      } else if (clampedY >= -70 && hapticThresholdHitRef.current === 'super') {
+        hapticThresholdHitRef.current = 'none';
+      }
     }
   }
 
@@ -1990,12 +2049,14 @@ function DiscoverContent() {
 
     g.pointerId = null;
     g.axis = 'pending';
+    hapticThresholdHitRef.current = 'none';
     setIsDragging(false);
 
     if (axis === 'vertical_up') {
       setDragOffset(0);
       setDragY(0);
       if (dy < -85) {
+        triggerHaptic('swipe', settings.swipeHaptics);
         void like(person, undefined, 'Super Like');
       }
       return;
@@ -2014,6 +2075,7 @@ function DiscoverContent() {
     }
 
     if (tapZone) {
+      triggerHaptic('tap', settings.swipeHaptics);
       if (tapZone === 'prev') {
         setCardSlide(prev => (prev === 0 ? 0 : prev - 1));
       } else {
@@ -2341,7 +2403,17 @@ function DiscoverContent() {
                     className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'top5' ? ' active' : ''}`}
                     onClick={() => switchFeedTag('top5')}
                   >
-                    Top 5 Picks
+                    Top 5
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === 'deck' && feedTag === 'recent'}
+                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'recent' ? ' active' : ''}`}
+                    onClick={() => switchFeedTag('recent')}
+                  >
+                    <span className="swipe-pill-dot" aria-hidden="true" />
+                    Active
                   </button>
                   <button
                     type="button"
@@ -2361,7 +2433,7 @@ function DiscoverContent() {
                       switchFeedTag('hangouts');
                     }}
                   >
-                    Group Hangouts
+                    Hangouts
                   </button>
                   <button
                     type="button"
@@ -2384,16 +2456,6 @@ function DiscoverContent() {
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={viewMode === 'deck' && feedTag === 'recent'}
-                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'recent' ? ' active' : ''}`}
-                    onClick={() => switchFeedTag('recent')}
-                  >
-                    <span className="swipe-pill-dot" aria-hidden="true" />
-                    Active Now
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
                     aria-selected={viewMode === 'grid'}
                     className={`swipe-mode-pill${viewMode === 'grid' ? ' active' : ''}`}
                     onClick={() => setViewMode('grid')}
@@ -2402,7 +2464,7 @@ function DiscoverContent() {
                   </button>
                 </div>
                 {isDarkStage && (
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  <div className="v5-topbar-actions">
                     {settings.activeCapEnabled && (
                       <Link href="/matches" className="v4-active-cap-pill" title="Active 5 Focus limit">
                         Focus {activeChatsCount}/5
@@ -2410,26 +2472,29 @@ function DiscoverContent() {
                     )}
                     <button
                       type="button"
-                      className={`ft-bar-btn${isSpeedDatePeakHour().active ? ' is-peak' : ''}`}
+                      className={`ft-bar-btn v5-compact-action${isSpeedDatePeakHour().active ? ' is-peak' : ''}`}
                       aria-label="Peak-hour 3-minute audio speed date"
+                      title="3-Min Audio Speed Date"
                       onClick={() => setSpeedDateOpen(true)}
                     >
-                      <span>🎙 Speed Date</span>
+                      <span aria-hidden="true">🎙</span>
+                      <span className="v5-action-label-desktop">Speed Date</span>
                     </button>
                     <button
                       type="button"
-                      className={`ft-bar-btn${freeTonightActive ? ' active' : ''}`}
+                      className={`ft-bar-btn v5-compact-action${freeTonightActive ? ' active' : ''}`}
                       aria-label="Free This Week or Tonight IRL status"
                       aria-expanded={freeTonightOpen}
                       onClick={() => setFreeTonightOpen(curr => !curr)}
                     >
+                      <span className={`v5-status-dot${freeTonightActive ? ' is-on' : ''}`} aria-hidden="true" />
                       <span>
                         {freeTonightActive
                           ? freeTonightWindow === 'week'
-                            ? 'Week · On'
+                            ? 'Week'
                             : freeTonightWindow === 'weekend'
-                              ? 'Weekend · On'
-                              : 'Tonight · On'
+                              ? 'Wknd'
+                              : 'Tonight'
                           : 'Free IRL'}
                       </span>
                     </button>
@@ -2440,7 +2505,7 @@ function DiscoverContent() {
                       title={boostActive ? 'Boost active now' : boostCredits > 0 ? `Activate Boost (${boostCredits} left)` : 'Get more views with Boost'}
                       onClick={() => setBoostOpen(true)}
                     >
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                         <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
                       </svg>
                     </button>
@@ -2652,7 +2717,49 @@ function DiscoverContent() {
                   {matchedChat.avatarUrl ? <Image src={matchedChat.avatarUrl} alt={matchedChat.name} fill sizes="112px" /> : <span>{matchedChat.name.slice(0,1).toUpperCase()}</span>}
                 </span>
               </div>
-              <label className="velo-match-message-label" htmlFor="velo-match-message">Send the first message</label>
+              <label className="velo-match-message-label" htmlFor="velo-match-message">Skip “Hey” — pick an opener or quick date idea</label>
+              <div className="v5-opener-chips" role="group" aria-label="Quick openers">
+                {buildContextualOpeners({
+                  firstName: matchedChat.name.split(' ')[0],
+                  sharedInterest: matchedChat.sharedInterest,
+                  city: matchedChat.city,
+                })
+                  .slice(0, 2)
+                  .map(line => (
+                    <button
+                      key={line}
+                      type="button"
+                      className="v5-opener-chip"
+                      onClick={() => setMatchMessageDraft(line)}
+                    >
+                      {line}
+                    </button>
+                  ))}
+                {(() => {
+                  const spot = getCuratedSpotsForCity(matchedChat.city || myProfile?.city).spots[0];
+                  if (!spot) return null;
+                  const text = `${spot.activity} at ${spot.name} (${spot.neighborhood}) this week?`;
+                  return (
+                    <button
+                      key={spot.id}
+                      type="button"
+                      className="v5-opener-chip is-date"
+                      onClick={() => {
+                        setMatchMessageDraft(text);
+                        void Promise.resolve(
+                          createClient().rpc('log_funnel_event', {
+                            p_event_type: 'micro_date_chip_used',
+                            p_target_id: matchedChat.matchId,
+                            p_meta: { source: 'match_modal', spot: spot.name },
+                          })
+                        ).catch(() => undefined);
+                      }}
+                    >
+                      ☕ {spot.name} · {spot.neighborhood}
+                    </button>
+                  );
+                })()}
+              </div>
               <textarea
                 id="velo-match-message"
                 className="velo-match-message-input"
@@ -2848,7 +2955,7 @@ function DiscoverContent() {
           </div>
         ) : viewMode === 'deck' && topCard ? (
           <>
-            {!exploreTag && feedTag === 'foryou' && activeTopPicks.length > 0 && (
+            {!exploreTag && feedTag === 'top5' && activeTopPicks.length > 0 && (
               <div className="discover-top-picks-strip" aria-label="Today's Top 5 Picks">
                 <span className="discover-top-picks-label">Top 5</span>
                 {activeTopPicks.slice(0, 5).map(pick => (
@@ -2892,7 +2999,7 @@ function DiscoverContent() {
                       opacity: 0.55 + swipeProgress * 0.45,
                       transition: isDragging
                         ? 'none'
-                        : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
+                        : 'transform 320ms cubic-bezier(0.22, 1.12, 0.36, 1), opacity 220ms ease',
                     }}
                   >
                     <Image unoptimized={!isOptimizableImageUrl(nextCard.avatar_url)} width={1200} height={1200} src={nextCard.avatar_url} alt="" referrerPolicy="no-referrer" />
@@ -2905,14 +3012,16 @@ function DiscoverContent() {
                   style={{
                     transform:
                       activeExitDir === 'right'
-                        ? 'translate3d(130%, 26px, 0) rotate(18deg)'
+                        ? 'translate3d(134%, 22px, 0) rotate(19deg)'
                         : activeExitDir === 'left'
-                          ? 'translate3d(-130%, 26px, 0) rotate(-18deg)'
-                          : `translate3d(${dragOffset}px, ${dragY + Math.abs(dragOffset) * 0.04}px, 0) rotate(${dragOffset * 0.042}deg)`,
+                          ? 'translate3d(-134%, 22px, 0) rotate(-19deg)'
+                          : `translate3d(${dragOffset}px, ${dragY + Math.abs(dragOffset) * 0.036}px, 0) rotate(${dragOffset * 0.044}deg)`,
                     opacity: activeExitDir ? 0 : 1,
                     transition: isDragging
                       ? 'none'
-                      : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
+                      : activeExitDir
+                        ? 'transform 220ms cubic-bezier(0.32, 0, 0.67, 0), opacity 190ms ease'
+                        : 'transform 340ms cubic-bezier(0.22, 1.14, 0.36, 1), opacity 200ms ease',
                     touchAction: 'pan-y',
                   }}
                   onPointerDown={onPointerDown}
@@ -2952,7 +3061,13 @@ function DiscoverContent() {
                       </div>
                     </div>
                   ) : currentCardPhoto && !brokenImages[`${topCard.id}-${cardSlide}`] ? (
-                    <Image unoptimized={!isOptimizableImageUrl(currentCardPhoto)} width={1200} height={1200}
+                    <Image
+                      key={`${topCard.id}-slide-${cardSlide % Math.max(1, topPhotos.length)}`}
+                      className="v5-card-photo-fade"
+                      unoptimized={!isOptimizableImageUrl(currentCardPhoto)}
+                      width={1200}
+                      height={1200}
+                      priority
                       src={currentCardPhoto}
                       alt={`${topCard.display_name} photo ${cardSlide + 1}`}
                       draggable={false}
@@ -2972,6 +3087,40 @@ function DiscoverContent() {
                       <span key={idx} className={cardSlide === idx ? 'active' : ''} />
                     ))}
                   </div>
+
+                  {!isExploreSheet &&
+                    !isUnlimitedDistance(prefs.maxDistance) &&
+                    ((topCard.out_of_distance ??
+                      (typeof topCard.distance_km === 'number' &&
+                        Number.isFinite(topCard.distance_km) &&
+                        topCard.distance_km > maxDistanceToKm(prefs.maxDistance, settings.distanceUnit))) ||
+                      topCard.out_of_age ||
+                      topCard.age < prefs.ageMin ||
+                      topCard.age > prefs.ageMax) && (
+                      <button
+                        type="button"
+                        className="v5-expanded-range-pill"
+                        onClick={e => {
+                          e.stopPropagation();
+                          setPrefsOpen(true);
+                          void Promise.resolve(
+                            createClient().rpc('log_funnel_event', {
+                              p_event_type: 'range_banner_adjusted',
+                            })
+                          ).catch(() => undefined);
+                        }}
+                      >
+                        <span>
+                          Expanded beyond your{' '}
+                          {topCard.out_of_distance ||
+                          (typeof topCard.distance_km === 'number' &&
+                            topCard.distance_km > maxDistanceToKm(prefs.maxDistance, settings.distanceUnit))
+                            ? `${prefs.maxDistance} ${settings.distanceUnit} radius`
+                            : 'age range'}
+                        </span>
+                        <strong>Adjust</strong>
+                      </button>
+                    )}
 
                   <div className="swipe-card-tap-zones" aria-label="Cycle profile photos and highlights">
                     <button
@@ -3147,17 +3296,52 @@ function DiscoverContent() {
                               topCard.profile_extras?.verificationEngine === 'mediapipe_face_landmarker')) && (
                             <VerifiedBadge />
                           )}
+                          {(topCard.vouch_count ?? topCard.approved_vouches?.length ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              className="v5-vouch-pill"
+                              title="Read real friend vouches"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setDetailMember(topCard);
+                              }}
+                            >
+                              ✓ Vouched · {topCard.vouch_count ?? topCard.approved_vouches?.length}
+                            </button>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          className="swipe-info-btn"
-                          aria-label={`Open full profile for ${topCard.display_name}`}
-                          onClick={() => setDetailMember(topCard)}
-                        >
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6">
-                            <path d="M12 19V5M5 12l7-7 7 7" />
-                          </svg>
-                        </button>
+                        <div className="v5-card-right-actions">
+                          {!isExploreSheet && (
+                            <button
+                              type="button"
+                              className="v5-react-photo-btn"
+                              aria-label={`React to ${topCard.display_name}'s photo ${cardSlide + 1}`}
+                              title="Reply to this specific slide"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setImpressionPerson(topCard);
+                                setImpressionContext(
+                                  cardSlide % 3 === 1 && topCard.profile_extras?.prompt3Answer
+                                    ? `Replying to Prompt: ${topCard.profile_extras.prompt3Title || 'Highlight'}`
+                                    : `Replying to Photo #${(cardSlide % Math.max(1, topPhotos.length)) + 1}`
+                                );
+                                setImpressionDraft('');
+                              }}
+                            >
+                              ✦
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="swipe-info-btn"
+                            aria-label={`Open full profile for ${topCard.display_name}`}
+                            onClick={() => setDetailMember(topCard)}
+                          >
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6">
+                              <path d="M12 19V5M5 12l7-7 7 7" />
+                            </svg>
+                          </button>
+                        </div>
                       </div>
 
                       {!detailsOpen && Array.isArray(topCard.match_reasons) && topCard.match_reasons.length > 0 && (
@@ -3212,28 +3396,33 @@ function DiscoverContent() {
                           </div>
                           {!isExploreSheet && (
                             <div className="swipe-card-chips">
-                              <span className="swipe-card-chip accent">{topCard.city}</span>
-                              <span className="swipe-card-chip tabular-nums">
-                                {formatDistanceLabel(topCard.distance_km, settings.distanceUnit)}
+                              <span className="swipe-card-chip accent">
+                                {topCard.city}
+                                {typeof topCard.distance_km === 'number' && Number.isFinite(topCard.distance_km)
+                                  ? ` · ${formatDistanceLabel(topCard.distance_km, settings.distanceUnit)}`
+                                  : ''}
                               </span>
-                              {topPhotos.length > 1 && (
-                                <span className="swipe-card-chip tabular-nums">
-                                  📷 {topPhotos.length} photos
-                                </span>
-                              )}
-                              {feedTag === 'astrology' && zodiacBadge && (
+                              {feedTag === 'astrology' && zodiacBadge ? (
                                 <span className="swipe-card-chip">{zodiacBadge}</span>
-                              )}
-                              {feedTag === 'music' && topCard.profile_extras?.topArtists && (
+                              ) : feedTag === 'music' && topCard.profile_extras?.topArtists ? (
                                 <span className="swipe-card-chip">{topCard.profile_extras.topArtists}</span>
+                              ) : (
+                                (topCard.interests ?? []).slice(0, 2).map(interest => (
+                                  <span key={interest} className="swipe-card-chip">{interest}</span>
+                                ))
                               )}
-                              {(topCard.interests ?? []).slice(0, 2).map(interest => (
-                                <span key={interest} className="swipe-card-chip">{interest}</span>
-                              ))}
                             </div>
                           )}
                           {topCard.approved_vouches && topCard.approved_vouches.length > 0 && (
-                            <div className="v4-card-vouch" onClick={() => setDetailMember(topCard)}>
+                            <div
+                              className="v4-card-vouch"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setImpressionPerson(topCard);
+                                setImpressionContext(`Replying to ${topCard.approved_vouches![0].friend_name}'s vouch`);
+                                setImpressionDraft('');
+                              }}
+                            >
                               <span>
                                 “{topCard.approved_vouches[0].quote}” — {topCard.approved_vouches[0].friend_name}
                               </span>
@@ -3242,15 +3431,46 @@ function DiscoverContent() {
                         </>
                       ) : cardSlide % 3 === 1 ? (
                         <>
-                          <div className="swipe-section-block">
-                            <span className="swipe-section-kicker">Basics &amp; Lifestyle</span>
-                          </div>
+                          {topCard.profile_extras?.prompt3Answer || topCard.profile_extras?.photoPromptCaption || topCard.profile_extras?.currentlyInto ? (
+                            <div className="v5-inline-prompt-card">
+                              <span className="swipe-section-kicker">
+                                {topCard.profile_extras?.prompt3Answer
+                                  ? topCard.profile_extras.prompt3Title || 'Profile prompt'
+                                  : topCard.profile_extras?.photoPromptCaption
+                                    ? topCard.profile_extras.photoPromptTitle || 'Snapshot story'
+                                    : 'Currently into'}
+                              </span>
+                              <p className="v5-inline-prompt-quote">
+                                “{topCard.profile_extras?.prompt3Answer || topCard.profile_extras?.photoPromptCaption || topCard.profile_extras?.currentlyInto}”
+                              </p>
+                              <button
+                                type="button"
+                                className="swipe-inline-reply-btn"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  setImpressionPerson(topCard);
+                                  setImpressionContext(
+                                    `Replying to Prompt: ${topCard.profile_extras?.prompt3Title || topCard.profile_extras?.photoPromptTitle || 'Currently into'}`
+                                  );
+                                  setImpressionDraft('');
+                                }}
+                              >
+                                React to this ✈
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="swipe-section-block">
+                              <span className="swipe-section-kicker">Basics &amp; Lifestyle</span>
+                            </div>
+                          )}
                           <div className="swipe-card-chips">
                             {topCard.profile_extras?.jobTitle && <span className="swipe-card-chip accent">{topCard.profile_extras.jobTitle}</span>}
                             {topCard.profile_extras?.zodiac && <span className="swipe-card-chip">{topCard.profile_extras.zodiac}</span>}
-                            {topCard.profile_extras?.listening && <span className="swipe-card-chip">{topCard.profile_extras.listening}</span>}
                             {topCard.profile_extras?.height && <span className="swipe-card-chip">{topCard.profile_extras.height}</span>}
-                            {(topCard.interests ?? []).slice(0, 3).map(interest => <span key={interest} className="swipe-card-chip">{interest}</span>)}
+                            {!topCard.profile_extras?.jobTitle &&
+                              (topCard.interests ?? []).slice(0, 2).map(interest => (
+                                <span key={interest} className="swipe-card-chip">{interest}</span>
+                              ))}
                           </div>
                         </>
                       ) : (
@@ -3649,6 +3869,25 @@ function DiscoverContent() {
                 )}
               </div>
 
+              <div className="v5-opener-chips is-dark" role="group" aria-label="Suggested openers">
+                {buildContextualOpeners({
+                  firstName: impressionPerson.display_name.split(' ')[0],
+                  context: impressionContext,
+                  sharedInterest: impressionPerson.interests?.[0],
+                  city: impressionPerson.city,
+                  promptAnswer: impressionPerson.profile_extras?.prompt3Answer,
+                }).map(suggestion => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    className="v5-opener-chip"
+                    onClick={() => setImpressionDraft(suggestion)}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+
               <form
                 className="impression-composer"
                 onSubmit={event => {
@@ -3668,6 +3907,15 @@ function DiscoverContent() {
                         p_target_context: ctx || null,
                       });
                       if (sendError) throw sendError;
+                      if (ctx) {
+                        void Promise.resolve(
+                          createClient().rpc('log_funnel_event', {
+                            p_event_type: 'prompt_reaction_sent',
+                            p_target_id: target.id,
+                            p_meta: { context: ctx.slice(0, 60) },
+                          })
+                        ).catch(() => undefined);
+                      }
                       setImpressionsLeft(Number((data as { remaining?: number } | null)?.remaining ?? 0));
                       setImpressionPerson(null);
                       setImpressionDraft('');
@@ -3982,10 +4230,40 @@ function DiscoverContent() {
                 </p>
               )}
 
-              {speedDateStage === 'idle' && (
+              {speedDateStage === 'idle' && (() => {
+                const drop = getNextSpeedDateDrop(new Date(nowTs));
+                return (
                 <div className="v4-speeddate-body">
+                  <div className={`v5-drop-schedule-card${drop.isLive ? ' is-live' : ''}`}>
+                    <div>
+                      <strong>{drop.label}</strong>
+                      <small>{drop.countdown} · Featured: {drop.nextDropLabel}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className={`v5-remind-btn${settings.speedDateReminder ? ' active' : ''}`}
+                      onClick={() => {
+                        const nextVal = !settings.speedDateReminder;
+                        const nextSettings = { ...settings, speedDateReminder: nextVal };
+                        setSettings(nextSettings);
+                        if (memberIdRef.current) {
+                          void patchMemberSettings(createClient(), memberIdRef.current, {
+                            settings: nextSettings,
+                          }).catch(() => undefined);
+                        }
+                        void Promise.resolve(
+                          createClient().rpc('log_funnel_event', {
+                            p_event_type: 'speed_date_reminder_toggled',
+                            p_meta: { enabled: nextVal },
+                          })
+                        ).catch(() => undefined);
+                      }}
+                    >
+                      {settings.speedDateReminder ? '✓ Reminded' : 'Remind me'}
+                    </button>
+                  </div>
                   <p className="report-lead">
-                    Skip 3 days of awkward small talk. Get paired live with a compatible member for a crisp 3-minute audio call — keep the match or pass cleanly when the timer ends.
+                    Skip 3 days of awkward small talk. Get paired live with a compatible member for a crisp 3-minute audio call — photos stay blurred until you both choose to match.
                   </p>
                   <div className="v4-speeddate-topics" role="group" aria-label="Conversation topic">
                     {SPEED_DATE_TOPICS.map(topic => (
@@ -4011,13 +4289,22 @@ function DiscoverContent() {
                       type="button"
                       className="btn-dark-pill"
                       disabled={speedDateBusy}
-                      onClick={() => void enterSpeedDateQueue()}
+                      onClick={() => {
+                        void Promise.resolve(
+                          createClient().rpc('log_funnel_event', {
+                            p_event_type: 'speed_date_joined',
+                            p_meta: { topic: speedDateTopic, live: drop.isLive },
+                          })
+                        ).catch(() => undefined);
+                        void enterSpeedDateQueue();
+                      }}
                     >
-                      {speedDateBusy ? 'Joining lounge…' : 'Enter 3-Min Lounge'}
+                      {speedDateBusy ? 'Joining lounge…' : drop.isLive ? 'Join Live Drop' : 'Enter 3-Min Lounge'}
                     </button>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {speedDateStage === 'waiting' && (
                 <div className="v4-speeddate-waiting">

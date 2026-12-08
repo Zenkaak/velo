@@ -22,6 +22,7 @@ import { isOptimizableImageUrl, optimizePhotoFile } from '@/lib/image-optimize';
 import { VOICE_INTROS_BUCKET, formatVoiceDuration, isSafeAudioUrl } from '@/lib/chat-media';
 import { applyAppearanceTheme } from '@/lib/theme';
 import { buildWhatsAppShareUrl } from '@/lib/social-helpers';
+import { computeBlobSha256 } from '@/lib/safety-filter';
 import type { HighlightPickerKey, InterestTabKey } from '@/components/InterestTabsSheet';
 import {
   DEFAULT_PREFS,
@@ -373,9 +374,18 @@ export default function ProfilePage() {
         : `${profile.id}/extras/${safeRandomId()}.${extension}`;
     const { data: uploaded, error: uploadError } = await supabase.storage
       .from('profile-photos')
-      .upload(path, prepared, { cacheControl: '3600', contentType: prepared.type, upsert: false });
+      .upload(path, prepared, { cacheControl: '604800', contentType: prepared.type, upsert: false });
     if (uploadError) throw uploadError;
     const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
+    void computeBlobSha256(prepared).then(hash => {
+      if (!hash) return;
+      void Promise.resolve(
+        supabase.rpc('register_profile_photo_hash', {
+          p_sha256: hash,
+          p_photo_url: publicData.publicUrl,
+        })
+      ).catch(() => undefined);
+    });
     return publicData.publicUrl;
   }
 
@@ -701,10 +711,19 @@ export default function ProfilePage() {
       const path = `${profile.id}/${safeRandomId()}.${extension}`;
       const { data: uploaded, error: uploadError } = await supabase.storage
         .from('profile-photos')
-        .upload(path, prepared, { cacheControl: '3600', contentType: prepared.type, upsert: false });
+        .upload(path, prepared, { cacheControl: '604800', contentType: prepared.type, upsert: false });
       if (uploadError) throw uploadError;
       const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
       const avatarUrl = publicData.publicUrl;
+      void computeBlobSha256(prepared).then(hash => {
+        if (!hash) return;
+        void Promise.resolve(
+          supabase.rpc('register_profile_photo_hash', {
+            p_sha256: hash,
+            p_photo_url: avatarUrl,
+          })
+        ).catch(() => undefined);
+      });
       const complete = Boolean(
         name.trim() && birthDate && gender && interestedIn && city.trim() && bio.trim() && avatarUrl
       );
@@ -748,10 +767,19 @@ export default function ProfilePage() {
         const path = `${profile.id}/${safeRandomId()}.${extension}`;
         const { data: uploaded, error: uploadError } = await supabase.storage
           .from('profile-photos')
-          .upload(path, prepared, { cacheControl: '3600', contentType: prepared.type, upsert: false });
+          .upload(path, prepared, { cacheControl: '604800', contentType: prepared.type, upsert: false });
         if (uploadError) throw uploadError;
         const { data: publicData } = supabase.storage.from('profile-photos').getPublicUrl(uploaded.path);
         avatarUrl = publicData.publicUrl;
+        void computeBlobSha256(prepared).then(hash => {
+          if (!hash) return;
+          void Promise.resolve(
+            supabase.rpc('register_profile_photo_hash', {
+              p_sha256: hash,
+              p_photo_url: avatarUrl,
+            })
+          ).catch(() => undefined);
+        });
       }
 
       const complete = Boolean(
