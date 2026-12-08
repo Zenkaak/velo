@@ -2357,41 +2357,104 @@ function DiscoverContent() {
             onOpenPrefs={() => setPrefsOpen(true)}
           />
         ) : (
-          <div className="swipe-topbar">
+          <div className={`swipe-topbar${viewMode !== 'explore' ? ' v6-swipe-topbar' : ''}`}>
             {viewMode !== 'explore' ? (
               <>
-                <button
-                  type="button"
-                  className="swipe-filter-btn"
-                  aria-label="Open My Preferences"
-                  onClick={() => setPrefsOpen(true)}
-                >
-                  <svg
-                    width="19"
-                    height="19"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <line x1="4" y1="6" x2="20" y2="6" />
-                    <circle cx="9" cy="6" r="2" fill="currentColor" />
-                    <line x1="4" y1="12" x2="20" y2="12" />
-                    <circle cx="15" cy="12" r="2" fill="currentColor" />
-                    <line x1="4" y1="18" x2="20" y2="18" />
-                    <circle cx="10" cy="18" r="2" fill="currentColor" />
-                  </svg>
-                  {hasFilters && <span className="swipe-filter-dot" aria-hidden="true" />}
-                </button>
-                <div className="swipe-mode-pills" role="tablist" aria-label="Discovery feeds">
+                <div className="v6-topbar-utility">
+                  <div className="v6-topbar-left">
+                    <button
+                      type="button"
+                      className="swipe-filter-btn v6-top-icon-btn"
+                      aria-label="Open My Preferences"
+                      onClick={() => setPrefsOpen(true)}
+                    >
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <line x1="4" y1="6" x2="20" y2="6" />
+                        <circle cx="9" cy="6" r="2" fill="currentColor" />
+                        <line x1="4" y1="12" x2="20" y2="12" />
+                        <circle cx="15" cy="12" r="2" fill="currentColor" />
+                        <line x1="4" y1="18" x2="20" y2="18" />
+                        <circle cx="10" cy="18" r="2" fill="currentColor" />
+                      </svg>
+                      {hasFilters && <span className="swipe-filter-dot" aria-hidden="true" />}
+                    </button>
+                    <span className="v6-topbar-wordmark" aria-hidden="true">
+                      VELO<span className="v6-wordmark-dot">.</span>
+                    </span>
+                  </div>
+
+                  {isDarkStage && (
+                    <div className="v5-topbar-actions v6-topbar-actions">
+                      {settings.activeCapEnabled && (
+                        <Link href="/matches" className="v4-active-cap-pill" title="Active 5 Focus limit">
+                          {activeChatsCount}/5
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        className={`ft-bar-btn v5-compact-action v6-speed-btn${isSpeedDatePeakHour().active ? ' is-peak' : ''}`}
+                        aria-label="Peak-hour 3-minute audio speed date"
+                        title="3-Min Audio Speed Date"
+                        onClick={() => setSpeedDateOpen(true)}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <rect x="9" y="2" width="6" height="12" rx="3" />
+                          <path d="M5 10a7 7 0 0 0 14 0" />
+                          <line x1="12" y1="17" x2="12" y2="22" />
+                        </svg>
+                        <span className="v5-action-label-desktop">Speed Date</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`ft-bar-btn v5-compact-action v6-irl-btn${freeTonightActive ? ' active' : ''}`}
+                        aria-label="Free This Week or Tonight IRL status"
+                        aria-expanded={freeTonightOpen}
+                        onClick={() => setFreeTonightOpen(curr => !curr)}
+                      >
+                        {freeTonightActive && (
+                          <span className="v5-status-dot is-on" aria-hidden="true" />
+                        )}
+                        <span>
+                          {freeTonightActive
+                            ? freeTonightWindow === 'week'
+                              ? 'This week'
+                              : freeTonightWindow === 'weekend'
+                                ? 'Weekend'
+                                : 'Tonight'
+                            : 'Free IRL'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`swipe-boost-btn v6-boost-btn${boostActive ? ' active' : ''}`}
+                        aria-label="Boost profile spotlight"
+                        title={boostActive ? 'Boost active now' : boostCredits > 0 ? `Activate Boost (${boostCredits} left)` : 'Get more views with Boost'}
+                        onClick={() => setBoostOpen(true)}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+                        </svg>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="swipe-mode-pills v6-feed-tabs" role="tablist" aria-label="Discovery feeds">
                   <button
                     type="button"
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'foryou'}
-                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'foryou' ? ' active' : ''}`}
+                    className={`swipe-mode-pill v6-feed-tab${viewMode === 'deck' && feedTag === 'foryou' ? ' active' : ''}`}
                     onClick={() => switchFeedTag('foryou')}
                   >
                     For You
@@ -2400,7 +2463,7 @@ function DiscoverContent() {
                     type="button"
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'top5'}
-                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'top5' ? ' active' : ''}`}
+                    className={`swipe-mode-pill v6-feed-tab${viewMode === 'deck' && feedTag === 'top5' ? ' active' : ''}`}
                     onClick={() => switchFeedTag('top5')}
                   >
                     Top 5
@@ -2409,17 +2472,16 @@ function DiscoverContent() {
                     type="button"
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'recent'}
-                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'recent' ? ' active' : ''}`}
+                    className={`swipe-mode-pill v6-feed-tab${viewMode === 'deck' && feedTag === 'recent' ? ' active' : ''}`}
                     onClick={() => switchFeedTag('recent')}
                   >
-                    <span className="swipe-pill-dot" aria-hidden="true" />
                     Active
                   </button>
                   <button
                     type="button"
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'doubledate'}
-                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'doubledate' ? ' active' : ''}`}
+                    className={`swipe-mode-pill v6-feed-tab${viewMode === 'deck' && feedTag === 'doubledate' ? ' active' : ''}`}
                     onClick={() => switchFeedTag('doubledate')}
                   >
                     Double Date
@@ -2428,7 +2490,7 @@ function DiscoverContent() {
                     type="button"
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'hangouts'}
-                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'hangouts' ? ' active' : ''}`}
+                    className={`swipe-mode-pill v6-feed-tab${viewMode === 'deck' && feedTag === 'hangouts' ? ' active' : ''}`}
                     onClick={() => {
                       switchFeedTag('hangouts');
                     }}
@@ -2439,7 +2501,7 @@ function DiscoverContent() {
                     type="button"
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'music'}
-                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'music' ? ' active' : ''}`}
+                    className={`swipe-mode-pill v6-feed-tab${viewMode === 'deck' && feedTag === 'music' ? ' active' : ''}`}
                     onClick={() => switchFeedTag('music')}
                   >
                     Music
@@ -2448,7 +2510,7 @@ function DiscoverContent() {
                     type="button"
                     role="tab"
                     aria-selected={viewMode === 'deck' && feedTag === 'astrology'}
-                    className={`swipe-mode-pill${viewMode === 'deck' && feedTag === 'astrology' ? ' active' : ''}`}
+                    className={`swipe-mode-pill v6-feed-tab${viewMode === 'deck' && feedTag === 'astrology' ? ' active' : ''}`}
                     onClick={() => switchFeedTag('astrology')}
                   >
                     Astrology
@@ -2457,60 +2519,12 @@ function DiscoverContent() {
                     type="button"
                     role="tab"
                     aria-selected={viewMode === 'grid'}
-                    className={`swipe-mode-pill${viewMode === 'grid' ? ' active' : ''}`}
+                    className={`swipe-mode-pill v6-feed-tab tabular-nums${viewMode === 'grid' ? ' active' : ''}`}
                     onClick={() => setViewMode('grid')}
                   >
                     Grid · {hasFilters || zodiacFilter !== 'All Signs' || feedRefreshing || prefsSaving ? visibleMembers.length : (totalAvailable || visibleMembers.length)}
                   </button>
                 </div>
-                {isDarkStage && (
-                  <div className="v5-topbar-actions">
-                    {settings.activeCapEnabled && (
-                      <Link href="/matches" className="v4-active-cap-pill" title="Active 5 Focus limit">
-                        Focus {activeChatsCount}/5
-                      </Link>
-                    )}
-                    <button
-                      type="button"
-                      className={`ft-bar-btn v5-compact-action${isSpeedDatePeakHour().active ? ' is-peak' : ''}`}
-                      aria-label="Peak-hour 3-minute audio speed date"
-                      title="3-Min Audio Speed Date"
-                      onClick={() => setSpeedDateOpen(true)}
-                    >
-                      <span aria-hidden="true">🎙</span>
-                      <span className="v5-action-label-desktop">Speed Date</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`ft-bar-btn v5-compact-action${freeTonightActive ? ' active' : ''}`}
-                      aria-label="Free This Week or Tonight IRL status"
-                      aria-expanded={freeTonightOpen}
-                      onClick={() => setFreeTonightOpen(curr => !curr)}
-                    >
-                      <span className={`v5-status-dot${freeTonightActive ? ' is-on' : ''}`} aria-hidden="true" />
-                      <span>
-                        {freeTonightActive
-                          ? freeTonightWindow === 'week'
-                            ? 'Week'
-                            : freeTonightWindow === 'weekend'
-                              ? 'Wknd'
-                              : 'Tonight'
-                          : 'Free IRL'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`swipe-boost-btn${boostActive ? ' active' : ''}`}
-                      aria-label="Boost profile spotlight"
-                      title={boostActive ? 'Boost active now' : boostCredits > 0 ? `Activate Boost (${boostCredits} left)` : 'Get more views with Boost'}
-                      onClick={() => setBoostOpen(true)}
-                    >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
-                      </svg>
-                    </button>
-                  </div>
-                )}
               </>
             ) : (
               <>

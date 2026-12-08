@@ -3,6 +3,7 @@ import { Figtree, Lora } from 'next/font/google';
 import Script from 'next/script';
 import PWABootstrap from '@/components/PWABootstrap';
 import PushNotificationBootstrap from '@/components/PushNotificationBootstrap';
+import PresenceBootstrap from '@/components/PresenceBootstrap';
 import ThemeBootstrap from '@/components/ThemeBootstrap';
 import './globals.css';
 import './velo-v5.css';
@@ -101,6 +102,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <ThemeBootstrap />
         <PWABootstrap />
         <PushNotificationBootstrap />
+        <PresenceBootstrap />
         {children}
       </body>
     </html>

@@ -39,6 +39,7 @@ import {
   triggerHaptic,
   type MessageSafetyTip,
 } from '@/lib/safety-filter';
+import { formatPresenceStatus, useOnlineUsers } from '@/lib/presence';
 
 type QueuedChatMessage = {
   id: string;
@@ -383,6 +384,9 @@ export default function ConversationPage() {
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const [swipeReply, setSwipeReply] = useState<{ id: string; dx: number; armed: boolean } | null>(null);
   const [unreadDivider, setUnreadDivider] = useState<{ firstMessageId: string; count: number } | null>(null);
+  const [expandedInvites, setExpandedInvites] = useState<Record<string, boolean>>({});
+  const [partnerLiveIso, setPartnerLiveIso] = useState<string | null>(null);
+  const onlineUsers = useOnlineUsers();
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -1197,6 +1201,7 @@ export default function ConversationPage() {
           );
           if (incoming.sender_id !== userId) {
             setPartnerTyping(false);
+            setPartnerLiveIso(new Date().toISOString());
             void supabase.from('conversation_reads').upsert(
               {
                 match_id: matchId,
@@ -1279,6 +1284,7 @@ export default function ConversationPage() {
           const readRow = payload.new as Partial<ConversationReadRow>;
           if (!readRow?.user_id || readRow.user_id === userId || !readRow.last_read_at) return;
           setPartnerLastReadAt(readRow.last_read_at);
+          setPartnerLiveIso(readRow.last_read_at);
         }
       )
       .on(
@@ -1308,6 +1314,9 @@ export default function ConversationPage() {
         const signal = payload as { senderId?: string; isTyping?: boolean } | null;
         if (!signal || signal.senderId === userId) return;
         setPartnerTyping(Boolean(signal.isTyping));
+        if (signal.isTyping) {
+          setPartnerLiveIso(new Date().toISOString());
+        }
         if (typingExpireRef.current !== null) {
           window.clearTimeout(typingExpireRef.current);
         }
@@ -2230,11 +2239,32 @@ export default function ConversationPage() {
     );
   }
 
+  const isPartnerRealtimeOnline = Boolean(person?.id && onlineUsers.has(person.id));
+  const partnerLastActiveIso = (() => {
+    const baseIso = person?.last_active_at ?? null;
+    if (!baseIso) return partnerLiveIso && isPartnerRealtimeOnline ? partnerLiveIso : null;
+    if (!partnerLiveIso) return baseIso;
+    return new Date(partnerLiveIso).getTime() > new Date(baseIso).getTime()
+      ? partnerLiveIso
+      : baseIso;
+  })();
+  const partnerPresence = formatPresenceStatus(
+    partnerLastActiveIso,
+    isPartnerRealtimeOnline || partnerTyping,
+    nowMs
+  );
+  const headerMetaTail = [person?.city, person?.is_verified ? 'Verified' : null]
+    .filter(Boolean)
+    .join(' · ');
   const headerSubtitle = partnerTyping
     ? 'Typing…'
     : isMuted
-      ? 'Muted'
-      : [person?.city, person?.is_verified ? 'Verified' : null].filter(Boolean).join(' · ') || 'View profile';
+      ? partnerPresence.isOnline
+        ? 'Online · Muted'
+        : 'Muted'
+      : partnerPresence.label
+        ? [partnerPresence.label, person?.city].filter(Boolean).join(' · ')
+        : headerMetaTail || 'View profile';
 
   const lastThreadMessage = messages.length > 0 ? messages[messages.length - 1] : null;
   const quietHours = lastThreadMessage
@@ -2286,25 +2316,43 @@ export default function ConversationPage() {
             onClick={() => setDetailOpen(true)}
             aria-label={`View ${person.display_name}'s full profile`}
           >
-            <span className="dm-header-avatar">
-              {person.avatar_url && !avatarBroken ? (
-                <Image
-                  unoptimized={!isOptimizableImageUrl(person.avatar_url)}
-                  width={120}
-                  height={120}
-                  src={person.avatar_url}
-                  alt={person.display_name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarBroken(true)}
-                />
-              ) : (
-                <span>{firstName.slice(0, 1).toUpperCase()}</span>
+            <span className="dm-header-avatar-wrap">
+              <span className="dm-header-avatar">
+                {person.avatar_url && !avatarBroken ? (
+                  <Image
+                    unoptimized={!isOptimizableImageUrl(person.avatar_url)}
+                    width={120}
+                    height={120}
+                    src={person.avatar_url}
+                    alt={person.display_name}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarBroken(true)}
+                  />
+                ) : (
+                  <span>{firstName.slice(0, 1).toUpperCase()}</span>
+                )}
+              </span>
+              {partnerPresence.isOnline && (
+                <span className="dm-avatar-presence-dot" aria-label="Online now" title="Online now" />
               )}
             </span>
             <span className="dm-header-copy">
               <span className="dm-header-name">{firstName}</span>
-              <span className={`dm-header-sub${partnerTyping ? ' is-typing' : ''}`}>
-                {headerSubtitle}
+              <span
+                className={`dm-header-sub${
+                  partnerTyping ? ' is-typing' : partnerPresence.isOnline ? ' is-online' : ''
+                }`}
+              >
+                {partnerTyping ? (
+                  'Typing…'
+                ) : partnerPresence.isOnline ? (
+                  <>
+                    <span className="dm-online-word">Online</span>
+                    {isMuted ? ' · Muted' : person.city ? ` · ${person.city}` : ''}
+                  </>
+                ) : (
+                  headerSubtitle
+                )}
               </span>
             </span>
           </button>
@@ -2502,6 +2550,12 @@ export default function ConversationPage() {
                     const isSender = invite.sender_id === userId;
                     const canRespond = !isSender && invite.status === 'pending';
                     const canCancel = isSender && invite.status === 'pending';
+                    const isClosedInvite =
+                      invite.status === 'cancelled' || invite.status === 'declined';
+                    const isExpanded = Boolean(expandedInvites[invite.id]);
+                    const statusLabel =
+                      invite.status.charAt(0).toUpperCase() + invite.status.slice(1);
+                    const compactTime = formatDateInviteTime(invite.proposed_at);
 
                     return (
                       <Fragment key={item.id}>
@@ -2510,17 +2564,74 @@ export default function ConversationPage() {
                             <span className="dm-day-chip">{formatDayChip(item.created_at)}</span>
                           </div>
                         )}
-                        <div
-                          className={`dm-date-card is-${invite.status}`}
-                          aria-label={`Date invite: ${invite.activity} at ${invite.place}`}
-                        >
-                        <div className="dm-date-card-head">
-                          <span>{invite.activity}</span>
-                          <span className={`dm-date-status is-${invite.status}`}>{invite.status}</span>
-                        </div>
-                        <p className="dm-date-place">{invite.place}</p>
-                        <p className="dm-date-when">{formatDateInviteTime(invite.proposed_at)}</p>
-                        {invite.note && <p className="dm-date-note">{invite.note}</p>}
+                        {isClosedInvite && !isExpanded ? (
+                          <div className="dm-date-compact-wrap">
+                            <button
+                              type="button"
+                              className={`dm-date-compact-row is-${invite.status}`}
+                              onClick={() =>
+                                setExpandedInvites(curr => ({ ...curr, [invite.id]: true }))
+                              }
+                              aria-expanded={false}
+                              aria-label={`${invite.activity} invite ${invite.status}. Tap to expand details.`}
+                            >
+                              <svg
+                                width="13"
+                                height="13"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                                <line x1="16" y1="2" x2="16" y2="6" />
+                                <line x1="8" y1="2" x2="8" y2="6" />
+                                <line x1="3" y1="10" x2="21" y2="10" />
+                              </svg>
+                              <span className="dm-date-compact-text">
+                                {invite.activity} ·{' '}
+                                <span className={`dm-date-status-text is-${invite.status}`}>
+                                  {statusLabel}
+                                </span>{' '}
+                                · {compactTime}
+                              </span>
+                              <span className="dm-date-compact-chev" aria-hidden="true">
+                                ▾
+                              </span>
+                            </button>
+                          </div>
+                        ) : (
+                          <div
+                            className={`dm-date-card is-compact is-${invite.status}`}
+                            aria-label={`Date invite: ${invite.activity} at ${invite.place}`}
+                          >
+                            <div className="dm-date-card-head">
+                              <span className="dm-date-kicker">
+                                {invite.activity}
+                                <span aria-hidden="true"> · </span>
+                                <span className={`dm-date-status-text is-${invite.status}`}>
+                                  {statusLabel}
+                                </span>
+                              </span>
+                              {isClosedInvite && (
+                                <button
+                                  type="button"
+                                  className="dm-date-collapse-btn"
+                                  onClick={() =>
+                                    setExpandedInvites(curr => ({ ...curr, [invite.id]: false }))
+                                  }
+                                  aria-label="Collapse invite details"
+                                >
+                                  Hide ▴
+                                </button>
+                              )}
+                            </div>
+                            <p className="dm-date-place">{invite.place}</p>
+                            <p className="dm-date-when tabular-nums">{compactTime}</p>
+                            {invite.note && <p className="dm-date-note">{invite.note}</p>}
 
                         {(canRespond || canCancel) && (
                           <div className="dm-date-actions">
@@ -2657,7 +2768,8 @@ export default function ConversationPage() {
                             </>
                           );
                         })()}
-                        </div>
+                          </div>
+                        )}
                       </Fragment>
                     );
                   }

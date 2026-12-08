@@ -19,6 +19,7 @@ import { formatChatMessagePreview } from '@/lib/chat-media';
 import { loadMemberSettings, patchMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 import { VeloMark } from '@/components/VeloLogo';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
+import { isUserOnline, useOnlineUsers } from '@/lib/presence';
 
 type MatchRow = { id: string; user_one: string; user_two: string; created_at: string };
 type Person = MemberProfileModalData & {
@@ -43,6 +44,7 @@ export default function MatchesPage() {
   const [matches, setMatches] = useState<MatchCard[]>([]);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
+  const onlineUsers = useOnlineUsers();
   const [busyBlock, setBusyBlock] = useState(false);
   const [busyUnmatch, setBusyUnmatch] = useState(false);
   const [error, setError] = useState('');
@@ -384,6 +386,11 @@ export default function MatchesPage() {
       : match.latestMessage?.body
         ? formatInboxMessageBody(match.latestMessage.body)
         : 'Say hello';
+    const partnerOnline = isUserOnline(
+      match.person.last_active_at,
+      onlineUsers.has(match.person.id),
+      nowMs
+    );
     return (
       <article
         className={`chat-thread-row${match.unreadCount > 0 ? ' is-unread' : ''}`}
@@ -409,6 +416,9 @@ export default function MatchesPage() {
               <span>{firstName.slice(0, 1).toUpperCase()}</span>
             )}
           </span>
+          {partnerOnline && (
+            <span className="chat-online-dot" aria-label="Online now" title="Online now" />
+          )}
         </Link>
 
         <div className="chat-thread-body">
@@ -420,6 +430,7 @@ export default function MatchesPage() {
             >
               {firstName}
             </button>
+            {partnerOnline && <span className="chat-inline-online">Online</span>}
             {match.unreadCount > 0 && (
               <span className="chat-unread-dot" aria-label={`${match.unreadCount} unread`} />
             )}
@@ -656,6 +667,11 @@ export default function MatchesPage() {
                     const ageHours = Math.max(0, (nowMs - new Date(match.created_at).getTime()) / 3_600_000);
                     const hoursLeft = Math.max(1, Math.ceil(72 - ageHours));
                     const showNudge = ageHours >= 24 && ageHours < 72;
+                    const matchOnline = isUserOnline(
+                      match.person.last_active_at,
+                      onlineUsers.has(match.person.id),
+                      nowMs
+                    );
                     return (
                     <div key={match.id} className="chat-match-card">
                       <Link href={`/messages/${match.id}`} className="chat-match-frame">
@@ -677,6 +693,9 @@ export default function MatchesPage() {
                           <span className="chat-match-initial">
                             {match.person.display_name.slice(0, 1).toUpperCase()}
                           </span>
+                        )}
+                        {matchOnline && (
+                          <span className="chat-match-online-dot" aria-label="Online now" title="Online now" />
                         )}
                         {showNudge && (
                           <span className="v5-match-nudge-badge tabular-nums" title="Say hello before this match goes quiet">
@@ -772,7 +791,6 @@ export default function MatchesPage() {
                     <span className="chat-thread-avatar is-blurred">
                       <Image unoptimized width={800} height={1000} src="/portraits/lady-2.jpg" alt="" />
                     </span>
-                    <span className="chat-online-dot" aria-hidden="true" />
                   </span>
                   <div className="chat-thread-body">
                     <div className="chat-thread-title-line">

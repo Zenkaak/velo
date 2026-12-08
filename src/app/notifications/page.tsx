@@ -8,11 +8,11 @@ import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import LikesFilterModal from '@/components/LikesFilterModal';
 import MemberProfileModal, {
-  formatRelativeActive,
   type MemberProfileModalData,
 } from '@/components/MemberProfileModal';
 import { TierPerksSheet } from '@/components/SwipeExtrasModals';
 import { loadMemberSettings, patchMemberSettings } from '@/lib/member-settings';
+import { formatPresenceStatus, useOnlineUsers } from '@/lib/presence';
 import { triggerPushNotification } from '@/lib/push-client';
 import { AlertsListSkeleton, LikesGridSkeleton } from '@/components/VeloLoader';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
@@ -113,6 +113,7 @@ export default function NotificationsPage() {
   const [weeklyReveal, setWeeklyReveal] = useState<WeeklyRevealState | null>(null);
   const [claimingReveal, setClaimingReveal] = useState(false);
   const [error, setError] = useState('');
+  const onlineUsers = useOnlineUsers();
 
   const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
 
@@ -445,56 +446,125 @@ export default function NotificationsPage() {
       return base.sort((a, b) => (a.distance_km ?? 9999) - (b.distance_km ?? 9999));
     }
     if (tab === 'online') {
-      return base.sort(
-        (a, b) =>
-          new Date(b.last_active_at ?? 0).getTime() - new Date(a.last_active_at ?? 0).getTime()
-      );
+      return base.sort((a, b) => {
+        const aOnline = Boolean(a.last_active_at) && onlineUsers.has(a.id) ? 1 : 0;
+        const bOnline = Boolean(b.last_active_at) && onlineUsers.has(b.id) ? 1 : 0;
+        if (bOnline !== aOnline) return bOnline - aOnline;
+        return new Date(b.last_active_at ?? 0).getTime() - new Date(a.last_active_at ?? 0).getTime();
+      });
     }
     return base;
-  }, [likesFilterActive, likesPrefs, myProfile, pendingLikes, settings.distanceUnit, tab]);
+  }, [likesFilterActive, likesPrefs, myProfile, onlineUsers, pendingLikes, settings.distanceUnit, tab]);
+
+  const headerCount = tab === 'alerts' ? unreadCount : pendingLikes.length;
+  const headerSubtitle =
+    tab === 'alerts'
+      ? unreadCount > 0
+        ? `${unreadCount} unread ${unreadCount === 1 ? 'update' : 'updates'}`
+        : 'You are all caught up'
+      : pendingLikes.length > 0
+        ? `${pendingLikes.length} ${pendingLikes.length === 1 ? 'person' : 'people'} liked your profile`
+        : 'People who like you appear here';
 
   return (
     <div className="member-shell">
       <MemberNav />
-      <main className="page-main page-main-narrow">
-        <div className="page-header" style={{ borderBottom: 0, paddingBottom: 4, marginBottom: 12 }}>
-          <div className="likes-title-row">
-            <h1>{tab === 'alerts' ? 'Alerts' : 'Likes'}</h1>
-            <span className="likes-count-pill tabular-nums">
-              {tab === 'alerts' ? unreadCount : pendingLikes.length}
-            </span>
+      <main className="page-main likes-v6-main">
+        <header className="likes-v6-header">
+          <div className="likes-v6-title-group">
+            <div className="likes-v6-title-row">
+              <h1>{tab === 'alerts' ? 'Alerts' : 'Likes'}</h1>
+              {headerCount > 0 && (
+                <span className="likes-v6-count tabular-nums" aria-label={`${headerCount} total`}>
+                  {headerCount}
+                </span>
+              )}
+            </div>
+            <p className="likes-v6-sub">{headerSubtitle}</p>
           </div>
-          {tab === 'alerts' ? (
-            unreadCount > 0 && (
-              <button type="button" className="btn-secondary" onClick={markAllRead}>
-                Mark read
-              </button>
-            )
-          ) : (
-            <button
-              type="button"
-              className={`likes-filter-btn${likesFilterActive ? ' active' : ''}`}
-              onClick={() => setLikesFilterOpen(true)}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                <line x1="4" y1="6" x2="20" y2="6" />
-                <circle cx="9" cy="6" r="2" fill="currentColor" />
-                <line x1="4" y1="12" x2="20" y2="12" />
-                <circle cx="15" cy="12" r="2" fill="currentColor" />
-                <line x1="4" y1="18" x2="20" y2="18" />
-                <circle cx="10" cy="18" r="2" fill="currentColor" />
-              </svg>
-              <span>{likesFilterActive ? 'Filtered' : 'Filter'}</span>
-            </button>
-          )}
-        </div>
 
-        <div className="likes-filter-row" role="tablist" aria-label="Filter likes and alerts">
+          <div className="likes-v6-header-actions">
+            {tab === 'alerts' ? (
+              unreadCount > 0 && (
+                <button
+                  type="button"
+                  className="likes-v6-action-btn"
+                  onClick={markAllRead}
+                >
+                  Mark all read
+                </button>
+              )
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={verifiedToggleBusy}
+                  aria-pressed={settings.photoVerifiedChat}
+                  className={`likes-v6-action-btn${settings.photoVerifiedChat ? ' is-active' : ''}`}
+                  onClick={() => void toggleVerifiedOnlyInbox()}
+                  title="Free safety filter: only receive likes from 3D-verified profiles"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                  <span className="likes-v6-action-label">Verified</span>
+                </button>
+                <button
+                  type="button"
+                  className={`likes-v6-action-btn${likesFilterActive ? ' is-active' : ''}`}
+                  onClick={() => setLikesFilterOpen(true)}
+                  aria-label="Filter likes"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <line x1="4" y1="6" x2="20" y2="6" />
+                    <circle cx="9" cy="6" r="2" fill="currentColor" />
+                    <line x1="4" y1="12" x2="20" y2="12" />
+                    <circle cx="15" cy="12" r="2" fill="currentColor" />
+                    <line x1="4" y1="18" x2="20" y2="18" />
+                    <circle cx="10" cy="18" r="2" fill="currentColor" />
+                  </svg>
+                  <span>{likesFilterActive ? 'Filtered' : 'Filter'}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </header>
+
+        <nav className="likes-v6-tabs" role="tablist" aria-label="Filter likes and alerts">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'all'}
+            className={`likes-v6-tab tabular-nums${tab === 'all' ? ' active' : ''}`}
+            onClick={() => setTab('all')}
+          >
+            All{pendingLikes.length > 0 ? ` · ${pendingLikes.length}` : ''}
+          </button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'type'}
-            className={tab === 'type' ? 'likes-filter-pill active' : 'likes-filter-pill'}
+            className={`likes-v6-tab${tab === 'type' ? ' active' : ''}`}
             onClick={() => setTab('type')}
           >
             Your Type
@@ -502,26 +572,17 @@ export default function NotificationsPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'all'}
-            className={tab === 'all' ? 'likes-filter-pill active tabular-nums' : 'likes-filter-pill tabular-nums'}
-            onClick={() => setTab('all')}
-          >
-            All Likes{pendingLikes.length > 0 ? ` · ${pendingLikes.length}` : ''}
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-selected={tab === 'recent'}
-            className={tab === 'recent' ? 'likes-filter-pill active' : 'likes-filter-pill'}
+            className={`likes-v6-tab${tab === 'recent' ? ' active' : ''}`}
             onClick={() => setTab('recent')}
           >
-            Most Recent
+            Recent
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'distance'}
-            className={tab === 'distance' ? 'likes-filter-pill active' : 'likes-filter-pill'}
+            className={`likes-v6-tab${tab === 'distance' ? ' active' : ''}`}
             onClick={() => setTab('distance')}
           >
             Distance
@@ -530,33 +591,21 @@ export default function NotificationsPage() {
             type="button"
             role="tab"
             aria-selected={tab === 'online'}
-            className={tab === 'online' ? 'likes-filter-pill active' : 'likes-filter-pill'}
+            className={`likes-v6-tab${tab === 'online' ? ' active' : ''}`}
             onClick={() => setTab('online')}
           >
-            Last Online
+            Online
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'alerts'}
-            className={
-              tab === 'alerts' ? 'likes-filter-pill active tabular-nums' : 'likes-filter-pill tabular-nums'
-            }
+            className={`likes-v6-tab tabular-nums${tab === 'alerts' ? ' active' : ''}`}
             onClick={() => setTab('alerts')}
           >
             Alerts{unreadCount > 0 ? ` · ${unreadCount}` : ''}
           </button>
-          <button
-            type="button"
-            disabled={verifiedToggleBusy}
-            aria-pressed={settings.photoVerifiedChat}
-            className={`likes-filter-pill v4-verified-filter-pill${settings.photoVerifiedChat ? ' active' : ''}`}
-            onClick={() => void toggleVerifiedOnlyInbox()}
-            title="Free safety filter: only receive likes and visibility from 3D-verified profiles"
-          >
-            {settings.photoVerifiedChat ? '✓ Verified-Only · Free' : 'Verified-Only · Free'}
-          </button>
-        </div>
+        </nav>
 
         {matchedBanner && (
           <div className="match-celebration-banner" role="status">
@@ -585,14 +634,19 @@ export default function NotificationsPage() {
           tab === 'alerts' ? <AlertsListSkeleton count={5} /> : <LikesGridSkeleton count={4} />
         ) : tab === 'alerts' ? (
           items.length ? (
-            <div className="notification-list">
+            <div className="likes-v6-alerts">
               {items.map(item => {
                 const actor = item.actor_id ? actors[item.actor_id] : undefined;
+                const isUnread = !item.read_at;
                 return (
                   <Link
-                    className={item.read_at ? 'notification-item' : 'notification-item unread'}
+                    className={`likes-v6-alert-row${isUnread ? ' is-unread' : ''}`}
                     href={
-                      item.notification_type === 'new_match' ? '/matches' : item.notification_type === 'new_like' ? '/notifications' : `/messages/${item.match_id}`
+                      item.notification_type === 'new_match'
+                        ? '/matches'
+                        : item.notification_type === 'new_like'
+                          ? '/notifications'
+                          : `/messages/${item.match_id}`
                     }
                     key={item.id}
                     onClick={() => {
@@ -605,230 +659,348 @@ export default function NotificationsPage() {
                       }
                     }}
                   >
-                    <div className="notification-avatar">
+                    <div className="likes-v6-alert-avatar">
                       {actor?.avatar_url && item.actor_id && !brokenImages[item.actor_id] ? (
-                        <Image unoptimized={!isOptimizableImageUrl(actor.avatar_url)} width={800} height={1000}
+                        <Image
+                          unoptimized={!isOptimizableImageUrl(actor.avatar_url)}
+                          width={120}
+                          height={120}
                           src={actor.avatar_url}
                           alt=""
                           loading="lazy"
                           decoding="async"
                           referrerPolicy="no-referrer"
                           onError={() =>
-                            item.actor_id && setBrokenImages(current => ({ ...current, [item.actor_id!]: true }))
+                            item.actor_id &&
+                            setBrokenImages(current => ({ ...current, [item.actor_id!]: true }))
                           }
                         />
                       ) : (
-                        actor?.display_name?.slice(0, 1).toUpperCase() ?? 'V'
+                        <span>{actor?.display_name?.slice(0, 1).toUpperCase() ?? 'V'}</span>
                       )}
                     </div>
-                    <div className="notification-copy">
+                    <div className="likes-v6-alert-copy">
                       <strong>
                         {item.notification_type === 'new_match'
-                          ? `You and ${actor?.display_name ?? 'someone'} liked each other`
+                          ? `You and ${actor?.display_name ?? 'someone'} matched`
                           : item.notification_type === 'new_like'
-                            ? actor?.display_name ? `${actor.display_name} liked your profile` : 'Someone liked your profile'
-                            : `${actor?.display_name ?? 'Someone'} sent you a message`}
+                            ? actor?.display_name
+                              ? `${actor.display_name} liked your profile`
+                              : 'Someone liked your profile'
+                            : `${actor?.display_name ?? 'Someone'} sent a message`}
                       </strong>
                       <span>
                         {item.notification_type === 'new_match'
-                          ? 'You have a new mutual match. Say hello.'
+                          ? 'Your private chat is open now.'
                           : item.notification_type === 'new_like'
-                            ? actor?.display_name ? 'View their profile in Likes.' : 'Open Likes to see your new admirer.'
+                            ? actor?.display_name
+                              ? 'View their profile in Likes.'
+                              : 'Open Likes to view your admirer.'
                             : 'Open your conversation to reply.'}
                       </span>
+                    </div>
+                    <div className="likes-v6-alert-meta">
                       <time dateTime={item.created_at} className="tabular-nums">
-                        {new Date(item.created_at).toLocaleString([], {
-                          dateStyle: 'medium',
-                          timeStyle: 'short',
+                        {new Date(item.created_at).toLocaleDateString([], {
+                          month: 'short',
+                          day: 'numeric',
                         })}
                       </time>
+                      {isUnread && <span className="likes-v6-unread-dot" aria-label="Unread" />}
                     </div>
-                    {!item.read_at && <span className="notification-unread-label">Unread</span>}
                   </Link>
                 );
               })}
             </div>
           ) : (
-            <div className="empty-state">
-              <h2>All quiet for now.</h2>
-              <p>When someone likes you, you match, or receive a message, you’ll find an alert here.</p>
-              <Link className="btn-dark-pill" href="/discover" style={{ maxWidth: 260, marginInline: 'auto' }}>
-                Discover More Profiles
+            <div className="likes-v6-empty">
+              <h2>All quiet for now</h2>
+              <p>When someone likes you, matches back, or sends a message, you’ll see it here.</p>
+              <Link className="likes-v6-primary-btn" href="/discover">
+                Discover profiles
               </Link>
             </div>
           )
         ) : visibleLikes.length ? (
           <>
             {!likesUnlocked && pendingLikes.length > 0 && (
-              <div className="v5-weekly-reveal-bar">
-                <div>
-                  <strong>
-                    {weeklyReveal?.available !== false
-                      ? '🎁 1 Free Weekly Reveal Ready'
-                      : '✨ Weekly Free Reveal Active'}
-                  </strong>
-                  <span>
-                    {weeklyReveal?.available !== false
-                      ? 'Unblur one real person who liked you this week — no subscription required.'
-                      : weeklyReveal?.next_available_at
-                        ? `Next free reveal unlocks ${new Date(weeklyReveal.next_available_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}.`
-                        : 'Your revealed admirer is unlocked below.'}
-                  </span>
-                </div>
+              <div
+                className={`likes-v6-reveal-strip${
+                  weeklyReveal?.available !== false ? ' is-ready' : ''
+                }`}
+              >
+                <p className="likes-v6-reveal-copy">
+                  {weeklyReveal?.available !== false ? (
+                    <>
+                      <strong>Free weekly reveal ready</strong>
+                      <span aria-hidden="true"> · </span>
+                      <span>Unblur 1 person who liked you</span>
+                    </>
+                  ) : (
+                    <>
+                      <strong>Weekly reveal used</strong>
+                      <span aria-hidden="true"> · </span>
+                      <span>
+                        {weeklyReveal?.next_available_at
+                          ? `Next unlocks ${new Date(weeklyReveal.next_available_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}`
+                          : 'Revealed admirer unlocked below'}
+                      </span>
+                    </>
+                  )}
+                </p>
                 {weeklyReveal?.available !== false ? (
                   <button
                     type="button"
-                    className="v5-reveal-cta"
+                    className="likes-v6-reveal-btn"
                     disabled={claimingReveal}
                     onClick={() => void claimWeeklyReveal()}
                   >
-                    {claimingReveal ? 'Revealing…' : 'Reveal 1 Free'}
+                    {claimingReveal ? 'Revealing…' : 'Reveal 1 free'}
                   </button>
                 ) : (
                   <button
                     type="button"
-                    className="v5-reveal-cta is-secondary"
+                    className="likes-v6-reveal-link"
                     onClick={() => setUpgradeTierOpen(true)}
                   >
-                    24h Pass · See All
+                    24h Pass ›
                   </button>
                 )}
               </div>
             )}
-            <div className="likes-grid">
+
+            <div className={`likes-v6-grid${visibleLikes.length === 1 ? ' is-single' : ''}`}>
               {visibleLikes.map(person => {
                 const cardUnlocked = likesUnlocked || Boolean(person.is_weekly_reveal);
+                const canShowRealtime = Boolean(person.last_active_at) && onlineUsers.has(person.id);
+                const presence = formatPresenceStatus(person.last_active_at, canShowRealtime);
+                const hasAvatar = Boolean(person.avatar_url && !brokenImages[person.id]);
+                const firstName = person.display_name?.split(' ')[0] || 'Member';
+                const distanceLabel =
+                  typeof person.distance_km === 'number' && Number.isFinite(person.distance_km)
+                    ? settings.distanceUnit === 'mi'
+                      ? `${Math.max(1, Math.round(person.distance_km * 0.621371))} mi away`
+                      : `${Math.max(1, Math.round(person.distance_km))} km away`
+                    : null;
+                const lockedSubtitle =
+                  person.profile_extras?.relationshipGoal ||
+                  distanceLabel ||
+                  person.city ||
+                  'Nearby';
+                const unlockedSubtitle =
+                  person.city && distanceLabel
+                    ? `${person.city} · ${distanceLabel}`
+                    : person.city || distanceLabel || 'Nearby';
+
                 return (
-                <article
-                  key={person.id}
-                  className={`likes-portrait-card${!cardUnlocked ? ' is-blurred' : ''}${person.is_weekly_reveal && !likesUnlocked ? ' is-weekly-revealed' : ''}`}
-                  style={!cardUnlocked ? { cursor: 'pointer' } : undefined}
-                  onClick={!cardUnlocked ? () => setUpgradeTierOpen(true) : undefined}
-                >
-                  {person.avatar_url && !brokenImages[person.id] ? (
-                    <Image unoptimized={!isOptimizableImageUrl(person.avatar_url)} width={800} height={1000}
-                      src={person.avatar_url}
-                      alt={cardUnlocked ? `${person.display_name}, ${person.age}` : 'Blurred admirer portrait'}
-                      loading="lazy"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => (cardUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true))}
-                      onError={() =>
-                        setBrokenImages(current => ({ ...current, [person.id]: true }))
-                      }
-                    />
-                  ) : (
-                    <span
-                      className="swipe-card-monogram"
-                      onClick={() => (cardUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true))}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      {cardUnlocked ? person.display_name.slice(0, 1).toUpperCase() : '♥'}
-                    </span>
-                  )}
-                  <div className="likes-portrait-scrim" style={{ pointerEvents: 'none' }} />
-                  <div className="likes-portrait-overlay">
-                    <div className="swipe-status-pill" style={{ marginBottom: 6 }}>
-                      <span className="swipe-active-dot" aria-hidden="true" />
-                      <span>
-                        {person.is_weekly_reveal && !likesUnlocked
-                          ? 'Free Reveal'
-                          : formatRelativeActive(person.last_active_at)}
-                      </span>
-                    </div>
-                    {cardUnlocked ? (
-                      <>
-                        <button
-                          type="button"
-                          className="name-detail-btn"
-                          onClick={() => setDetailMember(person)}
-                        >
-                          <strong className="tabular-nums">
-                            {person.display_name.split(' ')[0]}, {person.age}
-                          </strong>
-                        </button>
-                        <span>{person.city || 'Nearby'}</span>
-                        {person.first_impression && (
-                          <span style={{ display: 'block', marginTop: 6, padding: '7px 9px', borderRadius: 10, background: 'rgba(255,255,255,0.16)', fontSize: 12, lineHeight: 1.35 }}>
-                            {person.first_impression_context && (
-                              <span style={{ display: 'block', fontSize: 10.5, fontWeight: 700, opacity: 0.78, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 2 }}>
-                                {person.first_impression_context}
-                              </span>
-                            )}
-                            “{person.first_impression}”
-                          </span>
-                        )}
-                        <div className="likes-card-actions">
-                          <button
-                            type="button"
-                            className="likes-mini-btn pass"
-                            aria-label={`Pass on ${person.display_name}`}
-                            onClick={() => void passLike(person.id)}
-                          >
-                            ✕
-                          </button>
-                          <button
-                            type="button"
-                            className="likes-mini-btn like"
-                            aria-label={`Match with ${person.display_name}`}
-                            onClick={() => void matchBack(person)}
-                          >
-                            ♥ Match
-                          </button>
-                        </div>
-                      </>
+                  <article
+                    key={person.id}
+                    className={`likes-v6-card${cardUnlocked ? ' is-unlocked' : ' is-locked'}${
+                      person.is_weekly_reveal && !likesUnlocked ? ' is-weekly-revealed' : ''
+                    }`}
+                    onClick={!cardUnlocked ? () => setUpgradeTierOpen(true) : undefined}
+                  >
+                    {hasAvatar && person.avatar_url ? (
+                      <Image
+                        unoptimized={!isOptimizableImageUrl(person.avatar_url)}
+                        width={800}
+                        height={1000}
+                        src={person.avatar_url}
+                        alt={
+                          cardUnlocked
+                            ? `${firstName}${person.age ? `, ${person.age}` : ''}`
+                            : 'Hidden admirer portrait'
+                        }
+                        className="likes-v6-card-img"
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        onClick={() =>
+                          cardUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true)
+                        }
+                        onError={() =>
+                          setBrokenImages(current => ({ ...current, [person.id]: true }))
+                        }
+                      />
                     ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="name-detail-btn"
-                          onClick={() => setUpgradeTierOpen(true)}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                        >
-                          <span className="likes-skeleton-name" aria-hidden="true" />
-                          <strong className="tabular-nums" style={{ display: 'inline' }}>
-                            {person.age}
-                          </strong>
-                        </button>
-                        <span>
-                          {person.profile_extras?.relationshipGoal
-                            ? `🔍 ${person.profile_extras.relationshipGoal}`
-                            : person.city || 'Nearby'}
-                        </span>
-                      </>
+                      <div
+                        className={`likes-v6-card-backdrop${cardUnlocked ? ' is-monogram' : ''}`}
+                        onClick={() =>
+                          cardUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true)
+                        }
+                        aria-hidden="true"
+                      >
+                        {cardUnlocked && <span>{firstName.slice(0, 1).toUpperCase()}</span>}
+                      </div>
                     )}
-                  </div>
-                </article>
+
+                    <div className="likes-v6-card-scrim" aria-hidden="true" />
+
+                    {person.is_weekly_reveal && !likesUnlocked && (
+                      <span className="likes-v6-top-tag">Free reveal</span>
+                    )}
+
+                    {!cardUnlocked && (
+                      <div className="likes-v6-lock-center" aria-hidden="true">
+                        <span className="likes-v6-lock-badge">
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <rect x="4" y="11" width="16" height="10" rx="2.5" />
+                            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                          </svg>
+                        </span>
+                        <span className="likes-v6-lock-hint">Tap to unlock</span>
+                      </div>
+                    )}
+
+                    <div className="likes-v6-card-body">
+                      {presence.label && (
+                        <p className={`likes-v6-status${presence.isOnline ? ' is-online' : ''}`}>
+                          {presence.isOnline && (
+                            <span className="likes-v6-live-dot" aria-hidden="true" />
+                          )}
+                          <span>{presence.label}</span>
+                        </p>
+                      )}
+
+                      {cardUnlocked ? (
+                        <>
+                          <button
+                            type="button"
+                            className="likes-v6-name-btn"
+                            onClick={() => setDetailMember(person)}
+                          >
+                            <strong className="tabular-nums">
+                              {firstName}
+                              {person.age ? `, ${person.age}` : ''}
+                            </strong>
+                            {person.is_verified && (
+                              <svg
+                                width="15"
+                                height="15"
+                                viewBox="0 0 24 24"
+                                fill="currentColor"
+                                className="likes-v6-verified-icon"
+                                aria-label="Verified profile"
+                              >
+                                <path d="M12 2 9.2 4.1l-3.4-.3-.9 3.3-2.9 1.8.8 3.3-1.4 3.1 2.5 2.3.5 3.4 3.4.5L12 22l2.8-2.1 3.4.3.9-3.3 2.9-1.8-.8-3.3 1.4-3.1-2.5-2.3-.5-3.4-3.4-.5L12 2Zm-1.2 13.4-3.1-3.1 1.4-1.4 1.7 1.7 4.2-4.2 1.4 1.4-5.6 5.6Z" />
+                              </svg>
+                            )}
+                          </button>
+                          <p className="likes-v6-meta">{unlockedSubtitle}</p>
+
+                          {person.first_impression && (
+                            <blockquote className="likes-v6-impression">
+                              {person.first_impression_context && (
+                                <cite>{person.first_impression_context}</cite>
+                              )}
+                              <span>“{person.first_impression}”</span>
+                            </blockquote>
+                          )}
+
+                          <div className="likes-v6-card-actions">
+                            <button
+                              type="button"
+                              className="likes-v6-btn-pass"
+                              aria-label={`Pass on ${person.display_name}`}
+                              onClick={() => void passLike(person.id)}
+                            >
+                              <svg
+                                width="16"
+                                height="16"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.3"
+                                strokeLinecap="round"
+                                aria-hidden="true"
+                              >
+                                <line x1="18" y1="6" x2="6" y2="18" />
+                                <line x1="6" y1="6" x2="18" y2="18" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              className="likes-v6-btn-match"
+                              aria-label={`Match with ${person.display_name}`}
+                              onClick={() => void matchBack(person)}
+                            >
+                              <svg
+                                width="15"
+                                height="15"
+                                viewBox="0 0 24 24"
+                                fill="currentColor"
+                                aria-hidden="true"
+                              >
+                                <path d="M12 21.35 10.55 20.03C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35Z" />
+                              </svg>
+                              <span>Match</span>
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="likes-v6-name-btn is-locked"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setUpgradeTierOpen(true);
+                            }}
+                          >
+                            <strong className="tabular-nums">
+                              {person.age ? `Someone, ${person.age}` : 'New admirer'}
+                            </strong>
+                          </button>
+                          <p className="likes-v6-meta">{lockedSubtitle}</p>
+                        </>
+                      )}
+                    </div>
+                  </article>
                 );
               })}
             </div>
-            {!likesUnlocked && (
-              <div className="likes-upgrade-sticky">
-                <button type="button" onClick={() => setUpgradeTierOpen(true)}>
-                  See All Likes · 24h Pass Available
+
+            <div className="likes-v6-footer-cta">
+              {!likesUnlocked && (
+                <button
+                  type="button"
+                  className="likes-v6-primary-btn"
+                  onClick={() => setUpgradeTierOpen(true)}
+                >
+                  See all likes · 24h Pass
                 </button>
-              </div>
-            )}
-            <div style={{ marginTop: 18 }}>
-              <Link className="btn-dark-pill" href="/discover">
-                Discover More Profiles
+              )}
+              <Link className="likes-v6-text-link" href="/discover">
+                Keep swiping in Discover →
               </Link>
             </div>
           </>
         ) : (
-          <div className="empty-state">
-            <h2>{(tab === 'type' || likesFilterActive) && pendingLikes.length > 0 ? 'No matches for this filter yet.' : 'No new likes waiting yet.'}</h2>
+          <div className="likes-v6-empty">
+            <h2>
+              {(tab === 'type' || likesFilterActive) && pendingLikes.length > 0
+                ? 'No matches for this filter yet'
+                : 'No likes waiting yet'}
+            </h2>
             <p>
               {(tab === 'type' || likesFilterActive) && pendingLikes.length > 0
                 ? 'Clear your Likes filter or keep swiping to meet more people.'
-                : 'Every person who likes your profile shows up right here—free to see and match back.'}
+                : 'Every person who likes your profile appears here — with one free reveal every week.'}
             </p>
-            <div className="card-action-row" style={{ justifyContent: 'center' }}>
+            <div className="likes-v6-empty-actions">
               {likesFilterActive && (
                 <button
                   type="button"
-                  className="btn-secondary"
+                  className="likes-v6-action-btn"
                   onClick={() => {
                     setLikesPrefs(DEFAULT_PREFS);
                     setLikesFilterActive(false);
@@ -837,8 +1009,8 @@ export default function NotificationsPage() {
                   Clear filters
                 </button>
               )}
-              <Link className="btn-dark-pill" href="/discover" style={{ maxWidth: 280, marginInline: 'auto' }}>
-                Discover More Profiles
+              <Link className="likes-v6-primary-btn" href="/discover">
+                Discover profiles
               </Link>
             </div>
           </div>
