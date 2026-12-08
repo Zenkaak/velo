@@ -905,6 +905,7 @@ export default function SettingsView({
           <div className="v4-trusted-grid">
             <input
               type="text"
+              className="velo-field-input"
               maxLength={60}
               placeholder="Trusted contact name (e.g. Faith)"
               aria-label="Trusted contact name"
@@ -913,6 +914,7 @@ export default function SettingsView({
             />
             <input
               type="tel"
+              className="velo-field-input"
               maxLength={32}
               placeholder="WhatsApp / SMS number (e.g. +2547...)"
               aria-label="Trusted contact phone number"

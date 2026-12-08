@@ -48,6 +48,15 @@ function isLikelyNetworkSendError(err: unknown): boolean {
   );
 }
 
+function getReadableErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) return err.message.trim();
+  if (err && typeof err === 'object') {
+    const maybeMsg = (err as { message?: unknown }).message;
+    if (typeof maybeMsg === 'string' && maybeMsg.trim()) return maybeMsg.trim();
+  }
+  return fallback;
+}
+
 type Message = {
   id: string;
   match_id: string;
@@ -1379,7 +1388,7 @@ export default function ConversationPage() {
         setDraft(body);
         if (replyTarget) setReplyingTo(replyTarget);
       }
-      setError(e instanceof Error ? e.message : 'Your message could not be sent.');
+      setError(getReadableErrorMessage(e, 'Your message could not be sent.'));
     }
   }
 
@@ -1425,7 +1434,7 @@ export default function ConversationPage() {
           remaining.push(...pending.slice(i));
           break;
         }
-        hardError = e instanceof Error ? e.message : 'A queued message could not be sent.';
+        hardError = getReadableErrorMessage(e, 'A queued message could not be sent.');
       }
     }
 
@@ -1497,7 +1506,7 @@ export default function ConversationPage() {
         accessTokenRef.current
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not send date invite.');
+      setError(getReadableErrorMessage(e, 'Could not send date invite.'));
     } finally {
       setBusyDate(false);
     }
@@ -1543,7 +1552,7 @@ export default function ConversationPage() {
         accessTokenRef.current
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not send curated date invite.');
+      setError(getReadableErrorMessage(e, 'Could not send curated date invite.'));
     } finally {
       setBusyDate(false);
     }
@@ -2923,7 +2932,7 @@ export default function ConversationPage() {
                 <div className="v4-spots-section">
                   <div className="v4-spots-header">
                     <strong>1-Tap Curated Spots · {curatedCitySpots.cityLabel}</strong>
-                    <span>Vetted low-pressure spots</span>
+                    <span>{curatedCitySpots.spots.length > 1 ? 'Swipe spots →' : 'Vetted spot'}</span>
                   </div>
                   <div className="v4-spots-grid" aria-label="Curated first-date spots">
                     {curatedCitySpots.spots.map(spot => (

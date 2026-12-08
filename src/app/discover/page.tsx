@@ -3904,7 +3904,7 @@ function DiscoverContent() {
                       const { data, error: sendError } = await createClient().rpc('send_first_impression', {
                         p_recipient_id: target.id,
                         p_body: note.slice(0, 500),
-                        p_target_context: ctx || null,
+                        p_target_context: ctx ? ctx.slice(0, 120) : null,
                       });
                       if (sendError) throw sendError;
                       if (ctx) {
@@ -3920,9 +3920,15 @@ function DiscoverContent() {
                       setImpressionPerson(null);
                       setImpressionDraft('');
                       setImpressionContext('');
-                      await like(target, undefined, 'First Impression', ctx || undefined);
+                      await like(target, undefined, 'First Impression', ctx ? ctx.slice(0, 120) : undefined);
                     } catch (error) {
-                      setError(error instanceof Error ? error.message : 'Could not send your First Impression.');
+                      const msg =
+                        error instanceof Error && error.message
+                          ? error.message
+                          : error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
+                            ? String((error as { message: string }).message)
+                            : 'Could not send your First Impression.';
+                      setError(msg || 'Could not send your First Impression.');
                     }
                   })();
                 }}

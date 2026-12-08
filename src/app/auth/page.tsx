@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { VeloInlineSpinner } from '@/components/VeloLoader';
 import { VeloLogo, VeloMark } from '@/components/VeloLogo';
 import PWAInstallButton from '@/components/PWAInstallButton';
-import { isRunningStandalonePWA, useIsStandalonePWA } from '@/lib/pwa-install';
+import { useIsStandalonePWA } from '@/lib/pwa-install';
 import {
   ensureServiceWorkerReady,
   getVapidPublicKey,
@@ -16,33 +17,40 @@ import {
   urlBase64ToUint8Array,
 } from '@/lib/push-client';
 import { COUNTRY_OPTIONS } from '@/lib/country-currency';
+import authHeroPhoto from '@/assets/images/kenyan_couple_dinner_1796660533794.jpg';
 
-function ShieldCheckIcon() {
+function MailIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <path d="m4 7 8 6 8-6" />
+    </svg>
+  );
+}
+
+function CompassIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+    </svg>
+  );
+}
+
+function ArrowRightIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
+    </svg>
+  );
+}
+
+function ShieldTickIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
       <path d="m9 12 2 2 4-4" />
-    </svg>
-  );
-}
-
-function LockChatIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-      <path d="M9.5 11.5 11.2 13l3.3-3.5" />
-    </svg>
-  );
-}
-
-function GlobeWalletIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M3.6 9h16.8" />
-      <path d="M3.6 15h16.8" />
-      <path d="M11.5 3a17 17 0 0 0 0 18" />
-      <path d="M12.5 3a17 17 0 0 1 0 18" />
     </svg>
   );
 }
@@ -57,10 +65,12 @@ function getSafeNextPath(search: string): string | null {
   return trimmed;
 }
 
+type AuthView = 'welcome' | 'signin' | 'signup';
+
 export default function AuthPage() {
   const router = useRouter();
   const { isStandalone } = useIsStandalonePWA();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [view, setView] = useState<AuthView>('welcome');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [countryCode, setCountryCode] = useState('KE');
@@ -77,11 +87,11 @@ export default function AuthPage() {
     const params = new URLSearchParams(window.location.search);
     const paramMode = params.get('mode');
     if (paramMode === 'signin') {
-      setMode('signin');
+      setView('signin');
     } else if (paramMode === 'signup') {
-      setMode('signup');
-    } else if (!isRunningStandalonePWA()) {
-      setMode('signup');
+      setView('signup');
+    } else {
+      setView('welcome');
     }
 
     const safeNext = getSafeNextPath(window.location.search);
@@ -98,7 +108,7 @@ export default function AuthPage() {
           return;
         }
       } catch {
-        // Proceed to auth form if session lookup fails
+        // Proceed to auth view if session lookup fails
       } finally {
         if (active) setCheckingSession(false);
       }
@@ -109,17 +119,30 @@ export default function AuthPage() {
     };
   }, [router]);
 
+  function openView(next: AuthView) {
+    setView(next);
+    setSignupStep('details');
+    setSignupCode('');
+    setMessage('');
+  }
+
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
     setMessage('');
     try {
-      if (mode === 'signup') {
+      if (view === 'signup') {
         if (signupStep === 'details') {
           const response = await fetch('/api/auth/otp/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ purpose: 'signup', email: email.trim(), password, phone: phone.trim(), countryCode }),
+            body: JSON.stringify({
+              purpose: 'signup',
+              email: email.trim(),
+              password,
+              phone: phone.trim(),
+              countryCode,
+            }),
           });
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || 'Could not send your verification code.');
@@ -195,321 +218,359 @@ export default function AuthPage() {
     }
   }
 
+  const isFormView = view === 'signin' || view === 'signup';
+
   return (
-    <main className="auth-v2-shell" data-checking={checkingSession ? 'true' : 'false'}>
-      {/* Left Brand Architecture Panel (pure CSS + VELO identity, zero images) */}
-      <aside className="auth-v2-brand-panel" aria-label="About VELO">
-        <div className="auth-v2-grid-overlay" aria-hidden="true" />
-        <div className="auth-v2-brand-glow" aria-hidden="true" />
+    <main
+      className={`auth-v3-shell${isFormView ? ' is-form-open' : ''}`}
+      data-checking={checkingSession ? 'true' : 'false'}
+    >
+      {/* Editorial Photo Hero (Top rounded card on mobile, Left full-height frame on desktop) */}
+      <aside className="auth-v3-hero" aria-label="Featured VELO evening date">
+        <Image
+          src={authHeroPhoto}
+          alt="Couple smiling across a candlelit coastal dinner table lit by warm lanterns at twilight"
+          fill
+          priority
+          sizes="(max-width: 899px) 100vw, 52vw"
+          className="auth-v3-hero-img"
+        />
+        <div className="auth-v3-hero-scrim" aria-hidden="true" />
 
-        <div className="auth-v2-brand-top">
-          {isStandalone ? (
-            <span className="auth-v2-brand-static" aria-label="VELO">
-              <VeloLogo size="md" tone="light" />
-            </span>
-          ) : (
-            <Link className="auth-v2-brand-link" href="/" aria-label="VELO Home">
-              <VeloLogo size="md" tone="light" />
-            </Link>
-          )}
-          <span className="auth-v2-region-tag">18+ · Verified</span>
-        </div>
+        {!isStandalone && (
+          <Link className="auth-v3-hero-back" href="/" aria-label="Back to home">
+            ← Home
+          </Link>
+        )}
 
-        <div className="auth-v2-brand-center">
-          <div className="auth-v2-emblem-frame is-mono" aria-hidden="true">
-            <VeloMark size={52} variant="light" boxed={false} />
+        <div className="auth-v3-spot-float">
+          <span className="auth-v3-spot-badge" aria-hidden="true">
+            <VeloMark size={17} variant="light" boxed={false} />
+          </span>
+          <div className="auth-v3-spot-copy">
+            <strong>Lantern Coast Dinner</strong>
+            <span>Diani Beach · Verified IRL date</span>
           </div>
-          <p className="auth-v2-kicker">Intentional dating</p>
-          <h2 className="auth-v2-headline">
-            Meet people worth <em>knowing.</em>
-          </h2>
-          <p className="auth-v2-lead">
-            A private dating community built around live camera verification, mutual interest, and
-            calm, genuine conversations.
-          </p>
-        </div>
-
-        <div className="auth-v2-pillars">
-          <div className="auth-v2-pillar">
-            <span className="auth-v2-pillar-icon">
-              <ShieldCheckIcon />
-            </span>
-            <div>
-              <strong>Live 3D video verification</strong>
-              <p>Quick real-time liveness checks earn the verified tick—never saved.</p>
-            </div>
-          </div>
-          <div className="auth-v2-pillar">
-            <span className="auth-v2-pillar-icon">
-              <LockChatIcon />
-            </span>
-            <div>
-              <strong>Mutual-only messaging</strong>
-              <p>Conversations open only after both members express interest.</p>
-            </div>
-          </div>
-          <div className="auth-v2-pillar">
-            <span className="auth-v2-pillar-icon">
-              <GlobeWalletIcon />
-            </span>
-            <div>
-              <strong>Global currencies &amp; controls</strong>
-              <p>Transparent local pricing across 140+ countries with cards, Apple/Google Pay, and M-Pesa.</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="auth-v2-brand-foot">
-          <span>© 2026 VELO</span>
-          <span>Encrypted session · Block &amp; report protected</span>
         </div>
       </aside>
 
-      {/* Right Clean Auth Form Surface */}
-      <section className="auth-v2-form-stage">
-        <header className="auth-v2-stage-top">
-          <div className="auth-v2-mobile-spacer" aria-hidden="true" />
-          {!isStandalone && (
-            <Link className="auth-v2-back-link" href="/">
-              ← Back to home
-            </Link>
-          )}
-        </header>
-
-        <div className="auth-v2-form-wrap">
-          {/* Mobile-only quiet monochrome wordmark so the CTA owns full color focus */}
-          <div className="auth-v2-mobile-brand">
-            <span className="auth-v2-mobile-crest" aria-hidden="true">
-              <VeloMark size={26} variant="mono" boxed={false} />
-            </span>
-            <div className="auth-v2-mobile-wordmark">
-              VELO<span>.</span>
-            </div>
-            <p className="auth-v2-mobile-tagline">Meet people worth knowing.</p>
-          </div>
-
-          <div className="auth-v2-form-head">
-            <span className="auth-v2-eyebrow">Member access</span>
-            <h1>{mode === 'signup' ? (signupStep === 'verify' ? 'Verify your phone' : 'Create your account') : 'Welcome back'}</h1>
-            <p className="auth-v2-sub">
-              {mode === 'signup'
-                ? 'Set up your VELO account in under a minute.'
-                : 'Sign in to continue your matches and conversations.'}
-            </p>
-          </div>
-
-          <div className="auth-v2-switch" role="tablist" aria-label="Account mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'signin'}
-              className={mode === 'signin' ? 'is-active' : ''}
-              onClick={() => {
-                setMode('signin');
-                setSignupStep('details');
-                setMessage('');
-              }}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'signup'}
-              className={mode === 'signup' ? 'is-active' : ''}
-              onClick={() => {
-                setMode('signup');
-                setSignupStep('details');
-                setMessage('');
-              }}
-            >
-              Create account
-            </button>
-          </div>
-
-          <form className="auth-v2-form" onSubmit={submit}>
-            {mode === 'signup' && (
-              <div className="auth-v2-field">
-                <label htmlFor="auth-country">Country of residence</label>
-                <select
-                  id="auth-country"
-                  value={countryCode}
-                  onChange={e => setCountryCode(e.target.value)}
-                  required
-                >
-                  {COUNTRY_OPTIONS.map(([code, name]) => (
-                    <option key={code} value={code}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-                <small>Membership prices are shown in your local currency.</small>
-              </div>
-            )}
-
-            {mode === 'signup' && signupStep === 'verify' ? (
-              <div className="auth-v2-field">
-                <label htmlFor="auth-signup-code">6-digit SMS verification code</label>
-                <input
-                  id="auth-signup-code"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  required
-                  value={signupCode}
-                  onChange={e => setSignupCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="000000"
-                />
-                <small>Code sent to {phone}. It expires in 10 minutes.</small>
-                <button type="button" className="auth-v2-pw-toggle" onClick={() => { setSignupStep('details'); setSignupCode(''); setMessage(''); }}>
-                  Change signup details
-                </button>
-              </div>
+      {/* Clean White Auth Surface */}
+      <section className="auth-v3-stage">
+        <div className="auth-v3-content">
+          <div className="auth-v3-brand-row">
+            {isStandalone ? (
+              <span className="auth-v3-brand-lockup" aria-label="VELO">
+                <VeloLogo size="sm" tone="dark" />
+              </span>
             ) : (
-              <>
-            <div className="auth-v2-field">
-              <label htmlFor="auth-email">Email address</label>
-              <input
-                id="auth-email"
-                type="email"
-                autoComplete="email"
-                inputMode="email"
-                required
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                placeholder="you@example.com"
-              />
-            </div>
-
-            <div className="auth-v2-field">
-              <label htmlFor="auth-password">Password</label>
-              <div className="auth-v2-password-wrap">
-                <input
-                  id="auth-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  minLength={mode === 'signup' ? 8 : 6}
-                  required
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  placeholder={mode === 'signup' ? 'At least 8 characters' : 'Enter your password'}
-                />
-                <button
-                  type="button"
-                  className="auth-v2-pw-toggle"
-                  onClick={() => setShowPassword(prev => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
-              </div>
-            </div>
-            {mode === 'signup' && (
-              <div className="auth-v2-field">
-                <label htmlFor="auth-phone">Phone number</label>
-                <input
-                  id="auth-phone"
-                  type="tel"
-                  autoComplete="tel"
-                  inputMode="tel"
-                  required
-                  value={phone}
-                  onChange={e => setPhone(e.target.value)}
-                  placeholder={
-                    countryCode === 'KE'
-                      ? '+254712345678'
-                      : countryCode === 'GB'
-                        ? '+447700900123'
-                        : countryCode === 'NG'
-                          ? '+2348012345678'
-                          : '+14155550199'
-                  }
-                />
-                <small>Include your country calling code (available in 140+ countries).</small>
-              </div>
-            )}
-            </>
+              <Link href="/" className="auth-v3-brand-lockup" aria-label="VELO Home">
+                <VeloLogo size="sm" tone="dark" />
+              </Link>
             )}
 
-            {message && (
-              <p
-                className={`auth-v2-notice is-${messageTone}`}
-                role={messageTone === 'error' ? 'alert' : 'status'}
+            {isFormView && (
+              <button
+                type="button"
+                className="auth-v3-back-btn"
+                onClick={() => openView('welcome')}
               >
-                {message}
-              </p>
+                ← Back
+              </button>
             )}
+          </div>
 
-            <button className="auth-v2-submit" type="submit" disabled={busy || (mode === 'signup' && signupStep === 'verify' && signupCode.length !== 6)}>
-              {busy ? (
-                <VeloInlineSpinner
-                  label={mode === 'signup' ? (signupStep === 'verify' ? 'Verifying phone…' : 'Sending code…') : 'Signing in…'}
-                />
-              ) : mode === 'signup' ? (
-                signupStep === 'verify' ? 'Verify phone & continue' : 'Send verification code'
-              ) : (
-                'Sign in'
-              )}
-            </button>
-          </form>
+          {view === 'welcome' ? (
+            <>
+              <h1 className="auth-v3-headline">
+                Welcome. Let’s find your real match.
+              </h1>
 
-          {mode === 'signin' && (
-            <p className="auth-v2-legal auth-v2-forgot-link"><Link href="/forgot-password">Forgot password?</Link></p>
-          )}
+              {/* Subtle Trust Card mirroring the reference layout with authentic VELO guarantees */}
+              <div className="auth-v3-trust-card" aria-label="VELO community highlights">
+                <p className="auth-v3-trust-title">Trusted for real dates in 140+ countries</p>
+                <div className="auth-v3-trust-marks">
+                  <span className="auth-v3-mark is-strong">
+                    <ShieldTickIcon />
+                    3D Verified
+                  </span>
+                  <span className="auth-v3-mark is-serif">Mutual Only</span>
+                  <span className="auth-v3-mark is-mpesa">M-PESA</span>
+                  <span className="auth-v3-mark">Cards</span>
+                  <span className="auth-v3-mark">18+</span>
+                </div>
+              </div>
 
-          <div className="auth-v2-alt-row">
-            {mode === 'signin' ? (
-              <>
-                New to VELO?{' '}
+              <div className="auth-v3-actions">
                 <button
                   type="button"
-                  onClick={() => {
-                    setMode('signup');
-                    setMessage('');
-                  }}
+                  className="auth-v3-btn-primary"
+                  onClick={() => openView('signup')}
                 >
-                  Create an account
+                  <span>Create free account</span>
+                  <ArrowRightIcon />
                 </button>
-              </>
-            ) : (
-              <>
+
+                <button
+                  type="button"
+                  className="auth-v3-btn-secondary"
+                  onClick={() => openView('signin')}
+                >
+                  <MailIcon />
+                  <span>Continue with Email</span>
+                </button>
+
+                {!isStandalone && (
+                  <Link href="/#how-it-works" className="auth-v3-btn-secondary">
+                    <CompassIcon />
+                    <span>See how VELO works</span>
+                  </Link>
+                )}
+
+                <div className="auth-v3-install-slot">
+                  <PWAInstallButton variant="auth" onlyWhenInstallable label="Install VELO app" />
+                </div>
+              </div>
+
+              <p className="auth-v3-switch-line">
                 Already have an account?{' '}
+                <button type="button" onClick={() => openView('signin')}>
+                  Log in
+                </button>
+              </p>
+
+              <p className="auth-v3-legal">
+                By continuing, you agree to our{' '}
+                <Link href="/terms">Terms</Link> and{' '}
+                <Link href="/privacy">Privacy Policy</Link>.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="auth-v3-form-head">
+                <h1 className="auth-v3-headline is-compact">
+                  {view === 'signup'
+                    ? signupStep === 'verify'
+                      ? 'Verify your phone.'
+                      : 'Create your account.'
+                    : 'Welcome back.'}
+                </h1>
+                <p className="auth-v3-sub">
+                  {view === 'signup'
+                    ? signupStep === 'verify'
+                      ? `Enter the 6-digit SMS code sent to ${phone}.`
+                      : 'Set up your verified VELO account in under a minute.'
+                    : 'Log in to continue your matches and date plans.'}
+                </p>
+              </div>
+
+              <div className="auth-v3-tabs" role="tablist" aria-label="Account mode">
                 <button
                   type="button"
-                  onClick={() => {
-                    setMode('signin');
-                    setMessage('');
-                  }}
+                  role="tab"
+                  aria-selected={view === 'signup'}
+                  className={view === 'signup' ? 'is-active' : ''}
+                  onClick={() => openView('signup')}
                 >
-                  Sign in
+                  Create account
                 </button>
-              </>
-            )}
-          </div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === 'signin'}
+                  className={view === 'signin' ? 'is-active' : ''}
+                  onClick={() => openView('signin')}
+                >
+                  Log in
+                </button>
+              </div>
 
-          <p className="auth-v2-trust-strip">
-            <span>Live 3D verified</span>
-            <span aria-hidden="true">·</span>
-            <span>140+ countries</span>
-            <span aria-hidden="true">·</span>
-            <span>Mutual chat only</span>
-          </p>
+              <form className="auth-v3-form" onSubmit={submit}>
+                {view === 'signup' && signupStep === 'details' && (
+                  <div className="auth-v3-field">
+                    <label htmlFor="auth-country">Country of residence</label>
+                    <select
+                      id="auth-country"
+                      value={countryCode}
+                      onChange={e => setCountryCode(e.target.value)}
+                      required
+                    >
+                      {COUNTRY_OPTIONS.map(([code, name]) => (
+                        <option key={code} value={code}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                    <small>Membership prices show in your local currency.</small>
+                  </div>
+                )}
 
-          <div className="auth-v2-install-slot">
-            <PWAInstallButton variant="auth" onlyWhenInstallable label="Install VELO app" />
-          </div>
+                {view === 'signup' && signupStep === 'verify' ? (
+                  <div className="auth-v3-field">
+                    <label htmlFor="auth-signup-code">6-digit SMS verification code</label>
+                    <input
+                      id="auth-signup-code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      required
+                      value={signupCode}
+                      onChange={e => setSignupCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="000000"
+                    />
+                    <div className="auth-v3-otp-meta">
+                      <small>Expires in 10 minutes.</small>
+                      <button
+                        type="button"
+                        className="auth-v3-link-btn"
+                        onClick={() => {
+                          setSignupStep('details');
+                          setSignupCode('');
+                          setMessage('');
+                        }}
+                      >
+                        Change details
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="auth-v3-field">
+                      <label htmlFor="auth-email">Email address</label>
+                      <input
+                        id="auth-email"
+                        type="email"
+                        autoComplete="email"
+                        inputMode="email"
+                        required
+                        value={email}
+                        onChange={e => setEmail(e.target.value)}
+                        placeholder="you@example.com"
+                      />
+                    </div>
 
-          <p className="auth-v2-legal">
-            By continuing, you confirm you are 18 or older and agree to our{' '}
-            <Link href="/terms">Terms &amp; Conditions</Link> and{' '}
-            <Link href="/privacy">Privacy Policy</Link>.
-          </p>
+                    <div className="auth-v3-field">
+                      <div className="auth-v3-label-row">
+                        <label htmlFor="auth-password">Password</label>
+                        {view === 'signin' && (
+                          <Link href="/forgot-password" className="auth-v3-forgot">
+                            Forgot?
+                          </Link>
+                        )}
+                      </div>
+                      <div className="auth-v3-pw-wrap">
+                        <input
+                          id="auth-password"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete={view === 'signup' ? 'new-password' : 'current-password'}
+                          minLength={view === 'signup' ? 8 : 6}
+                          required
+                          value={password}
+                          onChange={e => setPassword(e.target.value)}
+                          placeholder={view === 'signup' ? 'At least 8 characters' : 'Enter your password'}
+                        />
+                        <button
+                          type="button"
+                          className="auth-v3-pw-toggle"
+                          onClick={() => setShowPassword(prev => !prev)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showPassword ? 'Hide' : 'Show'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {view === 'signup' && (
+                      <div className="auth-v3-field">
+                        <label htmlFor="auth-phone">Phone number</label>
+                        <input
+                          id="auth-phone"
+                          type="tel"
+                          autoComplete="tel"
+                          inputMode="tel"
+                          required
+                          value={phone}
+                          onChange={e => setPhone(e.target.value)}
+                          placeholder={
+                            countryCode === 'KE'
+                              ? '+254712345678'
+                              : countryCode === 'GB'
+                                ? '+447700900123'
+                                : countryCode === 'NG'
+                                  ? '+2348012345678'
+                                  : '+14155550199'
+                          }
+                        />
+                        <small>Include your country calling code (140+ countries).</small>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {message && (
+                  <p
+                    className={`auth-v3-notice is-${messageTone}`}
+                    role={messageTone === 'error' ? 'alert' : 'status'}
+                  >
+                    {message}
+                  </p>
+                )}
+
+                <button
+                  className="auth-v3-btn-primary"
+                  type="submit"
+                  disabled={busy || (view === 'signup' && signupStep === 'verify' && signupCode.length !== 6)}
+                >
+                  {busy ? (
+                    <VeloInlineSpinner
+                      label={
+                        view === 'signup'
+                          ? signupStep === 'verify'
+                            ? 'Verifying phone…'
+                            : 'Sending code…'
+                          : 'Signing in…'
+                      }
+                    />
+                  ) : view === 'signup' ? (
+                    <>
+                      <span>{signupStep === 'verify' ? 'Verify phone & continue' : 'Send verification code'}</span>
+                      <ArrowRightIcon />
+                    </>
+                  ) : (
+                    <>
+                      <span>Log in</span>
+                      <ArrowRightIcon />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <p className="auth-v3-switch-line">
+                {view === 'signin' ? (
+                  <>
+                    New to VELO?{' '}
+                    <button type="button" onClick={() => openView('signup')}>
+                      Create free account
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    Already have an account?{' '}
+                    <button type="button" onClick={() => openView('signin')}>
+                      Log in
+                    </button>
+                  </>
+                )}
+              </p>
+
+              <p className="auth-v3-legal">
+                By continuing, you confirm you are 18+ and agree to our{' '}
+                <Link href="/terms">Terms</Link> and{' '}
+                <Link href="/privacy">Privacy Policy</Link>.
+              </p>
+            </>
+          )}
         </div>
-
-        <footer className="auth-v2-stage-foot">
-          <span className="auth-v2-trust-line">© 2026 VELO · 3D Verified · Mutual Chat · Encrypted</span>
-        </footer>
       </section>
     </main>
   );
