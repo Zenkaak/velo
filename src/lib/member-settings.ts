@@ -8,6 +8,7 @@ import {
   normalizePrefs,
   normalizeProfileExtras,
   normalizeSettings,
+  registerVeloCacheClearer,
   type VeloPrefsState,
   type VeloProfileExtras,
   type VeloSettingsState,
@@ -58,14 +59,60 @@ export function cleanProfileExtras(extras: Partial<VeloProfileExtras> | VeloProf
   };
 }
 
-export async function loadMemberSettings(client: SupabaseClient, userId: string) {
-  const { data, error } = await client
-    .from('member_settings')
-    .select('preferences, settings, profile_extras, double_date_friends')
-    .eq('user_id', userId)
-    .maybeSingle();
-  if (error) throw error;
-  return (data ?? null) as MemberSettingsRecord | null;
+const SETTINGS_CACHE_TTL_MS = 15_000;
+const memberSettingsCache = new Map<string, { data: MemberSettingsRecord | null; expiresAt: number }>();
+const memberSettingsInFlight = new Map<string, Promise<MemberSettingsRecord | null>>();
+
+export function invalidateMemberSettingsCache(userId?: string) {
+  if (userId) {
+    memberSettingsCache.delete(userId);
+    memberSettingsInFlight.delete(userId);
+    return;
+  }
+  memberSettingsCache.clear();
+  memberSettingsInFlight.clear();
+}
+
+registerVeloCacheClearer(() => {
+  memberSettingsCache.clear();
+  memberSettingsInFlight.clear();
+});
+
+export async function loadMemberSettings(
+  client: SupabaseClient,
+  userId: string,
+  forceRefresh = false
+): Promise<MemberSettingsRecord | null> {
+  if (!forceRefresh) {
+    const cached = memberSettingsCache.get(userId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    const existing = memberSettingsInFlight.get(userId);
+    if (existing) {
+      return existing;
+    }
+  }
+
+  const req = (async () => {
+    const { data, error } = await client
+      .from('member_settings')
+      .select('preferences, settings, profile_extras, double_date_friends')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error) throw error;
+    const record = (data ?? null) as MemberSettingsRecord | null;
+    memberSettingsCache.set(userId, {
+      data: record,
+      expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS,
+    });
+    return record;
+  })().finally(() => {
+    memberSettingsInFlight.delete(userId);
+  });
+
+  memberSettingsInFlight.set(userId, req);
+  return req;
 }
 
 // Serialize writes per member. Settings screens can fire several full-object
@@ -121,6 +168,7 @@ export async function ensureMemberSettingsRow(
         { onConflict: 'user_id', ignoreDuplicates: true }
       );
     if (error) throw error;
+    invalidateMemberSettingsCache(userId);
   });
 }
 
@@ -159,7 +207,17 @@ export async function saveMemberSettings(
     if (!data || data.user_id !== userId) {
       throw new Error('Preferences were not confirmed as saved. Please try again.');
     }
-    return data as PersistedMemberSettingsRow;
+    const saved = data as PersistedMemberSettingsRow;
+    memberSettingsCache.set(userId, {
+      data: {
+        preferences: saved.preferences,
+        settings: saved.settings,
+        profile_extras: saved.profile_extras,
+        double_date_friends: saved.double_date_friends,
+      },
+      expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS,
+    });
+    return saved;
   });
 }
 
@@ -177,7 +235,7 @@ export async function patchMemberSettings(
   return enqueueMemberWrite(userId, async () => {
     await assertActiveSessionUser(client, userId);
 
-    const existing = await loadMemberSettings(client, userId);
+    const existing = await loadMemberSettings(client, userId, true);
     const payload: Record<string, unknown> = { user_id: userId };
 
     if (partial.preferences) {
@@ -205,7 +263,17 @@ export async function patchMemberSettings(
     if (!data || data.user_id !== userId) {
       throw new Error('Preferences were not confirmed as saved. Please try again.');
     }
-    return data as PersistedMemberSettingsRow;
+    const saved = data as PersistedMemberSettingsRow;
+    memberSettingsCache.set(userId, {
+      data: {
+        preferences: saved.preferences,
+        settings: saved.settings,
+        profile_extras: saved.profile_extras,
+        double_date_friends: saved.double_date_friends,
+      },
+      expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS,
+    });
+    return saved;
   });
 }
 

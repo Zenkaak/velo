@@ -304,6 +304,8 @@ export default function LandingDeckPreview() {
             src={nextProfile.photos[0].src}
             alt=""
             fill
+            loading="lazy"
+            quality={72}
             sizes="(max-width: 960px) 92vw, 400px"
             style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
             referrerPolicy="no-referrer"
@@ -332,7 +334,8 @@ export default function LandingDeckPreview() {
                 src={activePhoto.src}
                 alt={activePhoto.alt}
                 fill
-                priority
+                priority={index === 0 && photoIdx === 0}
+                quality={82}
                 draggable={false}
                 sizes="(max-width: 960px) 92vw, 400px"
                 style={{ objectFit: 'cover', objectPosition: 'center 20%' }}

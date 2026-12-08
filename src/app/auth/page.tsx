@@ -102,13 +102,36 @@ export default function AuthPage() {
 
     const safeNext = getSafeNextPath(window.location.search);
 
+    const hasLocalSessionHint = (() => {
+      try {
+        if (document.cookie.includes('sb-')) return true;
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const k = window.localStorage.key(i);
+          if (k && k.startsWith('sb-') && k.includes('auth-token')) return true;
+        }
+      } catch {
+        return true;
+      }
+      return false;
+    })();
+
+    if (!hasLocalSessionHint) {
+      setCheckingSession(false);
+      return;
+    }
+
     let active = true;
+    let timeoutId: number | undefined;
     (async () => {
       try {
         const supabase = createClient();
+        const sessionPromise = supabase.auth.getSession();
+        const timeoutPromise = new Promise<{ data: { session: null } }>(resolve => {
+          timeoutId = window.setTimeout(() => resolve({ data: { session: null } }), 1200);
+        });
         const {
           data: { session },
-        } = await supabase.auth.getSession();
+        } = await Promise.race([sessionPromise, timeoutPromise]);
         if (active && session?.user) {
           router.replace(safeNext || '/discover');
           return;
@@ -116,12 +139,14 @@ export default function AuthPage() {
       } catch {
         // Proceed to auth view if session lookup fails
       } finally {
+        if (timeoutId) window.clearTimeout(timeoutId);
         if (active) setCheckingSession(false);
       }
     })();
 
     return () => {
       active = false;
+      if (timeoutId) window.clearTimeout(timeoutId);
     };
   }, [router]);
 
@@ -321,6 +346,7 @@ export default function AuthPage() {
           alt="Couple smiling across a candlelit coastal dinner table lit by warm lanterns at twilight"
           fill
           priority
+          quality={78}
           sizes="(max-width: 899px) 100vw, 52vw"
           className="auth-v3-hero-img"
         />

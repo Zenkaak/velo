@@ -1,14 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
-import ReportDialog from '@/components/ReportDialog';
-import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
-import { FriendsSheet, TierPerksSheet, type DoubleDateCrewData } from '@/components/SwipeExtrasModals';
+import type { MemberProfileModalData } from '@/components/MemberProfileModal';
+import type { DoubleDateCrewData } from '@/components/SwipeExtrasModals';
+
+const ReportDialog = dynamic(() => import('@/components/ReportDialog'), { ssr: false });
+const MemberProfileModal = dynamic(() => import('@/components/MemberProfileModal'), { ssr: false });
+const FriendsSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.FriendsSheet), { ssr: false });
+const TierPerksSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.TierPerksSheet), { ssr: false });
 import {
   DEFAULT_SETTINGS,
   normalizeSettings,
@@ -642,7 +647,7 @@ export default function MatchesPage() {
                     (likesUnlocked ? (
                       <Link href="/notifications" className="chat-match-card">
                         <div className="chat-match-frame is-gold">
-                          <Image unoptimized width={800} height={1000} src="/portraits/lady-1.jpg" alt="" />
+                          <Image width={180} height={225} sizes="96px" quality={65} loading="lazy" src="/portraits/lady-1.jpg" alt="" />
                         </div>
                         <strong className="tabular-nums">
                           {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
@@ -655,7 +660,7 @@ export default function MatchesPage() {
                         onClick={() => setUpgradeTierOpen(true)}
                       >
                         <div className="chat-match-frame is-gold is-blurred">
-                          <Image unoptimized width={800} height={1000} src="/portraits/lady-1.jpg" alt="" />
+                          <Image width={180} height={225} sizes="96px" quality={65} loading="lazy" src="/portraits/lady-1.jpg" alt="" />
                         </div>
                         <strong className="tabular-nums">
                           {pendingLikesCount} {pendingLikesCount === 1 ? 'Like' : 'Likes'}
@@ -789,7 +794,7 @@ export default function MatchesPage() {
                 >
                   <span className="chat-thread-avatar-wrap">
                     <span className="chat-thread-avatar is-blurred">
-                      <Image unoptimized width={800} height={1000} src="/portraits/lady-2.jpg" alt="" />
+                      <Image width={180} height={225} sizes="72px" quality={65} loading="lazy" src="/portraits/lady-2.jpg" alt="" />
                     </span>
                   </span>
                   <div className="chat-thread-body">

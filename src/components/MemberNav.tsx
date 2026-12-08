@@ -105,7 +105,6 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
   }, []);
 
   useEffect(() => {
-    void refresh();
     let supabase: ReturnType<typeof createClient> | undefined;
     let channel: ReturnType<ReturnType<typeof createClient>['channel']> | undefined;
     let cancelled = false;
@@ -119,30 +118,37 @@ function MemberNavInner({ isAdmin = false, variant = 'light' }: MemberNavProps) 
     };
     document.addEventListener('visibilitychange', onResume);
     window.addEventListener('online', onOnline);
-    try {
-      supabase = createClient();
-      void supabase.auth
-        .getSession()
-        .then(({ data: { session } }) => {
-          const user = session?.user;
-          if (!user || cancelled || !supabase) return;
-          channel = supabase
-            .channel('member-nav-notifications')
-            .on(
-              'postgres_changes',
-              { event: '*', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${user.id}` },
-              () => {
-                void refresh();
-              }
-            )
-            .subscribe();
-        })
-        .catch(() => undefined);
-    } catch {
-      // Ignore missing backend configuration
-    }
+
+    const startTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      void refresh();
+      try {
+        supabase = createClient();
+        void supabase.auth
+          .getSession()
+          .then(({ data: { session } }) => {
+            const user = session?.user;
+            if (!user || cancelled || !supabase) return;
+            channel = supabase
+              .channel('member-nav-notifications')
+              .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${user.id}` },
+                () => {
+                  void refresh();
+                }
+              )
+              .subscribe();
+          })
+          .catch(() => undefined);
+      } catch {
+        // Ignore missing backend configuration
+      }
+    }, 650);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(startTimer);
       document.removeEventListener('visibilitychange', onResume);
       window.removeEventListener('online', onOnline);
       if (channel && supabase) void supabase.removeChannel(channel);

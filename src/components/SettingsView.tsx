@@ -1,19 +1,22 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
 import { createClient } from '@/lib/supabase/client';
-import {
-  BoostSheet,
-  LocationPassportSheet,
-  SuperLikesSheet,
-  TierPerksSheet,
-  type VeloTierId,
-} from '@/components/SwipeExtrasModals';
+import type { VeloTierId } from '@/components/SwipeExtrasModals';
+
+const BoostSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.BoostSheet), { ssr: false });
+const LocationPassportSheet = dynamic(
+  () => import('@/components/SwipeExtrasModals').then(m => m.LocationPassportSheet),
+  { ssr: false }
+);
+const SuperLikesSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.SuperLikesSheet), { ssr: false });
+const TierPerksSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.TierPerksSheet), { ssr: false });
 import { VeloInlineSpinner } from '@/components/VeloLoader';
 import { VeloMark } from '@/components/VeloLogo';
 import {
@@ -31,6 +34,8 @@ type Props = {
   interestedInLabel: string;
   prefs: VeloPrefsState;
   settings: VeloSettingsState;
+  verifiedTier?: 'free' | 'plus' | 'gold' | 'platinum';
+  boostActive?: boolean;
   saving?: boolean;
   saveError?: string;
   isAdmin?: boolean;
@@ -210,6 +215,8 @@ export default function SettingsView({
   interestedInLabel,
   prefs,
   settings,
+  verifiedTier: verifiedTierProp,
+  boostActive: boostActiveProp,
   saving = false,
   saveError = '',
   isAdmin = false,
@@ -228,7 +235,9 @@ export default function SettingsView({
 }: Props) {
   void _onEditProfile;
   const [closing, setClosing] = useState(false);
-  const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
+  const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>(
+    verifiedTierProp ?? 'free'
+  );
   const [tierSyncing, setTierSyncing] = useState(false);
 
   async function handleBack() {
@@ -241,13 +250,17 @@ export default function SettingsView({
     }
   }
   useEffect(() => {
+    if (verifiedTierProp !== undefined) {
+      setVerifiedTier(verifiedTierProp);
+      return;
+    }
     let active = true;
     void createClient().rpc('get_my_membership_tier').then(({ data, error }) => {
       if (!active || error) return;
       setVerifiedTier(data === 'plus' || data === 'gold' || data === 'platinum' ? data : 'free');
     });
     return () => { active = false; };
-  }, []);
+  }, [verifiedTierProp]);
 
   const [modalTopic, setModalTopic] = useState<
     | 'username'
@@ -287,7 +300,11 @@ export default function SettingsView({
   const [showMeSheet, setShowMeSheet] = useState(false);
   const [activeDetailPicker, setActiveDetailPicker] = useState<DiscoveryPickerDef | null>(null);
 
-  const boostActive = false;
+  const boostExpiryMs = settings.boostExpiresAt ? new Date(settings.boostExpiresAt).getTime() : NaN;
+  const boostActive =
+    boostActiveProp !== undefined
+      ? boostActiveProp
+      : Boolean(settings.boostExpiresAt && Number.isFinite(boostExpiryMs) && boostExpiryMs > Date.now());
   const hasPaidAccess = verifiedTier !== 'free';
   const isIncognitoActive = hasPaidAccess && settings.visibility === 'incognito';
   const activePassportCity = hasPaidAccess ? prefs.cityFilter : '';

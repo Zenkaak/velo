@@ -2,8 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Figtree, Lora } from 'next/font/google';
 import Script from 'next/script';
 import PWABootstrap from '@/components/PWABootstrap';
-import PushNotificationBootstrap from '@/components/PushNotificationBootstrap';
-import PresenceBootstrap from '@/components/PresenceBootstrap';
+import MemberSessionBootstraps from '@/components/MemberSessionBootstraps';
 import ThemeBootstrap from '@/components/ThemeBootstrap';
 import './globals.css';
 
@@ -96,14 +95,20 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className={`${figtree.variable} ${lora.variable}`} suppressHydrationWarning>
       <body className={figtree.className}>
-        <script type="application/ld+json">{JSON.stringify(veloStructuredData)}</script>
-        <Script id="velo-pwa-capture" strategy="beforeInteractive">{`
-          (function(){if(typeof window==='undefined')return;window.__veloDeferredInstallPrompt=null;window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__veloDeferredInstallPrompt=e;});try{var p=window.location.pathname;if(p==='/'||p===''){var s=(window.matchMedia&&(window.matchMedia('(display-mode: standalone)').matches||window.matchMedia('(display-mode: minimal-ui)').matches||window.matchMedia('(display-mode: fullscreen)').matches))||window.navigator.standalone===true||(document.referrer&&document.referrer.indexOf('android-app://')===0)||window.location.search.indexOf('source=pwa')!==-1;if(s){window.location.replace('/auth?source=pwa');}}}catch(e){}})();
-        `}</Script>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(veloStructuredData) }}
+        />
+        <Script
+          id="velo-pwa-capture"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{
+            __html: `(function(){if(typeof window==='undefined')return;window.__veloDeferredInstallPrompt=null;window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__veloDeferredInstallPrompt=e;});try{var p=window.location.pathname;if(p==='/'||p===''){var s=(window.matchMedia&&(window.matchMedia('(display-mode: standalone)').matches||window.matchMedia('(display-mode: minimal-ui)').matches||window.matchMedia('(display-mode: fullscreen)').matches))||window.navigator.standalone===true||(document.referrer&&document.referrer.indexOf('android-app://')===0)||window.location.search.indexOf('source=pwa')!==-1;if(s){window.location.replace('/auth?source=pwa');}}}catch(e){}})();`,
+          }}
+        />
         <ThemeBootstrap />
         <PWABootstrap />
-        <PushNotificationBootstrap />
-        <PresenceBootstrap />
+        <MemberSessionBootstraps />
         {children}
       </body>
     </html>

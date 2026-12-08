@@ -26,14 +26,14 @@ import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import { triggerPushNotification } from '@/lib/push-client';
 import { getPostSignOutPath } from '@/lib/pwa-install';
 import { applyAppearanceTheme } from '@/lib/theme';
-const OnboardingWizard = dynamic(() => import('@/components/OnboardingWizard'));
+const OnboardingWizard = dynamic(() => import('@/components/OnboardingWizard'), { ssr: false });
 import type { DoubleDateCrewData } from '@/components/SwipeExtrasModals';
-const BoostSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.BoostSheet));
-const FriendsSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.FriendsSheet));
-const GroupHangoutsSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.GroupHangoutsSheet));
-const PhotoPromptSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.PhotoPromptSheet));
-const SuperLikesSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.SuperLikesSheet));
-const TierPerksSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.TierPerksSheet));
+const BoostSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.BoostSheet), { ssr: false });
+const FriendsSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.FriendsSheet), { ssr: false });
+const GroupHangoutsSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.GroupHangoutsSheet), { ssr: false });
+const PhotoPromptSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.PhotoPromptSheet), { ssr: false });
+const SuperLikesSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.SuperLikesSheet), { ssr: false });
+const TierPerksSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.TierPerksSheet), { ssr: false });
 import { SwipeDeckSkeleton, VeloInlineSpinner, VeloSyncPill } from '@/components/VeloLoader';
 import {
   EXPLORE_CATEGORIES_LIST,
@@ -43,9 +43,9 @@ import {
   type ExploreArtId,
 } from '@/components/ExploreArtwork';
 import type { ExplorePersonCardItem } from '@/components/ExplorePeopleGrid';
-const ExplorePeopleGrid = dynamic(() => import('@/components/ExplorePeopleGrid').then(m => m.default));
-const ExploreCategoryHeader = dynamic(() => import('@/components/ExplorePeopleGrid').then(m => m.ExploreCategoryHeader));
-const ExploreRadarLoader = dynamic(() => import('@/components/ExplorePeopleGrid').then(m => m.ExploreRadarLoader));
+const ExplorePeopleGrid = dynamic(() => import('@/components/ExplorePeopleGrid').then(m => m.default), { ssr: false });
+const ExploreCategoryHeader = dynamic(() => import('@/components/ExplorePeopleGrid').then(m => m.ExploreCategoryHeader), { ssr: false });
+const ExploreRadarLoader = dynamic(() => import('@/components/ExplorePeopleGrid').then(m => m.ExploreRadarLoader), { ssr: false });
 import {
   DEFAULT_PREFS,
   DEFAULT_PROFILE_EXTRAS,
@@ -244,10 +244,31 @@ function ExploreIllustration({ art }: { art: ExploreArtId }) {
   return <ExploreCategorySvg art={art} />;
 }
 
+type FeedTagValue = 'foryou' | 'top5' | 'doubledate' | 'hangouts' | 'music' | 'astrology' | 'recent';
+
+function parseFeedMode(raw: string | null): FeedTagValue {
+  if (
+    raw === 'top5' ||
+    raw === 'doubledate' ||
+    raw === 'hangouts' ||
+    raw === 'music' ||
+    raw === 'astrology' ||
+    raw === 'recent'
+  ) {
+    return raw;
+  }
+  return 'foryou';
+}
+
+const GEO_SYNC_STORAGE_KEY = 'velo_geo_synced_v1';
+const GEO_SYNC_TTL_MS = 10 * 60 * 1000;
+
 function DiscoverContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const urlTab = searchParams.get('tab');
+  const urlMode = searchParams.get('mode');
+  const initialMode = parseFeedMode(urlMode);
 
   const [members, setMembers] = useState<Member[]>([]);
   const [topPicks, setTopPicks] = useState<Member[]>([]);
@@ -260,9 +281,8 @@ function DiscoverContent() {
   const [sessionPassHistory, setSessionPassHistory] = useState<string[]>([]);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
-  const [feedTag, setFeedTag] = useState<
-    'foryou' | 'top5' | 'doubledate' | 'hangouts' | 'music' | 'astrology' | 'recent'
-  >('foryou');
+  const [feedTag, setFeedTag] = useState<FeedTagValue>(initialMode);
+  const prevUrlModeRef = useRef<FeedTagValue>(initialMode);
   const [zodiacFilter, setZodiacFilter] = useState('All Signs');
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
@@ -520,7 +540,6 @@ function DiscoverContent() {
                   .maybeSingle()
               ).catch(() => ({ data: null, error: true })),
               Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
-              Promise.resolve(supabase.rpc('has_gold_access')).catch(() => ({ data: false, error: true })),
               Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
               Promise.resolve(supabase.rpc('get_my_double_date_crew')).catch(() => ({ data: null, error: true })),
             ])
@@ -565,7 +584,6 @@ function DiscoverContent() {
             memberSettingsOutcome,
             profileAudResult,
             impressionsResult,
-            goldEntitlementResult,
             tierResult,
             crewResult,
           ] = hydrationBundle;
@@ -582,7 +600,7 @@ function DiscoverContent() {
               ? tierResult.data
               : 'free';
           const hasGold =
-            (!goldEntitlementResult.error && goldEntitlementResult.data === true) ||
+            Boolean(feed.has_gold) ||
             resolvedTier === 'gold' ||
             resolvedTier === 'platinum';
           setGoldUnlocked(hasGold);
@@ -680,21 +698,58 @@ function DiscoverContent() {
           }
         }
 
-        // Silently sync GPS once per session only when browser permission is already granted
+        // Silently sync GPS when browser permission is already granted, avoiding duplicate feed RPCs when recently synced
         if (initial && !geoSyncedRef.current && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
           geoSyncedRef.current = true;
+          let recentlySynced = false;
+          let prevGeo: { lat: number; lng: number; ts: number; uid?: string } | null = null;
+          try {
+            const rawGeo = window.sessionStorage.getItem(GEO_SYNC_STORAGE_KEY);
+            if (rawGeo) {
+              const parsed = JSON.parse(rawGeo) as { lat?: number; lng?: number; ts?: number; uid?: string };
+              if (
+                parsed.uid === activeUserId &&
+                typeof parsed.lat === 'number' &&
+                typeof parsed.lng === 'number' &&
+                typeof parsed.ts === 'number'
+              ) {
+                prevGeo = { lat: parsed.lat, lng: parsed.lng, ts: parsed.ts, uid: parsed.uid };
+                recentlySynced = Boolean(me.has_location) && Date.now() - parsed.ts < GEO_SYNC_TTL_MS;
+              }
+            }
+          } catch {
+            prevGeo = null;
+          }
+
           const permApi = navigator.permissions;
-          if (permApi?.query) {
+          if (!recentlySynced && permApi?.query) {
             void permApi
               .query({ name: 'geolocation' as PermissionName })
               .then(status => {
                 if (status.state !== 'granted') return;
                 navigator.geolocation.getCurrentPosition(
                   pos => {
-                    void syncMemberLocation(createClient(), pos.coords.latitude, pos.coords.longitude)
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    const movedMeaningfully =
+                      !prevGeo ||
+                      Math.abs(lat - prevGeo.lat) > 0.015 ||
+                      Math.abs(lng - prevGeo.lng) > 0.015;
+                    const hadLocationBefore = Boolean(me.has_location);
+                    void syncMemberLocation(createClient(), lat, lng)
                       .then(() => {
+                        try {
+                          window.sessionStorage.setItem(
+                            GEO_SYNC_STORAGE_KEY,
+                            JSON.stringify({ uid: activeUserId, lat, lng, ts: Date.now() })
+                          );
+                        } catch {
+                          // Ignore storage failures
+                        }
                         setMyProfile(curr => (curr ? { ...curr, has_location: true } : curr));
-                        void fetchFeedPage({ offset: 0, append: false, tag, exploreDbId, silent: true });
+                        if (!hadLocationBefore || movedMeaningfully) {
+                          void fetchFeedPage({ offset: 0, append: false, tag, exploreDbId, silent: true });
+                        }
                       })
                       .catch(() => undefined);
                   },
@@ -720,9 +775,20 @@ function DiscoverContent() {
   );
 
   useEffect(() => {
-    void fetchFeedPage({ initial: true, offset: 0, tag: 'foryou', exploreDbId: '' });
+    void fetchFeedPage({ initial: true, offset: 0, tag: initialMode, exploreDbId: '' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const nextMode = parseFeedMode(urlMode);
+    if (nextMode === prevUrlModeRef.current) return;
+    prevUrlModeRef.current = nextMode;
+    setFeedTag(nextMode);
+    setViewMode('deck');
+    setExploreTag(null);
+    if (nextMode !== 'astrology') setZodiacFilter('All Signs');
+    void fetchFeedPage({ offset: 0, append: false, tag: nextMode, exploreDbId: '' });
+  }, [fetchFeedPage, urlMode]);
 
   const retryLoadPrefs = useCallback(async () => {
     const client = createClient();

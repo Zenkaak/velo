@@ -12,6 +12,7 @@ export default function nextConfig(phase: string): NextConfig {
     },
     images: {
       formats: ['image/avif', 'image/webp'],
+      qualities: [65, 72, 75, 78, 82, 85],
       minimumCacheTTL: 86400,
       remotePatterns: [
         { protocol: 'https', hostname: 'gsjjxdcbjrkpsjjootte.supabase.co' },

@@ -17,12 +17,34 @@ function isProtectedPath(pathname: string): boolean {
   );
 }
 
+function hasSupabaseSessionCookie(request: NextRequest): boolean {
+  return request.cookies
+    .getAll()
+    .some(cookie => cookie.name.startsWith('sb-') && cookie.name.includes('auth-token') && Boolean(cookie.value));
+}
+
+function buildLoginRedirect(request: NextRequest) {
+  const loginUrl = new URL('/auth', request.url);
+  const nextPath = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+  if (nextPath && nextPath !== '/discover') {
+    loginUrl.searchParams.set('next', nextPath);
+  }
+  return NextResponse.redirect(loginUrl);
+}
+
 export async function middleware(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!url || !key) {
     return NextResponse.next();
+  }
+
+  const protectedPath = isProtectedPath(request.nextUrl.pathname);
+
+  // Instant 0ms redirect when visitor has no Supabase auth cookie at all
+  if (protectedPath && !hasSupabaseSessionCookie(request)) {
+    return buildLoginRedirect(request);
   }
 
   let response = NextResponse.next({
@@ -52,21 +74,27 @@ export async function middleware(request: NextRequest) {
     },
   });
 
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
   try {
+    const authResult = await Promise.race([
+      supabase.auth.getUser(),
+      new Promise<{ data: { user: null }; error: { status: number } }>(resolve => {
+        timeoutId = setTimeout(
+          () => resolve({ data: { user: null }, error: { status: 504 } }),
+          2500
+        );
+      }),
+    ]);
+
     const {
       data: { user },
       error,
-    } = await supabase.auth.getUser();
+    } = authResult;
 
-    if (isProtectedPath(request.nextUrl.pathname)) {
+    if (protectedPath) {
       const isTransientError = Boolean(error && typeof error.status === 'number' && error.status >= 500);
       if (!user && !isTransientError) {
-        const loginUrl = new URL('/auth', request.url);
-        const nextPath = `${request.nextUrl.pathname}${request.nextUrl.search}`;
-        if (nextPath && nextPath !== '/discover') {
-          loginUrl.searchParams.set('next', nextPath);
-        }
-        return NextResponse.redirect(loginUrl);
+        return buildLoginRedirect(request);
       }
       if (
         user &&
@@ -78,6 +106,8 @@ export async function middleware(request: NextRequest) {
     }
   } catch {
     // Allow client guard to handle transient auth lookup errors cleanly
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
 
   return response;

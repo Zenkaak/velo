@@ -11,14 +11,17 @@ import {
   useRef,
   useState,
 } from 'react';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import MemberNav from '@/components/MemberNav';
 import { VeloMark } from '@/components/VeloLogo';
-import ReportDialog from '@/components/ReportDialog';
-import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
+import type { MemberProfileModalData } from '@/components/MemberProfileModal';
+
+const ReportDialog = dynamic(() => import('@/components/ReportDialog'), { ssr: false });
+const MemberProfileModal = dynamic(() => import('@/components/MemberProfileModal'), { ssr: false });
 import { loadMemberSettings, patchMemberSettings } from '@/lib/member-settings';
 import { triggerPushNotification } from '@/lib/push-client';
 import { ChatThreadSkeleton } from '@/components/VeloLoader';
@@ -1113,15 +1116,17 @@ export default function ConversationPage() {
       setLikedIds(nextMine);
       setLikedByThemIds(nextTheirs);
 
-      const { error: readError } = await supabase.from('conversation_reads').upsert(
-        {
-          match_id: matchId,
-          user_id: user.id,
-          last_read_at: new Date().toISOString(),
-        },
-        { onConflict: 'match_id,user_id' }
-      );
-      if (readError) throw readError;
+      void supabase
+        .from('conversation_reads')
+        .upsert(
+          {
+            match_id: matchId,
+            user_id: user.id,
+            last_read_at: new Date().toISOString(),
+          },
+          { onConflict: 'match_id,user_id' }
+        )
+        .then(() => undefined, () => undefined);
     } catch (e) {
       if (!silent) {
         setError(e instanceof Error ? e.message : 'Could not open this conversation.');

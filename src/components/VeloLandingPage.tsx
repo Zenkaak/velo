@@ -204,22 +204,22 @@ export default function VeloLandingPage() {
               <div className="lp-fact-item">
                 <dt>Verified-Only filter</dt>
                 <dd className="tabular-nums">$0 free</dd>
-                <p>Block unverified likes and bots without a paid tier</p>
+                <dd className="lp-fact-copy">Block unverified likes and bots without a paid tier</dd>
               </div>
               <div className="lp-fact-item">
                 <dt>IRL intent windows</dt>
                 <dd className="tabular-nums">Tonight / Week</dd>
-                <p>See people actually free to meet up nearby first</p>
+                <dd className="lp-fact-copy">See people actually free to meet up nearby first</dd>
               </div>
               <div className="lp-fact-item">
                 <dt>Peak-hour chemistry</dt>
                 <dd className="tabular-nums">3 min audio</dd>
-                <p>8–10 PM opt-in voice speed dates before endless texting</p>
+                <dd className="lp-fact-copy">8–10 PM opt-in voice speed dates before endless texting</dd>
               </div>
               <div className="lp-fact-item">
                 <dt>Anti-ghosting focus</dt>
                 <dd className="tabular-nums">Active 5 cap</dd>
-                <p>48-hour Your Turn prompts &amp; 14-day ghost-card pruning</p>
+                <dd className="lp-fact-copy">48-hour Your Turn prompts &amp; 14-day ghost-card pruning</dd>
               </div>
             </dl>
           </div>
@@ -253,6 +253,7 @@ export default function VeloLandingPage() {
                             alt="Live camera liveness check preview"
                             fill
                             sizes="160px"
+                            quality={75}
                             style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                             referrerPolicy="no-referrer"
                           />
@@ -426,6 +427,7 @@ export default function VeloLandingPage() {
                       alt="Couple laughing over morning espresso at a sunlit green courtyard cafe"
                       fill
                       sizes="(max-width: 960px) 100vw, 480px"
+                      quality={78}
                       style={{ objectFit: 'cover', objectPosition: 'center 25%' }}
                       referrerPolicy="no-referrer"
                       onError={() => setBrokenMedia(prev => ({ ...prev, coffee: true }))}
@@ -591,6 +593,7 @@ export default function VeloLandingPage() {
                     alt="Sculptural crimson VELO app icon mark on matte obsidian"
                     fill
                     sizes="180px"
+                    quality={78}
                     className="lp-emblem-img"
                     referrerPolicy="no-referrer"
                     onError={() => setBrokenMedia(prev => ({ ...prev, emblem: true }))}
@@ -706,6 +709,7 @@ export default function VeloLandingPage() {
                         alt={story.alt}
                         fill
                         sizes="(max-width: 960px) 100vw, 380px"
+                        quality={78}
                         style={{ objectFit: 'cover', objectPosition: 'center 20%' }}
                         referrerPolicy="no-referrer"
                         onError={() => setBrokenMedia(prev => ({ ...prev, [story.name]: true }))}
@@ -772,6 +776,7 @@ export default function VeloLandingPage() {
                   alt="Couple walking together along a warm twilight city promenade"
                   fill
                   sizes="(max-width: 1280px) 100vw, 1220px"
+                  quality={78}
                   style={{ objectFit: 'cover', objectPosition: 'center 42%' }}
                   referrerPolicy="no-referrer"
                   onError={() => setBrokenMedia(prev => ({ ...prev, closing: true }))}

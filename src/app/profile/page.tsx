@@ -17,7 +17,6 @@ import {
   syncAudienceToProfile,
 } from '@/lib/member-settings';
 import { ProfilePageSkeleton, SettingsSkeleton } from '@/components/VeloLoader';
-import MyPhotosEditor from '@/components/MyPhotosEditor';
 import { isOptimizableImageUrl, optimizePhotoFile } from '@/lib/image-optimize';
 import { VOICE_INTROS_BUCKET, formatVoiceDuration, isSafeAudioUrl } from '@/lib/chat-media';
 import { applyAppearanceTheme } from '@/lib/theme';
@@ -37,12 +36,15 @@ import {
   normalizeProfileExtras,
   normalizeSettings,
   safeRandomId,
+  type RewardMilestoneStatus,
   type VeloPrefsState,
   type VeloProfileExtras,
   type VeloSettingsState,
 } from '@/lib/velo-local';
 
 import { type VeloTierId } from '@/components/SwipeExtrasModals';
+
+const MyPhotosEditor = dynamic(() => import('@/components/MyPhotosEditor'), { ssr: false });
 
 const SettingsView = dynamic(() => import('@/components/SettingsView'), {
   ssr: false,
@@ -101,15 +103,7 @@ type RewardStatusPayload = {
     next_claim_at: string | null;
     eligible_now: boolean;
   };
-  milestones: Array<{
-    key: string;
-    title: string;
-    description: string;
-    reward_type: 'super_likes' | 'boost';
-    amount: number;
-    eligible: boolean;
-    claimed: boolean;
-  }>;
+  milestones: RewardMilestoneStatus[];
 };
 
 const MAX_PHOTO_SIZE = 5 * 1024 * 1024;
@@ -573,9 +567,42 @@ export default function ProfilePage() {
           return;
         }
 
-        // Start the independent member-settings read alongside the profile query.
-        // This avoids serial network round-trips on the first Profile render.
+        // Start all independent reads concurrently so Profile never waits on a second effect waterfall.
         const memberSettingsPromise = loadMemberSettings(supabase, user.id);
+        const auxPromise = Promise.all([
+          Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
+          Promise.resolve(supabase.rpc('get_velo_boost_wallet')).catch(() => ({ data: 0, error: true })),
+          Promise.resolve(supabase.rpc('get_velo_super_like_wallet')).catch(() => ({ data: 0, error: true })),
+          Promise.resolve(supabase.rpc('get_my_vouches')).catch(() => ({ data: null, error: true })),
+          Promise.resolve(supabase.rpc('get_my_reward_status')).catch(() => ({ data: null, error: true })),
+        ]);
+        void auxPromise.then(([tierRes, boostRes, superRes, vouchRes, rewardRes]) => {
+          if (!active) return;
+          if (!tierRes.error) {
+            tierHydratedRef.current = true;
+            const t = tierRes.data;
+            setVerifiedTier(t === 'plus' || t === 'gold' || t === 'platinum' ? t : 'free');
+          }
+          if (!boostRes.error) {
+            setBoostCredits(Math.max(0, Number(boostRes.data ?? 0)));
+          }
+          if (!superRes.error) {
+            setSuperLikesCount(Math.max(0, Number(superRes.data ?? 0)));
+          }
+          if (!vouchRes.error && Array.isArray(vouchRes.data)) {
+            setVouches(vouchRes.data as ProfileVouchRow[]);
+          }
+          if (!rewardRes.error && rewardRes.data && typeof rewardRes.data === 'object') {
+            const parsed = rewardRes.data as RewardStatusPayload;
+            setRewardStatus(parsed);
+            if (typeof parsed.boost_credits === 'number') {
+              setBoostCredits(Math.max(0, Number(parsed.boost_credits)));
+            }
+            if (typeof parsed.super_likes_balance === 'number') {
+              setSuperLikesCount(Math.max(0, Number(parsed.super_likes_balance)));
+            }
+          }
+        });
 
         // Load the core profile first (with graceful fallback if video-verification columns are not migrated yet).
         let data: Profile | null = null;
@@ -654,6 +681,7 @@ export default function ProfilePage() {
         prefsHydratedRef.current = true;
         setPrefs(initialPrefs);
         setSettings(initialSettings);
+        setBoostExpiresAt(initialSettings.boostExpiresAt || null);
         if (hasExplicitAudience(memberSettings?.preferences)) {
           setInterestedIn(audienceToInterestedIn(initialPrefs.lookingForAudience));
         }
@@ -885,41 +913,7 @@ export default function ProfilePage() {
       setBoostCredits(0);
       setBoostExpiresAt(null);
       setSuperLikesCount(0);
-      return;
     }
-    let active = true;
-    const supabase = createClient();
-    void Promise.all([
-      supabase.rpc('get_my_membership_tier'),
-      supabase.rpc('get_discovery_feed', { p_limit: 1, p_offset: 0, p_feed_tag: 'foryou', p_explore_id: null }),
-      supabase.rpc('get_velo_super_like_wallet'),
-      supabase.rpc('get_my_vouches'),
-      supabase.rpc('get_my_reward_status'),
-    ]).then(([tierRes, feedRes, superRes, vouchRes, rewardRes]) => {
-      if (!active) return;
-      if (!tierRes.error) {
-        tierHydratedRef.current = true;
-        const t = tierRes.data;
-        setVerifiedTier(t === 'plus' || t === 'gold' || t === 'platinum' ? t : 'free');
-      }
-      if (!feedRes.error && feedRes.data && typeof feedRes.data === 'object') {
-        const p = (feedRes.data as { profile?: { boost_credits?: number; boost_expires_at?: string | null } }).profile;
-        if (p) {
-          setBoostCredits(Math.max(0, Number(p.boost_credits ?? 0)));
-          setBoostExpiresAt(p.boost_expires_at ?? null);
-        }
-      }
-      if (!superRes.error) {
-        setSuperLikesCount(Math.max(0, Number(superRes.data ?? 0)));
-      }
-      if (!vouchRes.error && Array.isArray(vouchRes.data)) {
-        setVouches(vouchRes.data as ProfileVouchRow[]);
-      }
-      if (!rewardRes.error && rewardRes.data && typeof rewardRes.data === 'object') {
-        setRewardStatus(rewardRes.data as RewardStatusPayload);
-      }
-    });
-    return () => { active = false; };
   }, [profile?.id]);
 
   const commitAccountPatch = useCallback(
@@ -1525,6 +1519,8 @@ export default function ProfilePage() {
             interestedInLabel={formatInterestedIn(interestedIn)}
             prefs={prefs}
             settings={settings}
+            verifiedTier={verifiedTier}
+            boostActive={boostIsActive}
             saving={settingsSaving}
             saveError={settingsSaveError}
             isAdmin={isAdmin}
@@ -1542,7 +1538,7 @@ export default function ProfilePage() {
               if (saved) setView('main');
             }}
             onEditProfile={() => setView('edit')}
-            onOpenMode={() => router.push('/discover')}
+            onOpenMode={mode => router.push(`/discover?mode=${mode}`)}
             onPrefsChange={next => schedulePrefsSave(next, false)}
             onSettingsChange={next => scheduleSettingsSave(next, false)}
             onDistanceUnitChange={(unit, convertedMaxDistance) => {

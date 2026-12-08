@@ -109,6 +109,16 @@ export type VeloFriend = {
   vibe: string;
 };
 
+export type RewardMilestoneStatus = {
+  key: 'video_verified' | 'story_voice_complete' | 'first_friend_vouch';
+  title: string;
+  description: string;
+  reward_type: 'super_like' | 'boost';
+  amount: number;
+  eligible: boolean;
+  claimed: boolean;
+};
+
 export const DEFAULT_PREFS: VeloPrefsState = {
   lookingForAudience: 'Everyone',
   cityFilter: '',
@@ -491,7 +501,23 @@ export function normalizeSettings(input: unknown): VeloSettingsState {
   };
 }
 
+const cacheClearListeners = new Set<() => void>();
+
+export function registerVeloCacheClearer(fn: () => void): () => void {
+  cacheClearListeners.add(fn);
+  return () => {
+    cacheClearListeners.delete(fn);
+  };
+}
+
 export function clearVeloLocalCaches() {
+  for (const clear of cacheClearListeners) {
+    try {
+      clear();
+    } catch {
+      // Ignore cache listener errors
+    }
+  }
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(PROFILE_CACHE_KEY);
@@ -499,6 +525,7 @@ export function clearVeloLocalCaches() {
     window.localStorage.removeItem(PROFILE_EXTRAS_KEY);
     window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
     window.localStorage.removeItem(FRIENDS_STORAGE_KEY);
+    window.sessionStorage.removeItem('velo_geo_synced_v1');
   } catch {
     // Ignore storage access errors in private browsing
   }

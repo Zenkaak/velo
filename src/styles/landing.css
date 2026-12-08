@@ -704,9 +704,12 @@ margin: 0 0 4px;
   color: #141416;
 }
 
-.lp-fact-item p {
+.lp-fact-item p,
+.lp-fact-item dd.lp-fact-copy {
 margin: 0;
   font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
   line-height: 1.45;
   color: #5a5a62;
 }

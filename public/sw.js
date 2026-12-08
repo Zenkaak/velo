@@ -1,4 +1,4 @@
-const CACHE_NAME = 'velo-pwa-runtime-v7';
+const CACHE_NAME = 'velo-pwa-runtime-v8';
 const PUSH_DIAG_CACHE = 'velo-push-diag-v1';
 const PUSH_DIAG_KEY = '/_velo_sw_last_push.json';
 const PRECACHE_ASSETS = [
@@ -113,13 +113,19 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Immutable Next.js hashed assets (JS/CSS/fonts): instant cache-first
+  function isCacheableStaticResponse(response) {
+    if (!response || !response.ok || response.type !== 'basic') return false;
+    const cc = (response.headers.get('cache-control') || '').toLowerCase();
+    return !cc.includes('no-store') && !cc.includes('no-cache');
+  }
+
+  // Immutable Next.js hashed assets (JS/CSS/fonts): instant cache-first when cacheable (never cache no-store dev chunks)
   if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(
       caches.match(request).then(cached => {
         if (cached) return cached;
         return fetch(request).then(response => {
-          if (response && response.ok && response.type === 'basic') {
+          if (isCacheableStaticResponse(response)) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => undefined);
           }
@@ -130,17 +136,15 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Static images, fonts, manifest: stale-while-revalidate for fast paint
-  const isStaticAsset =
-    url.pathname === '/manifest.json' ||
-    /\.(?:png|jpg|jpeg|webp|avif|svg|ico|woff2?|css|js)$/i.test(url.pathname);
+  // Static images and fonts: stale-while-revalidate for fast paint
+  const isStaticAsset = /\.(?:png|jpg|jpeg|webp|avif|svg|ico|woff2?)$/i.test(url.pathname);
 
   if (isStaticAsset) {
     event.respondWith(
       caches.match(request).then(cached => {
         const networkFetch = fetch(request)
           .then(response => {
-            if (response && response.ok && response.type === 'basic') {
+            if (isCacheableStaticResponse(response)) {
               const copy = response.clone();
               caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => undefined);
             }

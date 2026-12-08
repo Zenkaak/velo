@@ -1,11 +1,21 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import amaraPortrait from '@/assets/images/member_amara_portrait_1796375633273.jpg';
 import ethanPortrait from '@/assets/images/member_ethan_portrait_1796375633938.jpg';
 import zuriPortrait from '@/assets/images/member_zuri_portrait_1796375634573.jpg';
-import { LocationPassportSheet, TierPerksSheet, type VeloTierId } from '@/components/SwipeExtrasModals';
+import type { VeloTierId } from '@/components/SwipeExtrasModals';
+
+const LocationPassportSheet = dynamic(
+  () => import('@/components/SwipeExtrasModals').then(m => m.LocationPassportSheet),
+  { ssr: false }
+);
+const TierPerksSheet = dynamic(
+  () => import('@/components/SwipeExtrasModals').then(m => m.TierPerksSheet),
+  { ssr: false }
+);
 import { VeloInlineSpinner } from '@/components/VeloLoader';
 import { VeloMark } from '@/components/VeloLogo';
 import {

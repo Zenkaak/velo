@@ -119,11 +119,14 @@ export default function PresenceBootstrap() {
       }
     };
 
-    void start();
+    const startTimer = window.setTimeout(() => {
+      if (!cancelled) void start();
+    }, 450);
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(startTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
       if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
       if (presenceChannel) {
