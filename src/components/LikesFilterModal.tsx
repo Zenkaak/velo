@@ -216,7 +216,7 @@ export default function LikesFilterModal({
               <input
                 type="range"
                 min={draft.ageMin}
-                max={90}
+                max={100}
                 value={draft.ageMax}
                 className="velo-range"
                 onChange={e => setDraft(prev => ({ ...prev, ageMax: Number(e.target.value) }))}

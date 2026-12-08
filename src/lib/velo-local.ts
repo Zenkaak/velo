@@ -215,6 +215,7 @@ const VALID_APPEARANCE = new Set<VeloSettingsState['appearance']>(['system', 'li
 const VALID_AUTOPLAY = new Set<VeloSettingsState['autoplayVideos']>(['wifi_mobile', 'wifi', 'never']);
 const VALID_DISTANCE_UNITS = new Set<VeloSettingsState['distanceUnit']>(['km', 'mi']);
 const VALID_IRL_WINDOWS = new Set<VeloSettingsState['freeTonightWindow']>(['', 'tonight', 'weekend', 'week']);
+const VALID_SORT_ORDERS = new Set<string>(['recommended', 'age-youngest', 'age-oldest', 'name']);
 
 export function hasGoldAccess(tier?: VeloSettingsState['membershipTier'] | string | null): boolean {
   return tier === 'gold' || tier === 'platinum';
@@ -235,6 +236,22 @@ export function interestedInToAudience(interestedIn?: string[] | string | null):
   if (lower === 'men') return 'Men';
   if (lower === 'non-binary') return 'Non-binary';
   return 'Everyone';
+}
+
+export function hasExplicitAudience(input: unknown): boolean {
+  if (!isPlainObject(input) || typeof input.lookingForAudience !== 'string') return false;
+  const lower = input.lookingForAudience.trim().toLowerCase();
+  return lower === 'women' || lower === 'men' || lower === 'non-binary' || lower === 'everyone';
+}
+
+export function normalizeAudienceLabel(value: unknown, fallback = DEFAULT_PREFS.lookingForAudience): string {
+  if (typeof value !== 'string') return fallback;
+  const lower = value.trim().toLowerCase();
+  if (lower === 'women') return 'Women';
+  if (lower === 'men') return 'Men';
+  if (lower === 'non-binary') return 'Non-binary';
+  if (lower === 'everyone') return 'Everyone';
+  return fallback;
 }
 
 export const UNLIMITED_DISTANCE = 0;
@@ -264,6 +281,22 @@ function toStringArray(value: unknown, fallback: string[]): string[] {
   return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
 }
 
+function toUniqueTrimmedStringArray(value: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(value)) return [...fallback];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 function toStringValue(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value : fallback;
 }
@@ -273,6 +306,8 @@ function toBooleanValue(value: unknown, fallback: boolean): boolean {
 }
 
 function toNumberValue(value: unknown, fallback: number, min: number, max: number): number {
+  if (value === null || value === undefined || typeof value === 'boolean') return fallback;
+  if (typeof value === 'string' && value.trim().length === 0) return fallback;
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));
@@ -294,41 +329,43 @@ export function safeRandomId(): string {
 
 export function normalizePrefs(input: unknown): VeloPrefsState {
   const src = isPlainObject(input) ? input : {};
-  const ageMin = toNumberValue(src.ageMin, DEFAULT_PREFS.ageMin, 18, 99);
-  const ageMax = Math.max(ageMin, toNumberValue(src.ageMax, DEFAULT_PREFS.ageMax, 18, 100));
+  const ageMin = Math.round(toNumberValue(src.ageMin, DEFAULT_PREFS.ageMin, 18, 99));
+  const ageMax = Math.max(ageMin, Math.round(toNumberValue(src.ageMax, DEFAULT_PREFS.ageMax, 18, 100)));
   const hasExplicitDistance =
-    typeof src.maxDistance === 'number' ||
+    (typeof src.maxDistance === 'number' && Number.isFinite(src.maxDistance)) ||
     (typeof src.maxDistance === 'string' && src.maxDistance.trim().length > 0);
   const parsedDistance = hasExplicitDistance ? Number(src.maxDistance) : Number.NaN;
   const maxDistance =
     Number.isFinite(parsedDistance) && parsedDistance <= 0
       ? UNLIMITED_DISTANCE
-      : toNumberValue(src.maxDistance, DEFAULT_PREFS.maxDistance, 1, 25000);
+      : Math.round(toNumberValue(src.maxDistance, DEFAULT_PREFS.maxDistance, 1, 25000));
+  const rawSort = typeof src.sortOrder === 'string' ? src.sortOrder.trim().toLowerCase() : '';
+  const sortOrder = VALID_SORT_ORDERS.has(rawSort) ? rawSort : DEFAULT_PREFS.sortOrder;
   return {
-    lookingForAudience: toStringValue(src.lookingForAudience, DEFAULT_PREFS.lookingForAudience),
-    cityFilter: toStringValue(src.cityFilter, DEFAULT_PREFS.cityFilter),
+    lookingForAudience: normalizeAudienceLabel(src.lookingForAudience, DEFAULT_PREFS.lookingForAudience),
+    cityFilter: toStringValue(src.cityFilter, DEFAULT_PREFS.cityFilter).trim(),
     maxDistance,
     distanceOnlyInRange: toBooleanValue(src.distanceOnlyInRange, DEFAULT_PREFS.distanceOnlyInRange),
     ageMin,
     ageMax,
     ageOnlyInRange: toBooleanValue(src.ageOnlyInRange, DEFAULT_PREFS.ageOnlyInRange),
-    minPhotos: toNumberValue(src.minPhotos, DEFAULT_PREFS.minPhotos, 1, 6),
+    minPhotos: Math.round(toNumberValue(src.minPhotos, DEFAULT_PREFS.minPhotos, 1, 6)),
     hasBioOnly: toBooleanValue(src.hasBioOnly, DEFAULT_PREFS.hasBioOnly),
     verifiedOnly: toBooleanValue(src.verifiedOnly, DEFAULT_PREFS.verifiedOnly),
-    sortOrder: toStringValue(src.sortOrder, DEFAULT_PREFS.sortOrder),
-    selectedInterests: toStringArray(src.selectedInterests, DEFAULT_PREFS.selectedInterests),
-    selectedLanguages: toStringArray(src.selectedLanguages, DEFAULT_PREFS.selectedLanguages),
-    lookingForGoal: toStringValue(src.lookingForGoal, DEFAULT_PREFS.lookingForGoal),
-    zodiac: toStringValue(src.zodiac, DEFAULT_PREFS.zodiac),
-    education: toStringValue(src.education, DEFAULT_PREFS.education),
-    familyPlans: toStringValue(src.familyPlans, DEFAULT_PREFS.familyPlans),
-    communicationStyle: toStringValue(src.communicationStyle, DEFAULT_PREFS.communicationStyle),
-    loveStyle: toStringValue(src.loveStyle, DEFAULT_PREFS.loveStyle),
-    pets: toStringValue(src.pets, DEFAULT_PREFS.pets),
-    drinking: toStringValue(src.drinking, DEFAULT_PREFS.drinking),
-    smoking: toStringValue(src.smoking, DEFAULT_PREFS.smoking),
-    workout: toStringValue(src.workout, DEFAULT_PREFS.workout),
-    socialMedia: toStringValue(src.socialMedia, DEFAULT_PREFS.socialMedia),
+    sortOrder,
+    selectedInterests: toUniqueTrimmedStringArray(src.selectedInterests, DEFAULT_PREFS.selectedInterests),
+    selectedLanguages: toUniqueTrimmedStringArray(src.selectedLanguages, DEFAULT_PREFS.selectedLanguages),
+    lookingForGoal: toStringValue(src.lookingForGoal, DEFAULT_PREFS.lookingForGoal).trim(),
+    zodiac: toStringValue(src.zodiac, DEFAULT_PREFS.zodiac).trim(),
+    education: toStringValue(src.education, DEFAULT_PREFS.education).trim(),
+    familyPlans: toStringValue(src.familyPlans, DEFAULT_PREFS.familyPlans).trim(),
+    communicationStyle: toStringValue(src.communicationStyle, DEFAULT_PREFS.communicationStyle).trim(),
+    loveStyle: toStringValue(src.loveStyle, DEFAULT_PREFS.loveStyle).trim(),
+    pets: toStringValue(src.pets, DEFAULT_PREFS.pets).trim(),
+    drinking: toStringValue(src.drinking, DEFAULT_PREFS.drinking).trim(),
+    smoking: toStringValue(src.smoking, DEFAULT_PREFS.smoking).trim(),
+    workout: toStringValue(src.workout, DEFAULT_PREFS.workout).trim(),
+    socialMedia: toStringValue(src.socialMedia, DEFAULT_PREFS.socialMedia).trim(),
     connectSpotify: toBooleanValue(src.connectSpotify, DEFAULT_PREFS.connectSpotify),
     connectDuolingo: toBooleanValue(src.connectDuolingo, DEFAULT_PREFS.connectDuolingo),
   };

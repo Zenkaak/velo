@@ -12,7 +12,7 @@ import MemberProfileModal, {
   type MemberProfileModalData,
 } from '@/components/MemberProfileModal';
 import { TierPerksSheet } from '@/components/SwipeExtrasModals';
-import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import { loadMemberSettings, patchMemberSettings } from '@/lib/member-settings';
 import { triggerPushNotification } from '@/lib/push-client';
 import { AlertsListSkeleton, LikesGridSkeleton } from '@/components/VeloLoader';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
@@ -132,14 +132,12 @@ export default function NotificationsPage() {
       if (feedResult.error) throw feedResult.error;
       if (!feedResult.data) throw new Error('Your likes and alerts are unavailable. Please try again.');
 
-      const loadedPrefs = memberSettings?.preferences
-        ? normalizePrefs(memberSettings.preferences)
-        : DEFAULT_PREFS;
-      const loadedSettings = memberSettings?.settings
-        ? normalizeSettings(memberSettings.settings)
-        : DEFAULT_SETTINGS;
-      setDiscoveryPrefs(loadedPrefs);
-      setSettings(loadedSettings);
+      if (memberSettings?.preferences) {
+        setDiscoveryPrefs(normalizePrefs(memberSettings.preferences));
+      }
+      if (memberSettings?.settings) {
+        setSettings(normalizeSettings(memberSettings.settings));
+      }
       if (!tierResult.error) setVerifiedTier(tierResult.data === 'plus' || tierResult.data === 'gold' || tierResult.data === 'platinum' ? tierResult.data : 'free');
 
       const feed = feedResult.data as {
@@ -333,6 +331,8 @@ export default function NotificationsPage() {
 
   async function toggleVerifiedOnlyInbox() {
     if (!memberIdRef.current || verifiedToggleBusy) return;
+    const prevSettings = settings;
+    const prevPrefs = discoveryPrefs;
     const nextVal = !settings.photoVerifiedChat;
     const nextSettings = { ...settings, photoVerifiedChat: nextVal };
     const nextPrefs = { ...discoveryPrefs, verifiedOnly: nextVal };
@@ -341,12 +341,16 @@ export default function NotificationsPage() {
     setDiscoveryPrefs(nextPrefs);
     setError('');
     try {
-      await saveMemberSettings(createClient(), memberIdRef.current, {
-        settings: nextSettings,
-        preferences: nextPrefs,
+      const confirmed = await patchMemberSettings(createClient(), memberIdRef.current, {
+        settings: { photoVerifiedChat: nextVal },
+        preferences: { verifiedOnly: nextVal },
       });
+      if (confirmed.settings) setSettings(normalizeSettings(confirmed.settings));
+      if (confirmed.preferences) setDiscoveryPrefs(normalizePrefs(confirmed.preferences));
       await load(true);
     } catch (e) {
+      setSettings(prevSettings);
+      setDiscoveryPrefs(prevPrefs);
       setError(e instanceof Error ? e.message : 'Could not update Verified-Only filter.');
     } finally {
       setVerifiedToggleBusy(false);
@@ -377,25 +381,26 @@ export default function NotificationsPage() {
         if (likesPrefs.zodiac && !(person.profile_extras?.zodiac ?? '').toLowerCase().includes(likesPrefs.zodiac.toLowerCase())) {
           return false;
         }
-        if (likesPrefs.education && person.profile_extras?.education !== likesPrefs.education) return false;
-        if (likesPrefs.familyPlans && person.profile_extras?.familyPlans !== likesPrefs.familyPlans) return false;
-        if (likesPrefs.communicationStyle && person.profile_extras?.communicationStyle !== likesPrefs.communicationStyle) return false;
-        if (likesPrefs.loveStyle && person.profile_extras?.loveStyle !== likesPrefs.loveStyle) return false;
-        if (likesPrefs.pets && person.profile_extras?.pets !== likesPrefs.pets) return false;
-        if (likesPrefs.drinking && person.profile_extras?.drinking !== likesPrefs.drinking) return false;
-        if (likesPrefs.smoking && person.profile_extras?.smoking !== likesPrefs.smoking) return false;
-        if (likesPrefs.workout && person.profile_extras?.workout !== likesPrefs.workout) return false;
-        if (likesPrefs.socialMedia && person.profile_extras?.socialMedia !== likesPrefs.socialMedia) return false;
+        const norm = (val?: string | null) => (val ?? '').trim().toLowerCase();
+        if (likesPrefs.education && norm(person.profile_extras?.education) !== norm(likesPrefs.education)) return false;
+        if (likesPrefs.familyPlans && norm(person.profile_extras?.familyPlans) !== norm(likesPrefs.familyPlans)) return false;
+        if (likesPrefs.communicationStyle && norm(person.profile_extras?.communicationStyle) !== norm(likesPrefs.communicationStyle)) return false;
+        if (likesPrefs.loveStyle && norm(person.profile_extras?.loveStyle) !== norm(likesPrefs.loveStyle)) return false;
+        if (likesPrefs.pets && norm(person.profile_extras?.pets) !== norm(likesPrefs.pets)) return false;
+        if (likesPrefs.drinking && norm(person.profile_extras?.drinking) !== norm(likesPrefs.drinking)) return false;
+        if (likesPrefs.smoking && norm(person.profile_extras?.smoking) !== norm(likesPrefs.smoking)) return false;
+        if (likesPrefs.workout && norm(person.profile_extras?.workout) !== norm(likesPrefs.workout)) return false;
+        if (likesPrefs.socialMedia && norm(person.profile_extras?.socialMedia) !== norm(likesPrefs.socialMedia)) return false;
         if (
           likesPrefs.selectedInterests.length > 0 &&
           !likesPrefs.selectedInterests.some(want =>
-            (person.interests ?? []).some(i => i.toLowerCase().includes(want.toLowerCase()))
+            (person.interests ?? []).some(i => norm(i).includes(norm(want)))
           )
         ) return false;
         if (
           likesPrefs.selectedLanguages.length > 0 &&
           !likesPrefs.selectedLanguages.some(lang =>
-            (person.profile_extras?.languages ?? []).some(l => l.toLowerCase() === lang.toLowerCase())
+            (person.profile_extras?.languages ?? []).some(l => norm(l) === norm(lang))
           )
         ) return false;
         return true;

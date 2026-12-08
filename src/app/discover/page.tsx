@@ -16,7 +16,10 @@ import MemberProfileModal, {
 } from '@/components/MemberProfileModal';
 import {
   cleanProfileExtras,
+  ensureMemberSettingsRow,
   loadMemberSettings,
+  patchMemberSettings,
+  resolveInitialPrefs,
   saveMemberSettings,
   syncAudienceToProfile,
   syncMemberLocation,
@@ -268,11 +271,22 @@ function DiscoverContent() {
   // Keep the latest user selection synchronously, even before React commits a render
   // or after the debounce has cleared pendingPrefsRef.
   const latestPrefsRef = useRef<VeloPrefsState>(DEFAULT_PREFS);
+  const latestSettingsRef = useRef<VeloSettingsState>(DEFAULT_SETTINGS);
   const prefsSaveInFlightRef = useRef<Promise<boolean> | null>(null);
-  // Prevent a slow initial settings read from overwriting changes made in this session.
+  // Prevent a slow initial settings read from overwriting changes made in this session,
+  // and prevent unhydrated defaults from ever overwriting saved database preferences.
+  const prefsHydratedRef = useRef(false);
+  const tierHydratedRef = useRef(false);
+  const settingsLoadSeqRef = useRef(0);
   const prefsEditRevisionRef = useRef(0);
+  const lastSavedPrefsRevisionRef = useRef(0);
+  const prefsSaveActiveCountRef = useRef(0);
   const settingsRefreshInFlightRef = useRef(false);
   const lastSavedAudienceRef = useRef<string>(DEFAULT_PREFS.lookingForAudience);
+  const lastSavedProfileInterestedInRef = useRef<string>('');
+  const flushPendingPrefsRef = useRef<
+    (opts?: { refreshFeed?: boolean; finalPrefs?: VeloPrefsState }) => Promise<void>
+  >(async () => undefined);
   const geoSyncedRef = useRef(false);
   const feedRequestSeq = useRef(0);
   const pendingSwipeIds = useRef<Set<string>>(new Set());
@@ -283,7 +297,9 @@ function DiscoverContent() {
   const [radarActive, setRadarActive] = useState(false);
   const radarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [prefsHydrated, setPrefsHydrated] = useState(false);
   const [prefsSaving, setPrefsSaving] = useState(false);
+  const [prefsSaveError, setPrefsSaveError] = useState('');
   const [hangoutsOpen, setHangoutsOpen] = useState(false);
   const [hangoutTopic, setHangoutTopic] = useState('Trivia Night');
   const [hangoutEvents, setHangoutEvents] = useState<HangoutEvent[]>([]);
@@ -446,8 +462,23 @@ function DiscoverContent() {
           router.replace(getPostSignOutPath());
           return;
         }
-        memberIdRef.current = session.user.id;
+        const previousUserId = memberIdRef.current;
+        const activeUserId = session.user.id;
+        memberIdRef.current = activeUserId;
         accessTokenRef.current = session.access_token ?? null;
+        if (previousUserId && previousUserId !== activeUserId) {
+          if (prefsSaveTimer.current) {
+            clearTimeout(prefsSaveTimer.current);
+            prefsSaveTimer.current = null;
+          }
+          pendingPrefsRef.current = null;
+          prefsEditRevisionRef.current = 0;
+          lastSavedPrefsRevisionRef.current = 0;
+          prefsHydratedRef.current = false;
+          tierHydratedRef.current = false;
+          setPrefsHydrated(false);
+          setPrefsSaveError('');
+        }
 
         const rpcPromise = supabase.rpc('get_discovery_feed', {
           p_limit: PAGE_SIZE,
@@ -456,71 +487,32 @@ function DiscoverContent() {
           p_explore_id: exploreDbId || null,
         });
 
-        // The discovery feed is the critical path. Load secondary account data in
-        // parallel, but never make the first deck wait for settings, perks or crew.
-        const feedRes = await rpcPromise;
+        const settingsSeq = initial ? ++settingsLoadSeqRef.current : 0;
+        const initialHydrationPromise = initial
+          ? Promise.all([
+              loadMemberSettings(supabase, activeUserId).then(
+                data => ({ ok: true as const, data }),
+                err => ({ ok: false as const, error: err })
+              ),
+              Promise.resolve(
+                supabase
+                  .from('profiles')
+                  .select('interested_in')
+                  .eq('id', activeUserId)
+                  .maybeSingle()
+              ).catch(() => ({ data: null, error: true })),
+              Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
+              Promise.resolve(supabase.rpc('has_gold_access')).catch(() => ({ data: false, error: true })),
+              Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
+              Promise.resolve(supabase.rpc('get_my_double_date_crew')).catch(() => ({ data: null, error: true })),
+            ])
+          : null;
 
-        if (initial) {
-          void Promise.all([
-            loadMemberSettings(supabase, session.user.id).catch(() => null),
-            Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
-            Promise.resolve(supabase.rpc('has_gold_access')).catch(() => ({ data: false, error: true })),
-            Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
-            Promise.resolve(supabase.rpc('get_my_double_date_crew')).catch(() => ({ data: null, error: true })),
-          ]).then(([memberSettings, impressionsResult, goldEntitlementResult, tierResult, crewResult]) => {
-            if (reqId !== feedRequestSeq.current) return;
+        const [feedRes, hydrationBundle] = await Promise.all([
+          rpcPromise,
+          initialHydrationPromise ?? Promise.resolve(null),
+        ]);
 
-            if (!crewResult.error) {
-              setDoubleDateCrew((crewResult.data ?? null) as DoubleDateCrewData | null);
-            }
-            const resolvedTier =
-              !tierResult.error &&
-              (tierResult.data === 'plus' || tierResult.data === 'gold' || tierResult.data === 'platinum')
-                ? tierResult.data
-                : 'free';
-            const hasGold =
-              (!goldEntitlementResult.error && goldEntitlementResult.data === true) ||
-              resolvedTier === 'gold' ||
-              resolvedTier === 'platinum';
-            setGoldUnlocked(hasGold);
-            setPassportUnlocked(hasGold || resolvedTier === 'plus');
-            if (!impressionsResult?.error) {
-              setImpressionsLeft(Number(impressionsResult?.data ?? 5));
-            }
-
-            const initialPrefs = memberSettings?.preferences
-              ? normalizePrefs(memberSettings.preferences)
-              : DEFAULT_PREFS;
-            const initialSettings = memberSettings?.settings
-              ? normalizeSettings(memberSettings.settings)
-              : DEFAULT_SETTINGS;
-            const initialExtras = memberSettings?.profile_extras
-              ? normalizeProfileExtras(memberSettings.profile_extras)
-              : DEFAULT_PROFILE_EXTRAS;
-            const initialFriends = Array.isArray(memberSettings?.double_date_friends)
-              ? memberSettings.double_date_friends
-              : [];
-
-            const hasLocalPreferenceEdits = prefsEditRevisionRef.current !== prefsRevisionAtRequest;
-            if (!hasLocalPreferenceEdits) {
-              lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
-              latestPrefsRef.current = initialPrefs;
-              setPrefs(initialPrefs);
-            }
-            setSettings(initialSettings);
-            applyAppearanceTheme(initialSettings.appearance);
-            setProfileExtras(initialExtras);
-            setFriends(initialFriends);
-            if (!memberSettings && !hasLocalPreferenceEdits) {
-              void saveMemberSettings(supabase, session.user.id, {
-                preferences: initialPrefs,
-                settings: initialSettings,
-                profile_extras: cleanProfileExtras(initialExtras),
-                double_date_friends: initialFriends,
-              }).catch(() => undefined);
-            }
-          }).catch(() => undefined);
-        }
         if (feedRes.error) throw feedRes.error;
         if (!feedRes.data) throw new Error('Your discovery feed is unavailable. Please try again.');
 
@@ -545,14 +537,95 @@ function DiscoverContent() {
           city: null,
         };
 
-        if (initial && me.interested_in?.length && prefsEditRevisionRef.current === prefsRevisionAtRequest) {
-          const fromProfile = interestedInToAudience(me.interested_in);
-          lastSavedAudienceRef.current = fromProfile;
-          setPrefs(curr => {
-            const next = { ...curr, lookingForAudience: fromProfile };
-            latestPrefsRef.current = next;
-            return next;
-          });
+        if (
+          initial &&
+          hydrationBundle &&
+          settingsSeq === settingsLoadSeqRef.current &&
+          memberIdRef.current === activeUserId
+        ) {
+          const [
+            memberSettingsOutcome,
+            profileAudResult,
+            impressionsResult,
+            goldEntitlementResult,
+            tierResult,
+            crewResult,
+          ] = hydrationBundle;
+
+          if (!crewResult.error) {
+            setDoubleDateCrew((crewResult.data ?? null) as DoubleDateCrewData | null);
+          }
+          if (!tierResult.error) {
+            tierHydratedRef.current = true;
+          }
+          const resolvedTier =
+            !tierResult.error &&
+            (tierResult.data === 'plus' || tierResult.data === 'gold' || tierResult.data === 'platinum')
+              ? tierResult.data
+              : 'free';
+          const hasGold =
+            (!goldEntitlementResult.error && goldEntitlementResult.data === true) ||
+            resolvedTier === 'gold' ||
+            resolvedTier === 'platinum';
+          setGoldUnlocked(hasGold);
+          setPassportUnlocked(hasGold || resolvedTier === 'plus');
+          if (!impressionsResult?.error) {
+            setImpressionsLeft(Number(impressionsResult?.data ?? 5));
+          }
+
+          const rawProfileInterestedIn =
+            !profileAudResult.error && Array.isArray(profileAudResult.data?.interested_in)
+              ? (profileAudResult.data.interested_in as string[])
+              : me.interested_in;
+          lastSavedProfileInterestedInRef.current =
+            Array.isArray(rawProfileInterestedIn) && rawProfileInterestedIn.length > 0
+              ? audienceToInterestedIn(interestedInToAudience(rawProfileInterestedIn))
+              : '';
+
+          if (memberSettingsOutcome.ok) {
+            const memberSettings = memberSettingsOutcome.data;
+            const initialPrefs = resolveInitialPrefs(memberSettings?.preferences, rawProfileInterestedIn);
+            const initialSettings = memberSettings?.settings
+              ? normalizeSettings(memberSettings.settings)
+              : DEFAULT_SETTINGS;
+            const initialExtras = memberSettings?.profile_extras
+              ? normalizeProfileExtras(memberSettings.profile_extras)
+              : DEFAULT_PROFILE_EXTRAS;
+            const initialFriends = Array.isArray(memberSettings?.double_date_friends)
+              ? memberSettings.double_date_friends
+              : [];
+
+            const hasLocalPreferenceEdits = prefsEditRevisionRef.current !== prefsRevisionAtRequest;
+            if (!hasLocalPreferenceEdits) {
+              lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
+              latestPrefsRef.current = initialPrefs;
+              setPrefs(initialPrefs);
+            }
+            latestSettingsRef.current = initialSettings;
+            setSettings(initialSettings);
+            applyAppearanceTheme(initialSettings.appearance);
+            setProfileExtras(initialExtras);
+            setFriends(initialFriends);
+            prefsHydratedRef.current = true;
+            setPrefsHydrated(true);
+            setPrefsSaveError('');
+
+            // Only seed when the database explicitly returned no row, using ignoreDuplicates
+            // (ON CONFLICT DO NOTHING) so an existing user record can never be overwritten.
+            if (memberSettings === null && !hasLocalPreferenceEdits) {
+              void ensureMemberSettingsRow(supabase, activeUserId, {
+                preferences: initialPrefs,
+                settings: initialSettings,
+                profile_extras: cleanProfileExtras(initialExtras),
+                double_date_friends: initialFriends,
+              }).catch(() => undefined);
+            }
+          } else {
+            // Transient load failure: keep hydration false so edits never overwrite saved DB prefs.
+            prefsHydratedRef.current = false;
+            setPrefsHydrated(false);
+            setPrefsSaveError('Could not load your saved preferences from your account. Tap Retry to sync.');
+          }
         }
 
         if (reqId !== feedRequestSeq.current && !initial) return;
@@ -633,6 +706,58 @@ function DiscoverContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const retryLoadPrefs = useCallback(async () => {
+    const client = createClient();
+    const { data: { session } } = await client.auth.getSession();
+    if (!session?.user) return;
+    const activeUserId = session.user.id;
+    memberIdRef.current = activeUserId;
+    const settingsSeq = ++settingsLoadSeqRef.current;
+    const revisionAtStart = prefsEditRevisionRef.current;
+    try {
+      const [memberSettings, profileAudRes, tierRes] = await Promise.all([
+        loadMemberSettings(client, activeUserId),
+        client.from('profiles').select('interested_in').eq('id', activeUserId).maybeSingle(),
+        client.rpc('get_my_membership_tier'),
+      ]);
+      if (settingsSeq !== settingsLoadSeqRef.current || memberIdRef.current !== activeUserId) return;
+      if (!tierRes.error) {
+        tierHydratedRef.current = true;
+        const t = tierRes.data;
+        const resolved = t === 'plus' || t === 'gold' || t === 'platinum' ? t : 'free';
+        setGoldUnlocked(resolved === 'gold' || resolved === 'platinum');
+        setPassportUnlocked(resolved !== 'free');
+      }
+      const rawInterestedIn =
+        !profileAudRes.error && Array.isArray(profileAudRes.data?.interested_in)
+          ? (profileAudRes.data.interested_in as string[])
+          : myProfile?.interested_in;
+      lastSavedProfileInterestedInRef.current =
+        Array.isArray(rawInterestedIn) && rawInterestedIn.length > 0
+          ? audienceToInterestedIn(interestedInToAudience(rawInterestedIn))
+          : '';
+      const loadedPrefs = resolveInitialPrefs(memberSettings?.preferences, rawInterestedIn);
+      const loadedSettings = memberSettings?.settings
+        ? normalizeSettings(memberSettings.settings)
+        : DEFAULT_SETTINGS;
+      if (prefsEditRevisionRef.current === revisionAtStart) {
+        lastSavedAudienceRef.current = loadedPrefs.lookingForAudience;
+        latestPrefsRef.current = loadedPrefs;
+        setPrefs(loadedPrefs);
+      }
+      latestSettingsRef.current = loadedSettings;
+      setSettings(loadedSettings);
+      applyAppearanceTheme(loadedSettings.appearance);
+      prefsHydratedRef.current = true;
+      setPrefsHydrated(true);
+      setPrefsSaveError('');
+    } catch (err) {
+      setPrefsSaveError(
+        err instanceof Error ? err.message : 'Could not load your saved preferences. Please try again.'
+      );
+    }
+  }, [myProfile?.interested_in]);
+
   useEffect(() => {
     let disposed = false;
 
@@ -646,31 +771,83 @@ function DiscoverContent() {
         if (!session?.user) return;
 
         const previousUserId = memberIdRef.current;
+        const switchedUser = Boolean(previousUserId && previousUserId !== session.user.id);
         memberIdRef.current = session.user.id;
-        if (previousUserId && previousUserId !== session.user.id) {
-          void fetchFeedPage({ offset: 0, append: false, tag: 'foryou', exploreDbId: '' });
+        accessTokenRef.current = session.access_token ?? null;
+        if (switchedUser) {
+          if (prefsSaveTimer.current) {
+            clearTimeout(prefsSaveTimer.current);
+            prefsSaveTimer.current = null;
+          }
+          pendingPrefsRef.current = null;
+          prefsEditRevisionRef.current = 0;
+          lastSavedPrefsRevisionRef.current = 0;
+          prefsHydratedRef.current = false;
+          tierHydratedRef.current = false;
+          setPrefsHydrated(false);
+          setPrefsSaveError('');
+          void fetchFeedPage({ initial: true, offset: 0, append: false, tag: 'foryou', exploreDbId: '' });
+          return;
         }
 
-        const memberSettings = await loadMemberSettings(client, session.user.id);
+        if (
+          prefsEditRevisionRef.current > lastSavedPrefsRevisionRef.current ||
+          pendingPrefsRef.current ||
+          prefsSaveTimer.current ||
+          prefsSaveInFlightRef.current
+        ) {
+          return;
+        }
+
+        const [memberSettings, profileAudRes] = await Promise.all([
+          loadMemberSettings(client, session.user.id),
+          client.from('profiles').select('interested_in').eq('id', session.user.id).maybeSingle(),
+        ]);
         const { data: { session: currentSession } } = await client.auth.getSession();
         if (disposed || currentSession?.user.id !== session.user.id) return;
         if (
           prefsEditRevisionRef.current !== revisionAtStart ||
+          prefsEditRevisionRef.current > lastSavedPrefsRevisionRef.current ||
           pendingPrefsRef.current ||
           prefsSaveTimer.current ||
           prefsSaveInFlightRef.current
         ) return;
 
-        if (memberSettings?.preferences) {
-          const refreshedPrefs = normalizePrefs(memberSettings.preferences);
-          lastSavedAudienceRef.current = refreshedPrefs.lookingForAudience;
-          latestPrefsRef.current = refreshedPrefs;
-          setPrefs(refreshedPrefs);
+        const rawInterestedIn =
+          !profileAudRes.error && Array.isArray(profileAudRes.data?.interested_in)
+            ? (profileAudRes.data.interested_in as string[])
+            : undefined;
+        if (rawInterestedIn && rawInterestedIn.length > 0) {
+          lastSavedProfileInterestedInRef.current = audienceToInterestedIn(
+            interestedInToAudience(rawInterestedIn)
+          );
         }
+
+        let shouldRefreshFeed = false;
+        const refreshedPrefs = resolveInitialPrefs(memberSettings?.preferences, rawInterestedIn);
+        if (JSON.stringify(refreshedPrefs) !== JSON.stringify(latestPrefsRef.current)) {
+          shouldRefreshFeed = true;
+        }
+        lastSavedAudienceRef.current = refreshedPrefs.lookingForAudience;
+        latestPrefsRef.current = refreshedPrefs;
+        setPrefs(refreshedPrefs);
+
         if (memberSettings?.settings) {
           const refreshedSettings = normalizeSettings(memberSettings.settings);
+          if (refreshedSettings.distanceUnit !== latestSettingsRef.current.distanceUnit) {
+            shouldRefreshFeed = true;
+          }
+          latestSettingsRef.current = refreshedSettings;
           setSettings(refreshedSettings);
           applyAppearanceTheme(refreshedSettings.appearance);
+        }
+
+        prefsHydratedRef.current = true;
+        setPrefsHydrated(true);
+        setPrefsSaveError('');
+
+        if (shouldRefreshFeed) {
+          void fetchFeedPage({ offset: 0, append: false, silent: true });
         }
       } catch {
         // Keep the current UI state if the app resumes while the network is unavailable.
@@ -684,10 +861,12 @@ function DiscoverContent() {
         void refreshAccountSettings();
       } else {
         // Persist an in-progress preference edit immediately when the app is backgrounded.
-        flushPendingPrefs();
+        void flushPendingPrefsRef.current({ refreshFeed: false }).catch(() => undefined);
       }
     };
-    const onPageHide = () => flushPendingPrefs();
+    const onPageHide = () => {
+      void flushPendingPrefsRef.current({ refreshFeed: false }).catch(() => undefined);
+    };
     window.addEventListener('focus', refreshAccountSettings);
     window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -697,7 +876,7 @@ function DiscoverContent() {
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [fetchFeedPage, flushPendingPrefs]);
+  }, [fetchFeedPage]);
 
   const loadHangouts = useCallback(async () => {
     if (!memberIdRef.current) return;
@@ -791,7 +970,7 @@ function DiscoverContent() {
       }
       if (wantAudience !== 'everyone') {
         const g = preferenceForGender(person.gender);
-        if (g && g !== wantAudience) return false;
+        if (g !== wantAudience) return false;
       }
       if (
         Number.isFinite(limitKm) &&
@@ -818,46 +997,47 @@ function DiscoverContent() {
       if (prefs.hasBioOnly && (person.bio ?? '').trim().length < 35) return false;
       if (prefs.verifiedOnly && !person.is_verified) return false;
       const ex = person.profile_extras;
+      const norm = (val?: string | null) => (val ?? '').trim().toLowerCase();
       if (
         prefs.lookingForGoal &&
-        !(ex?.relationshipGoal ?? '').toLowerCase().includes(prefs.lookingForGoal.toLowerCase())
+        !norm(ex?.relationshipGoal).includes(norm(prefs.lookingForGoal))
       ) {
         return false;
       }
-      if (prefs.zodiac && !(ex?.zodiac ?? '').toLowerCase().includes(prefs.zodiac.toLowerCase())) {
+      if (prefs.zodiac && !norm(ex?.zodiac).includes(norm(prefs.zodiac))) {
         return false;
       }
-      if (prefs.education && (ex?.education ?? '').toLowerCase() !== prefs.education.toLowerCase()) {
+      if (prefs.education && norm(ex?.education) !== norm(prefs.education)) {
         return false;
       }
-      if (prefs.familyPlans && (ex?.familyPlans ?? '').toLowerCase() !== prefs.familyPlans.toLowerCase()) {
+      if (prefs.familyPlans && norm(ex?.familyPlans) !== norm(prefs.familyPlans)) {
         return false;
       }
-      if (prefs.communicationStyle && (ex?.communicationStyle ?? '').toLowerCase() !== prefs.communicationStyle.toLowerCase()) {
+      if (prefs.communicationStyle && norm(ex?.communicationStyle) !== norm(prefs.communicationStyle)) {
         return false;
       }
-      if (prefs.loveStyle && (ex?.loveStyle ?? '').toLowerCase() !== prefs.loveStyle.toLowerCase()) {
+      if (prefs.loveStyle && norm(ex?.loveStyle) !== norm(prefs.loveStyle)) {
         return false;
       }
-      if (prefs.pets && (ex?.pets ?? '').toLowerCase() !== prefs.pets.toLowerCase()) {
+      if (prefs.pets && norm(ex?.pets) !== norm(prefs.pets)) {
         return false;
       }
-      if (prefs.drinking && (ex?.drinking ?? '').toLowerCase() !== prefs.drinking.toLowerCase()) {
+      if (prefs.drinking && norm(ex?.drinking) !== norm(prefs.drinking)) {
         return false;
       }
-      if (prefs.smoking && (ex?.smoking ?? '').toLowerCase() !== prefs.smoking.toLowerCase()) {
+      if (prefs.smoking && norm(ex?.smoking) !== norm(prefs.smoking)) {
         return false;
       }
-      if (prefs.workout && (ex?.workout ?? '').toLowerCase() !== prefs.workout.toLowerCase()) {
+      if (prefs.workout && norm(ex?.workout) !== norm(prefs.workout)) {
         return false;
       }
-      if (prefs.socialMedia && (ex?.socialMedia ?? '').toLowerCase() !== prefs.socialMedia.toLowerCase()) {
+      if (prefs.socialMedia && norm(ex?.socialMedia) !== norm(prefs.socialMedia)) {
         return false;
       }
       if (
         prefs.selectedLanguages.length > 0 &&
         !prefs.selectedLanguages.some(lang =>
-          (ex?.languages ?? []).some(l => l.toLowerCase() === lang.toLowerCase())
+          (ex?.languages ?? []).some(l => norm(l) === norm(lang))
         )
       ) {
         return false;
@@ -865,7 +1045,7 @@ function DiscoverContent() {
       if (
         prefs.selectedInterests.length > 0 &&
         !prefs.selectedInterests.some(want =>
-          (person.interests ?? []).some(i => i.toLowerCase().includes(want.toLowerCase()))
+          (person.interests ?? []).some(i => norm(i).includes(norm(want)))
         )
       ) {
         return false;
@@ -1882,22 +2062,41 @@ function DiscoverContent() {
   );
 
   const persistPrefsAndRefresh = useCallback(
-    async (next: VeloPrefsState, opts: { refreshFeed?: boolean } = {}) => {
+    async (next: VeloPrefsState, revision: number, opts: { refreshFeed?: boolean } = {}) => {
       const userId = memberIdRef.current;
-      if (!userId) return false;
+      if (!userId || !prefsHydratedRef.current) return false;
       const { refreshFeed = true } = opts;
+      prefsSaveActiveCountRef.current += 1;
       setPrefsSaving(true);
+      setPrefsSaveError('');
       try {
         const client = createClient();
-        const audienceChanged = next.lookingForAudience !== lastSavedAudienceRef.current;
-        await Promise.all([
-          saveMemberSettings(client, userId, { preferences: next }),
-          audienceChanged ? syncAudienceToProfile(client, userId, next.lookingForAudience) : Promise.resolve(),
+        const normalizedNext = normalizePrefs(next);
+        const targetInterestedIn = audienceToInterestedIn(normalizedNext.lookingForAudience);
+        const needsAudienceSync =
+          normalizedNext.lookingForAudience !== lastSavedAudienceRef.current ||
+          targetInterestedIn !== lastSavedProfileInterestedInRef.current;
+
+        const [confirmedRow] = await Promise.all([
+          saveMemberSettings(client, userId, { preferences: normalizedNext }),
+          needsAudienceSync
+            ? syncAudienceToProfile(client, userId, normalizedNext.lookingForAudience)
+            : Promise.resolve(),
         ]);
-        if (audienceChanged) {
-          lastSavedAudienceRef.current = next.lookingForAudience;
-          const normalized = audienceToInterestedIn(next.lookingForAudience);
-          setMyProfile(curr => (curr ? { ...curr, interested_in: [normalized] } : curr));
+
+        const confirmedPrefs = normalizePrefs(confirmedRow.preferences);
+        if (revision > lastSavedPrefsRevisionRef.current) {
+          lastSavedPrefsRevisionRef.current = revision;
+        }
+        if (needsAudienceSync) {
+          const confirmedInterestedIn = audienceToInterestedIn(confirmedPrefs.lookingForAudience);
+          lastSavedAudienceRef.current = confirmedPrefs.lookingForAudience;
+          lastSavedProfileInterestedInRef.current = confirmedInterestedIn;
+          setMyProfile(curr => (curr ? { ...curr, interested_in: [confirmedInterestedIn] } : curr));
+        }
+        if (prefsEditRevisionRef.current === revision) {
+          latestPrefsRef.current = confirmedPrefs;
+          setPrefs(confirmedPrefs);
         }
         // A preference save is complete once Supabase confirms the write.
         // Feed refresh is separate work and must not keep the Save indicator spinning.
@@ -1911,77 +2110,108 @@ function DiscoverContent() {
         }
         return true;
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not save discovery preferences to database.');
+        const msg =
+          err instanceof Error ? err.message : 'Could not save discovery preferences to database.';
+        setPrefsSaveError(msg);
+        setError(msg);
         return false;
       } finally {
-        setPrefsSaving(false);
+        prefsSaveActiveCountRef.current = Math.max(0, prefsSaveActiveCountRef.current - 1);
+        setPrefsSaving(prefsSaveActiveCountRef.current > 0);
       }
     },
     [exploreTag?.dbId, feedTag, fetchFeedPage]
   );
 
-  function runPrefsSave(next: VeloPrefsState, opts: { refreshFeed?: boolean } = {}) {
-    const task = persistPrefsAndRefresh(next, opts);
-    prefsSaveInFlightRef.current = task;
-    void task.finally(() => {
-      if (prefsSaveInFlightRef.current === task) prefsSaveInFlightRef.current = null;
-    });
-    return task;
-  }
+  const runPrefsSave = useCallback(
+    (next: VeloPrefsState, revision: number, opts: { refreshFeed?: boolean } = {}) => {
+      const task = persistPrefsAndRefresh(next, revision, opts);
+      prefsSaveInFlightRef.current = task;
+      void task.finally(() => {
+        if (prefsSaveInFlightRef.current === task) prefsSaveInFlightRef.current = null;
+      });
+      return task;
+    },
+    [persistPrefsAndRefresh]
+  );
 
-  function updatePrefs(next: VeloPrefsState, immediate = false) {
-    prefsEditRevisionRef.current += 1;
-    latestPrefsRef.current = next;
-    setPrefs(next);
-    pendingPrefsRef.current = next;
+  function updatePrefs(next: VeloPrefsState, immediate = false): Promise<boolean> {
+    if (!prefsHydratedRef.current) {
+      setPrefsSaveError('Your saved preferences are still loading. Tap Retry if this takes a moment.');
+      return Promise.resolve(false);
+    }
+    const normalized = normalizePrefs(next);
+    const revision = ++prefsEditRevisionRef.current;
+    latestPrefsRef.current = normalized;
+    setPrefs(normalized);
+    setPrefsSaveError('');
+    pendingPrefsRef.current = normalized;
     if (prefsSaveTimer.current) {
       clearTimeout(prefsSaveTimer.current);
       prefsSaveTimer.current = null;
     }
     if (immediate) {
       pendingPrefsRef.current = null;
-      void runPrefsSave(next, { refreshFeed: true });
-      return;
+      return runPrefsSave(normalized, revision, { refreshFeed: true });
     }
     prefsSaveTimer.current = setTimeout(() => {
       prefsSaveTimer.current = null;
       const toSave = pendingPrefsRef.current;
+      const scheduledRevision = prefsEditRevisionRef.current;
       pendingPrefsRef.current = null;
-      if (toSave) {
-        void runPrefsSave(toSave, { refreshFeed: true });
+      if (toSave && scheduledRevision > lastSavedPrefsRevisionRef.current) {
+        void runPrefsSave(toSave, scheduledRevision, { refreshFeed: true });
       }
-    }, 450);
+    }, 400);
+    return Promise.resolve(true);
   }
 
-  async function flushPendingPrefs(finalPrefs: VeloPrefsState = latestPrefsRef.current) {
-    // Lifecycle events fire on ordinary tab switches and route changes too.
-    // Never write the default in-memory state over the user's saved preferences
-    // unless this session actually contains a user edit.
-    if (prefsEditRevisionRef.current === 0) return;
+  const flushPendingPrefs = useCallback(
+    async (opts: { refreshFeed?: boolean; finalPrefs?: VeloPrefsState } = {}) => {
+      // Never write defaults before real database preferences hydrate, and never
+      // re-write when the latest user revision is already confirmed in Supabase.
+      if (!prefsHydratedRef.current) return;
 
-    if (prefsSaveTimer.current) {
-      clearTimeout(prefsSaveTimer.current);
-      prefsSaveTimer.current = null;
-    }
-    pendingPrefsRef.current = null;
-
-    // Always persist the exact state currently rendered by the sheet at the
-    // explicit close boundary. A completed debounce can leave no pending ref,
-    // even if a stale value was the one written; this final snapshot closes
-    // that gap. The member-settings write queue orders it after older writes.
-    const inFlight = prefsSaveInFlightRef.current;
-    if (inFlight) {
-      const previousSaved = await inFlight;
-      if (!previousSaved) {
-        throw new Error('VELO could not confirm this preference save. Check your connection and try again.');
+      if (prefsSaveTimer.current) {
+        clearTimeout(prefsSaveTimer.current);
+        prefsSaveTimer.current = null;
       }
-    }
+      pendingPrefsRef.current = null;
 
-    const saved = await runPrefsSave(finalPrefs, { refreshFeed: false });
-    if (!saved) {
-      throw new Error('VELO could not confirm this preference save. Check your connection and try again.');
-    }
-  }
+      if (opts.finalPrefs) {
+        const normalizedFinal = normalizePrefs(opts.finalPrefs);
+        if (JSON.stringify(normalizedFinal) !== JSON.stringify(latestPrefsRef.current)) {
+          prefsEditRevisionRef.current += 1;
+          latestPrefsRef.current = normalizedFinal;
+        }
+      }
+
+      const inFlight = prefsSaveInFlightRef.current;
+      if (inFlight) {
+        await inFlight.catch(() => false);
+      }
+
+      if (prefsEditRevisionRef.current <= lastSavedPrefsRevisionRef.current) {
+        return;
+      }
+
+      const targetRevision = prefsEditRevisionRef.current;
+      const snapshot = latestPrefsRef.current;
+      const saved = await runPrefsSave(snapshot, targetRevision, {
+        refreshFeed: opts.refreshFeed ?? false,
+      });
+      if (!saved) {
+        throw new Error(
+          'VELO could not confirm this preference save. Check your connection and try again.'
+        );
+      }
+    },
+    [runPrefsSave]
+  );
+
+  useEffect(() => {
+    flushPendingPrefsRef.current = flushPendingPrefs;
+  }, [flushPendingPrefs]);
 
   async function refreshMyLocation() {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
@@ -2019,9 +2249,9 @@ function DiscoverContent() {
     return () => {
       if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
       // Do not silently discard a debounced preference edit on route changes.
-      flushPendingPrefs();
+      void flushPendingPrefsRef.current({ refreshFeed: false }).catch(() => undefined);
     };
-  }, [flushPendingPrefs]);
+  }, []);
 
   function openExploreCategory(category: ExploreCategory) {
     if (radarTimerRef.current) clearTimeout(radarTimerRef.current);
@@ -3471,20 +3701,24 @@ function DiscoverContent() {
             currentCity={myProfile?.city ?? ''}
             distanceUnit={settings.distanceUnit}
             saving={prefsSaving}
+            saveError={prefsSaveError}
+            hydrated={prefsHydrated}
             hasLocation={Boolean(myProfile?.has_location)}
             passportUnlocked={passportUnlocked}
+            onRetryLoad={retryLoadPrefs}
             onUpdateLocation={refreshMyLocation}
-            onChange={next =>
-              updatePrefs(
+            onChange={next => {
+              void updatePrefs(
                 {
                   ...next,
-                  cityFilter: passportUnlocked ? next.cityFilter : '',
+                  cityFilter: tierHydratedRef.current && !passportUnlocked ? '' : next.cityFilter,
                 },
                 false
-              )
-            }
-            onReset={() => {
-              updatePrefs(DEFAULT_PREFS, true);
+              );
+            }}
+            onReset={async () => {
+              const saved = await updatePrefs(DEFAULT_PREFS, true);
+              if (!saved) return;
               setExploreTag(null);
               setZodiacFilter('All Signs');
               setFeedTag('foryou');
@@ -3493,10 +3727,16 @@ function DiscoverContent() {
             }}
             onClose={async () => {
               try {
-                await flushPendingPrefs(latestPrefsRef.current);
+                await flushPendingPrefs({ refreshFeed: false, finalPrefs: latestPrefsRef.current });
+                setPrefsSaveError('');
                 setPrefsOpen(false);
               } catch (saveError) {
-                setError(saveError instanceof Error ? saveError.message : 'Could not confirm your preferences were saved. Please try again.');
+                const msg =
+                  saveError instanceof Error
+                    ? saveError.message
+                    : 'Could not confirm your preferences were saved. Please try again.';
+                setPrefsSaveError(msg);
+                setError(msg);
               }
             }}
           />
@@ -3900,6 +4140,18 @@ function DiscoverContent() {
                 ...updated,
                 is_complete: true,
               }));
+              if (Array.isArray(updated.interested_in) && updated.interested_in.length > 0 && memberIdRef.current) {
+                const syncedAudience = interestedInToAudience(updated.interested_in);
+                const syncedInterestedIn = audienceToInterestedIn(syncedAudience);
+                lastSavedAudienceRef.current = syncedAudience;
+                lastSavedProfileInterestedInRef.current = syncedInterestedIn;
+                const nextPrefs = { ...latestPrefsRef.current, lookingForAudience: syncedAudience };
+                latestPrefsRef.current = nextPrefs;
+                setPrefs(nextPrefs);
+                void patchMemberSettings(createClient(), memberIdRef.current, {
+                  preferences: { lookingForAudience: syncedAudience },
+                }).catch(() => undefined);
+              }
               setOnboardingDismissed(true);
               void fetchFeedPage({ offset: 0, append: false, tag: feedTag, exploreDbId: exploreTag?.dbId ?? '' });
             }}

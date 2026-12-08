@@ -16,7 +16,7 @@ import {
   type VeloSettingsState,
 } from '@/lib/velo-local';
 import { formatChatMessagePreview } from '@/lib/chat-media';
-import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import { loadMemberSettings, patchMemberSettings, saveMemberSettings } from '@/lib/member-settings';
 import { VeloMark } from '@/components/VeloLogo';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
 
@@ -132,10 +132,9 @@ export default function MatchesPage() {
         ]);
         if (inboxRes.error) throw inboxRes.error;
 
-        const loadedSettings = memberSettings?.settings
-          ? normalizeSettings(memberSettings.settings)
-          : DEFAULT_SETTINGS;
-        setSettings(loadedSettings);
+        if (memberSettings?.settings) {
+          setSettings(normalizeSettings(memberSettings.settings));
+        }
         if (!tierRes.error) setVerifiedTier(tierRes.data === 'gold' || tierRes.data === 'platinum' ? tierRes.data : 'free');
         if (!crewRes.error) {
           setDoubleDateCrew((crewRes.data ?? null) as DoubleDateCrewData | null);
@@ -295,10 +294,16 @@ export default function MatchesPage() {
     setSettings(nextSettings);
     const prevSettings = settings;
     if (memberIdRef.current) {
-      void saveMemberSettings(createClient(), memberIdRef.current, { settings: nextSettings }).catch(err => {
-        setSettings(prevSettings);
-        setError(err instanceof Error ? err.message : 'Could not update mute setting.');
-      });
+      void patchMemberSettings(createClient(), memberIdRef.current, {
+        settings: { mutedMatchIds: nextIds },
+      })
+        .then(row => {
+          if (row.settings) setSettings(normalizeSettings(row.settings));
+        })
+        .catch(err => {
+          setSettings(prevSettings);
+          setError(err instanceof Error ? err.message : 'Could not update mute setting.');
+        });
     }
     setNotice(
       currentlyMuted

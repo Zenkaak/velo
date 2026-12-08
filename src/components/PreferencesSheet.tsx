@@ -21,12 +21,15 @@ type Props = {
   currentCity?: string;
   distanceUnit?: 'km' | 'mi';
   saving?: boolean;
+  saveError?: string;
+  hydrated?: boolean;
   hasLocation?: boolean;
   passportUnlocked?: boolean;
+  onRetryLoad?: () => Promise<void> | void;
   onUpdateLocation?: () => Promise<void> | void;
   onChange: (next: VeloPrefsState) => void;
-  onReset: () => void;
-  onClose: () => void;
+  onReset: () => Promise<void> | void;
+  onClose: () => Promise<void> | void;
 };
 
 const BASICS_PICKERS: Array<{
@@ -213,8 +216,11 @@ export default function PreferencesSheet({
   currentCity = '',
   distanceUnit = 'mi',
   saving = false,
+  saveError = '',
+  hydrated = true,
   hasLocation = true,
   passportUnlocked = false,
+  onRetryLoad,
   onUpdateLocation,
   onChange,
   onReset,
@@ -228,19 +234,48 @@ export default function PreferencesSheet({
   const [tierReason, setTierReason] = useState<string | undefined>(undefined);
   const [showLocationSheet, setShowLocationSheet] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   const activeBasicsPicker = BASICS_PICKERS.find(item => item.label === activeChip);
   const activeLifestylePicker = LIFESTYLE_PICKERS.find(item => item.label === activeChip);
+  const showSavingSpinner = saving || closing || resetting;
+
+  function emitChange(next: VeloPrefsState) {
+    if (!hydrated || closing || resetting) return;
+    onChange(next);
+  }
+
+  async function handleClose() {
+    if (closing || resetting) return;
+    setClosing(true);
+    try {
+      await Promise.resolve(onClose());
+    } finally {
+      setClosing(false);
+    }
+  }
+
+  async function handleReset() {
+    if (!hydrated || closing || resetting) return;
+    setResetting(true);
+    try {
+      await Promise.resolve(onReset());
+    } finally {
+      setResetting(false);
+    }
+  }
 
   function toggleMulti(key: 'selectedInterests' | 'selectedLanguages', value: string) {
     const current = prefs[key];
     const next = current.includes(value) ? current.filter(v => v !== value) : [...current, value];
-    onChange({ ...prefs, [key]: next });
+    emitChange({ ...prefs, [key]: next });
   }
 
   function toggleSingle(key: keyof VeloPrefsState, value: string) {
     const current = prefs[key];
-    onChange({ ...prefs, [key]: current === value ? '' : value });
+    emitChange({ ...prefs, [key]: current === value ? '' : value });
   }
 
   return (
@@ -249,7 +284,8 @@ export default function PreferencesSheet({
         <button
           type="button"
           className="prefs-back-btn"
-          onClick={onClose}
+          disabled={closing || resetting}
+          onClick={() => void handleClose()}
           aria-label="Back"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -261,21 +297,55 @@ export default function PreferencesSheet({
           type="button"
           className="btn-text-action"
           style={{ fontWeight: 600, fontSize: 14, color: 'var(--ink)' }}
-          onClick={onClose}
+          disabled={closing || resetting}
+          onClick={() => void handleClose()}
           aria-label="Done and close preferences"
         >
-          {saving ? <VeloInlineSpinner size={13} label="Saving…" /> : 'Done'}
+          {showSavingSpinner ? <VeloInlineSpinner size={13} label="Saving…" /> : 'Done'}
         </button>
       </div>
 
       <div className="prefs-sheet-body">
+        {saveError && (
+          <p className="banner-error" role="alert" style={{ margin: 0 }}>
+            {saveError}
+          </p>
+        )}
+
+        {!hydrated && (
+          <div
+            className="pref-card"
+            role="status"
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+          >
+            <span style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
+              {retrying ? 'Loading your saved preferences…' : 'Syncing your saved preferences from your account…'}
+            </span>
+            {onRetryLoad && (
+              <button
+                type="button"
+                className="pref-chip"
+                disabled={retrying}
+                style={{ minHeight: 30, padding: '4px 12px', fontSize: 12 }}
+                onClick={() => {
+                  setRetrying(true);
+                  void Promise.resolve(onRetryLoad()).finally(() => setRetrying(false));
+                }}
+              >
+                {retrying ? <VeloInlineSpinner size={12} label="Retrying…" /> : 'Retry'}
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Natural-language inline filter sentence */}
         <div className="prefs-sentence-card">
           Looking for{' '}
           <select
             className="prefs-inline-pill"
             value={prefs.lookingForAudience}
-            onChange={e => onChange({ ...prefs, lookingForAudience: e.target.value })}
+            disabled={!hydrated}
+            onChange={e => emitChange({ ...prefs, lookingForAudience: e.target.value })}
             aria-label="Looking for audience"
           >
             <option value="Everyone">Everyone ›</option>
@@ -330,9 +400,10 @@ export default function PreferencesSheet({
                   type="button"
                   className={`pref-chip${isUnlimitedDistance(prefs.maxDistance) ? ' selected' : ''}`}
                   style={{ minHeight: 28, padding: '3px 10px', fontSize: 12 }}
+                  disabled={!hydrated}
                   onClick={() => {
                     const currentlyUnlimited = isUnlimitedDistance(prefs.maxDistance);
-                    onChange({
+                    emitChange({
                       ...prefs,
                       maxDistance: currentlyUnlimited ? 50 : UNLIMITED_DISTANCE,
                       distanceOnlyInRange: currentlyUnlimited ? true : false,
@@ -357,8 +428,9 @@ export default function PreferencesSheet({
                       Math.max(5, prefs.maxDistance)
                     )
               }
+              disabled={!hydrated}
               className="velo-range"
-              onChange={e => onChange({ ...prefs, maxDistance: Number(e.target.value) })}
+              onChange={e => emitChange({ ...prefs, maxDistance: Number(e.target.value) })}
               aria-label="Maximum distance"
             />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, gap: 10 }}>
@@ -374,9 +446,9 @@ export default function PreferencesSheet({
                 role="switch"
                 aria-label="Show people further away if I run out of profiles"
                 aria-checked={isUnlimitedDistance(prefs.maxDistance) || !prefs.distanceOnlyInRange}
-                disabled={isUnlimitedDistance(prefs.maxDistance)}
+                disabled={!hydrated || isUnlimitedDistance(prefs.maxDistance)}
                 className={`velo-switch${isUnlimitedDistance(prefs.maxDistance) || !prefs.distanceOnlyInRange ? ' on' : ''}`}
-                onClick={() => onChange({ ...prefs, distanceOnlyInRange: !prefs.distanceOnlyInRange })}
+                onClick={() => emitChange({ ...prefs, distanceOnlyInRange: !prefs.distanceOnlyInRange })}
               />
             </div>
             {onUpdateLocation && (
@@ -413,17 +485,19 @@ export default function PreferencesSheet({
                 min={18}
                 max={prefs.ageMax}
                 value={prefs.ageMin}
+                disabled={!hydrated}
                 className="velo-range"
-                onChange={e => onChange({ ...prefs, ageMin: Number(e.target.value) })}
+                onChange={e => emitChange({ ...prefs, ageMin: Number(e.target.value) })}
                 aria-label="Minimum age"
               />
               <input
                 type="range"
                 min={prefs.ageMin}
-                max={90}
+                max={100}
                 value={prefs.ageMax}
+                disabled={!hydrated}
                 className="velo-range"
-                onChange={e => onChange({ ...prefs, ageMax: Number(e.target.value) })}
+                onChange={e => emitChange({ ...prefs, ageMax: Number(e.target.value) })}
                 aria-label="Maximum age"
               />
             </div>
@@ -435,8 +509,9 @@ export default function PreferencesSheet({
                 type="button"
                 role="switch"
                 aria-checked={!prefs.ageOnlyInRange}
+                disabled={!hydrated}
                 className={`velo-switch${!prefs.ageOnlyInRange ? ' on' : ''}`}
-                onClick={() => onChange({ ...prefs, ageOnlyInRange: !prefs.ageOnlyInRange })}
+                onClick={() => emitChange({ ...prefs, ageOnlyInRange: !prefs.ageOnlyInRange })}
               />
             </div>
           </div>
@@ -449,7 +524,8 @@ export default function PreferencesSheet({
             <select
               className="prefs-inline-pill"
               value={prefs.sortOrder}
-              onChange={e => onChange({ ...prefs, sortOrder: e.target.value })}
+              disabled={!hydrated}
+              onChange={e => emitChange({ ...prefs, sortOrder: e.target.value })}
               aria-label="Sort profiles"
             >
               <option value="recommended">Recommended</option>
@@ -548,7 +624,8 @@ export default function PreferencesSheet({
             <button
               type="button"
               className={`pref-chip is-ghost${prefs.hasBioOnly ? ' selected' : ''}`}
-              onClick={() => onChange({ ...prefs, hasBioOnly: !prefs.hasBioOnly })}
+              disabled={!hydrated}
+              onClick={() => emitChange({ ...prefs, hasBioOnly: !prefs.hasBioOnly })}
             >
               <span className="pref-chip-ico"><PrefChipIcon name="Bio" /></span>
               <span>Bio</span>
@@ -557,7 +634,8 @@ export default function PreferencesSheet({
             <button
               type="button"
               className={`pref-chip is-ghost${prefs.verifiedOnly ? ' selected' : ''}`}
-              onClick={() => onChange({ ...prefs, verifiedOnly: !prefs.verifiedOnly })}
+              disabled={!hydrated}
+              onClick={() => emitChange({ ...prefs, verifiedOnly: !prefs.verifiedOnly })}
             >
               <span className="pref-chip-ico"><PrefChipIcon name="Verified" /></span>
               <span>Verified Only · Free</span>
@@ -566,7 +644,8 @@ export default function PreferencesSheet({
             <button
               type="button"
               className={`pref-chip is-ghost${prefs.minPhotos > 1 ? ' selected' : ''}`}
-              onClick={() => onChange({ ...prefs, minPhotos: prefs.minPhotos >= 4 ? 1 : prefs.minPhotos + 1 })}
+              disabled={!hydrated}
+              onClick={() => emitChange({ ...prefs, minPhotos: prefs.minPhotos >= 4 ? 1 : prefs.minPhotos + 1 })}
             >
               <span className="pref-chip-ico"><PrefChipIcon name="Number of Photos" /></span>
               <span>Number of Photos{prefs.minPhotos > 1 ? ` (${prefs.minPhotos}+)` : ''}</span>
@@ -657,7 +736,8 @@ export default function PreferencesSheet({
           <button
             type="button"
             className="connect-app-card"
-            onClick={() => onChange({ ...prefs, connectDuolingo: !prefs.connectDuolingo })}
+            disabled={!hydrated}
+            onClick={() => emitChange({ ...prefs, connectDuolingo: !prefs.connectDuolingo })}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span className="connect-app-badge" style={{ background: '#ecfccb' }} aria-hidden="true">
@@ -678,7 +758,8 @@ export default function PreferencesSheet({
           <button
             type="button"
             className="connect-app-card"
-            onClick={() => onChange({ ...prefs, connectSpotify: !prefs.connectSpotify })}
+            disabled={!hydrated}
+            onClick={() => emitChange({ ...prefs, connectSpotify: !prefs.connectSpotify })}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span className="connect-app-badge" style={{ background: '#dcfce7' }} aria-hidden="true">
@@ -697,8 +778,14 @@ export default function PreferencesSheet({
           </button>
         </section>
 
-        <button type="button" className="btn-secondary" style={{ width: '100%' }} onClick={onReset}>
-          Reset All Preferences
+        <button
+          type="button"
+          className="btn-secondary"
+          style={{ width: '100%' }}
+          disabled={!hydrated || resetting || closing}
+          onClick={() => void handleReset()}
+        >
+          {resetting ? <VeloInlineSpinner size={13} label="Resetting…" /> : 'Reset All Preferences'}
         </button>
 
         {/* Bottom Recommendation Feedback Banner */}
@@ -763,7 +850,7 @@ export default function PreferencesSheet({
           passportUnlocked={passportUnlocked}
           onSelectCity={cityName => {
             if (cityName && !passportUnlocked) return;
-            onChange({ ...prefs, cityFilter: cityName });
+            emitChange({ ...prefs, cityFilter: cityName });
           }}
           onRequireUpgrade={() => {
             setShowLocationSheet(false);

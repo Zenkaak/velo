@@ -14,6 +14,7 @@ import {
   TierPerksSheet,
   type VeloTierId,
 } from '@/components/SwipeExtrasModals';
+import { VeloInlineSpinner } from '@/components/VeloLoader';
 import { VeloMark } from '@/components/VeloLogo';
 import {
   MAX_DISTANCE_SLIDER_KM,
@@ -30,14 +31,18 @@ type Props = {
   interestedInLabel: string;
   prefs: VeloPrefsState;
   settings: VeloSettingsState;
+  saving?: boolean;
+  saveError?: string;
   isAdmin?: boolean;
   isGuest?: boolean;
   pushToggle?: ReactNode;
-  onBack: () => void;
+  onBack: () => Promise<void> | void;
   onEditProfile: () => void;
   onOpenMode?: (mode: 'doubledate' | 'hangouts' | 'music' | 'astrology') => void;
   onPrefsChange: (next: VeloPrefsState) => void;
   onSettingsChange: (next: VeloSettingsState) => void;
+  onDistanceUnitChange?: (unit: 'km' | 'mi', convertedMaxDistance?: number) => void;
+  onVerifiedOnlyToggle?: (enabled: boolean) => void;
   onShowMeChange?: (audience: string) => void;
   onLogout: () => void;
   onAccountDeleted?: () => void;
@@ -205,6 +210,8 @@ export default function SettingsView({
   interestedInLabel,
   prefs,
   settings,
+  saving = false,
+  saveError = '',
   isAdmin = false,
   isGuest = false,
   pushToggle,
@@ -213,13 +220,26 @@ export default function SettingsView({
   onOpenMode,
   onPrefsChange,
   onSettingsChange,
+  onDistanceUnitChange,
+  onVerifiedOnlyToggle,
   onShowMeChange,
   onLogout,
   onAccountDeleted,
 }: Props) {
   void _onEditProfile;
+  const [closing, setClosing] = useState(false);
   const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
   const [tierSyncing, setTierSyncing] = useState(false);
+
+  async function handleBack() {
+    if (closing) return;
+    setClosing(true);
+    try {
+      await Promise.resolve(onBack());
+    } finally {
+      setClosing(false);
+    }
+  }
   useEffect(() => {
     let active = true;
     void createClient().rpc('get_my_membership_tier').then(({ data, error }) => {
@@ -327,7 +347,8 @@ export default function SettingsView({
             type="button"
             className="settings-back-arrow"
             aria-label="Back to profile"
-            onClick={onBack}
+            disabled={closing}
+            onClick={() => void handleBack()}
           >
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M19 12H5M12 19l-7-7 7-7" />
@@ -335,10 +356,21 @@ export default function SettingsView({
           </button>
           <h1>Settings</h1>
         </div>
-        <button type="button" className="settings-done-link" onClick={onBack}>
-          Done
+        <button
+          type="button"
+          className="settings-done-link"
+          disabled={closing}
+          onClick={() => void handleBack()}
+        >
+          {saving || closing ? <VeloInlineSpinner size={13} label="Saving…" /> : 'Done'}
         </button>
       </div>
+
+      {saveError && (
+        <p className="banner-error" role="alert">
+          {saveError}
+        </p>
+      )}
 
       {feedbackNotice && (
         <p className="banner-notice" role="status">
@@ -577,7 +609,7 @@ export default function SettingsView({
             <input
               type="range"
               min={prefs.ageMin}
-              max={90}
+              max={100}
               value={prefs.ageMax}
               className="velo-range"
               onChange={e => onPrefsChange({ ...prefs, ageMax: Number(e.target.value) })}
@@ -758,6 +790,10 @@ export default function SettingsView({
             className={`velo-switch${settings.photoVerifiedChat ? ' on' : ''}`}
             onClick={() => {
               const nextVal = !settings.photoVerifiedChat;
+              if (onVerifiedOnlyToggle) {
+                onVerifiedOnlyToggle(nextVal);
+                return;
+              }
               onSettingsChange({ ...settings, photoVerifiedChat: nextVal });
               onPrefsChange({ ...prefs, verifiedOnly: nextVal });
             }}
@@ -1017,13 +1053,22 @@ export default function SettingsView({
               className={settings.distanceUnit === 'km' ? 'active' : ''}
               onClick={() => {
                 if (settings.distanceUnit === 'km') return;
-                onSettingsChange({ ...settings, distanceUnit: 'km' });
                 if (distanceUnlimited) {
+                  if (onDistanceUnitChange) {
+                    onDistanceUnitChange('km');
+                  } else {
+                    onSettingsChange({ ...settings, distanceUnit: 'km' });
+                  }
                   setFeedbackNotice('Distance unit set to kilometers (max distance: No limit).');
                   return;
                 }
                 const converted = Math.max(5, Math.round(prefs.maxDistance * 1.60934));
-                onPrefsChange({ ...prefs, maxDistance: converted });
+                if (onDistanceUnitChange) {
+                  onDistanceUnitChange('km', converted);
+                } else {
+                  onSettingsChange({ ...settings, distanceUnit: 'km' });
+                  onPrefsChange({ ...prefs, maxDistance: converted });
+                }
                 setFeedbackNotice(`Distance unit set to kilometers (max distance: ${converted} km).`);
               }}
             >
@@ -1034,13 +1079,22 @@ export default function SettingsView({
               className={settings.distanceUnit === 'mi' ? 'active' : ''}
               onClick={() => {
                 if (settings.distanceUnit === 'mi') return;
-                onSettingsChange({ ...settings, distanceUnit: 'mi' });
                 if (distanceUnlimited) {
+                  if (onDistanceUnitChange) {
+                    onDistanceUnitChange('mi');
+                  } else {
+                    onSettingsChange({ ...settings, distanceUnit: 'mi' });
+                  }
                   setFeedbackNotice('Distance unit set to miles (max distance: No limit).');
                   return;
                 }
                 const converted = Math.max(5, Math.round(prefs.maxDistance / 1.60934));
-                onPrefsChange({ ...prefs, maxDistance: converted });
+                if (onDistanceUnitChange) {
+                  onDistanceUnitChange('mi', converted);
+                } else {
+                  onSettingsChange({ ...settings, distanceUnit: 'mi' });
+                  onPrefsChange({ ...prefs, maxDistance: converted });
+                }
                 setFeedbackNotice(`Distance unit set to miles (max distance: ${converted} mi).`);
               }}
             >
@@ -1273,8 +1327,11 @@ export default function SettingsView({
                   type="button"
                   className={`location-row-card${prefs.lookingForAudience === audience ? ' active' : ''}`}
                   onClick={() => {
-                    onPrefsChange({ ...prefs, lookingForAudience: audience });
-                    onShowMeChange?.(audience);
+                    if (onShowMeChange) {
+                      onShowMeChange(audience);
+                    } else {
+                      onPrefsChange({ ...prefs, lookingForAudience: audience });
+                    }
                     setShowMeSheet(false);
                   }}
                 >
@@ -1788,6 +1845,10 @@ export default function SettingsView({
                       className={`velo-switch${settings.photoVerifiedChat ? ' on' : ''}`}
                       onClick={() => {
                         const nextVal = !settings.photoVerifiedChat;
+                        if (onVerifiedOnlyToggle) {
+                          onVerifiedOnlyToggle(nextVal);
+                          return;
+                        }
                         onSettingsChange({ ...settings, photoVerifiedChat: nextVal });
                         onPrefsChange({ ...prefs, verifiedOnly: nextVal });
                       }}

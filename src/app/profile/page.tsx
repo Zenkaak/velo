@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
@@ -10,7 +10,9 @@ import { getPostSignOutPath } from '@/lib/pwa-install';
 import MemberNav from '@/components/MemberNav';
 import {
   cleanProfileExtras,
+  ensureMemberSettingsRow,
   loadMemberSettings,
+  resolveInitialPrefs,
   saveMemberSettings,
   syncAudienceToProfile,
 } from '@/lib/member-settings';
@@ -27,6 +29,7 @@ import {
   DEFAULT_SETTINGS,
   audienceToInterestedIn,
   clearVeloLocalCaches,
+  hasExplicitAudience,
   interestedInToAudience,
   isSafeImageUrl,
   normalizePrefs,
@@ -174,6 +177,26 @@ export default function ProfilePage() {
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsSaveError, setSettingsSaveError] = useState('');
+
+  const profileIdRef = useRef<string | null>(null);
+  const latestPrefsRef = useRef<VeloPrefsState>(DEFAULT_PREFS);
+  const latestSettingsRef = useRef<VeloSettingsState>(DEFAULT_SETTINGS);
+  const prefsHydratedRef = useRef(false);
+  const tierHydratedRef = useRef(false);
+  const lastSavedAudienceRef = useRef<string>(DEFAULT_PREFS.lookingForAudience);
+  const lastSavedProfileInterestedInRef = useRef<string>('');
+  const prefsEditRevRef = useRef(0);
+  const lastSavedPrefsRevRef = useRef(0);
+  const settingsEditRevRef = useRef(0);
+  const lastSavedSettingsRevRef = useRef(0);
+  const prefsDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settingsDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const accountSaveInFlightRef = useRef<Promise<boolean> | null>(null);
+  const activeSaveCountRef = useRef(0);
+  const accountRefreshInFlightRef = useRef(false);
+  const flushAccountWritesRef = useRef<() => Promise<boolean>>(async () => true);
 
   const [photoPromptOpen, setPhotoPromptOpen] = useState(false);
   const [photosModalOpen, setPhotosModalOpen] = useState(false);
@@ -589,13 +612,18 @@ export default function ProfilePage() {
           interested_in: Array.isArray(current.interested_in) ? current.interested_in : [],
           avatar_url: rawAvatar || null,
         };
+        profileIdRef.current = user.id;
         setUserEmail(user.email ?? '');
         setIsAdmin(user.app_metadata?.role === 'admin');
         setProfile(normalizedProfile);
         setName(typeof normalizedProfile.display_name === 'string' ? normalizedProfile.display_name : '');
         setBirthDate(typeof normalizedProfile.birth_date === 'string' ? normalizedProfile.birth_date : '');
         setGender(typeof normalizedProfile.gender === 'string' ? normalizedProfile.gender : '');
-        setInterestedIn(normalizedProfile.interested_in?.[0] ?? '');
+        const rawInterestedIn = normalizedProfile.interested_in?.[0] ?? '';
+        lastSavedProfileInterestedInRef.current = rawInterestedIn
+          ? audienceToInterestedIn(interestedInToAudience([rawInterestedIn]))
+          : '';
+        setInterestedIn(rawInterestedIn);
         setCity(typeof normalizedProfile.city === 'string' ? normalizedProfile.city : '');
         setBio(typeof normalizedProfile.bio === 'string' ? normalizedProfile.bio : '');
         setPreview(rawAvatar);
@@ -604,18 +632,29 @@ export default function ProfilePage() {
         // No browser-local preference fallback: changes must follow the member across devices.
         const memberSettings = await memberSettingsPromise;
         if (!active) return;
-        const initialPrefs = normalizePrefs(memberSettings?.preferences ?? DEFAULT_PREFS);
+        const initialPrefs = resolveInitialPrefs(
+          memberSettings?.preferences,
+          normalizedProfile.interested_in
+        );
         const initialSettings = normalizeSettings(memberSettings?.settings ?? DEFAULT_SETTINGS);
         const initialExtras = normalizeProfileExtras(memberSettings?.profile_extras ?? DEFAULT_PROFILE_EXTRAS);
+        latestPrefsRef.current = initialPrefs;
+        latestSettingsRef.current = initialSettings;
+        lastSavedAudienceRef.current = initialPrefs.lookingForAudience;
+        prefsHydratedRef.current = true;
         setPrefs(initialPrefs);
         setSettings(initialSettings);
+        if (hasExplicitAudience(memberSettings?.preferences)) {
+          setInterestedIn(audienceToInterestedIn(initialPrefs.lookingForAudience));
+        }
         applyAppearanceTheme(initialSettings.appearance);
         setExtras(initialExtras);
+        setSettingsSaveError('');
         setPreviewError(false);
         setBrokenExtraUrls({});
         setLoading(false);
         if (!memberSettings) {
-          await saveMemberSettings(supabase, user.id, {
+          await ensureMemberSettingsRow(supabase, user.id, {
             preferences: initialPrefs,
             settings: initialSettings,
             profile_extras: cleanProfileExtras(initialExtras),
@@ -732,13 +771,21 @@ export default function ProfilePage() {
       });
       if (error) throw error;
       const syncedAudience = interestedInToAudience(interestedIn);
-      const syncedPrefs =
-        prefs.lookingForAudience !== syncedAudience
-          ? { ...prefs, lookingForAudience: syncedAudience }
-          : prefs;
-      if (syncedPrefs !== prefs) {
+      lastSavedProfileInterestedInRef.current = audienceToInterestedIn(syncedAudience);
+      const currentPrefs = latestPrefsRef.current;
+      if (currentPrefs.lookingForAudience !== syncedAudience) {
+        const syncedPrefs = normalizePrefs({ ...currentPrefs, lookingForAudience: syncedAudience });
+        const rev = ++prefsEditRevRef.current;
+        latestPrefsRef.current = syncedPrefs;
         setPrefs(syncedPrefs);
-        await saveMemberSettings(supabase, profile.id, { preferences: syncedPrefs });
+        const confirmed = await saveMemberSettings(supabase, profile.id, { preferences: syncedPrefs });
+        const confirmedPrefs = normalizePrefs(confirmed.preferences);
+        if (rev > lastSavedPrefsRevRef.current) lastSavedPrefsRevRef.current = rev;
+        lastSavedAudienceRef.current = confirmedPrefs.lookingForAudience;
+        if (prefsEditRevRef.current === rev) {
+          latestPrefsRef.current = confirmedPrefs;
+          setPrefs(confirmedPrefs);
+        }
       }
       const updatedProfile: Profile = {
         ...profile,
@@ -805,6 +852,7 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (!profile?.id) {
+      tierHydratedRef.current = false;
       setVerifiedTier('free');
       setBoostCredits(0);
       setBoostExpiresAt(null);
@@ -822,6 +870,7 @@ export default function ProfilePage() {
     ]).then(([tierRes, feedRes, superRes, vouchRes, rewardRes]) => {
       if (!active) return;
       if (!tierRes.error) {
+        tierHydratedRef.current = true;
         const t = tierRes.data;
         setVerifiedTier(t === 'plus' || t === 'gold' || t === 'platinum' ? t : 'free');
       }
@@ -844,6 +893,323 @@ export default function ProfilePage() {
     });
     return () => { active = false; };
   }, [profile?.id]);
+
+  const commitAccountPatch = useCallback(
+    async (opts: {
+      prefs?: { value: VeloPrefsState; rev: number };
+      settings?: { value: VeloSettingsState; rev: number };
+    }): Promise<boolean> => {
+      const userId = profileIdRef.current;
+      if (!userId || !prefsHydratedRef.current) {
+        setSettingsSaveError('Sign in again before changing preferences.');
+        return false;
+      }
+      if (!opts.prefs && !opts.settings) return true;
+
+      activeSaveCountRef.current += 1;
+      setSettingsSaving(true);
+      setSettingsSaveError('');
+
+      const work = (async () => {
+        try {
+          const client = createClient();
+          const patch: { preferences?: VeloPrefsState; settings?: VeloSettingsState } = {};
+          let needsAudienceSync = false;
+          let targetAudience = '';
+
+          if (opts.prefs) {
+            const normalizedPrefs = normalizePrefs(opts.prefs.value);
+            patch.preferences = normalizedPrefs;
+            targetAudience = normalizedPrefs.lookingForAudience;
+            const targetInterestedIn = audienceToInterestedIn(targetAudience);
+            needsAudienceSync =
+              targetAudience !== lastSavedAudienceRef.current ||
+              targetInterestedIn !== lastSavedProfileInterestedInRef.current;
+          }
+          if (opts.settings) {
+            patch.settings = normalizeSettings(opts.settings.value);
+          }
+
+          const [confirmed] = await Promise.all([
+            saveMemberSettings(client, userId, patch),
+            needsAudienceSync ? syncAudienceToProfile(client, userId, targetAudience) : Promise.resolve(),
+          ]);
+
+          if (opts.prefs) {
+            const confirmedPrefs = normalizePrefs(confirmed.preferences);
+            if (opts.prefs.rev > lastSavedPrefsRevRef.current) {
+              lastSavedPrefsRevRef.current = opts.prefs.rev;
+            }
+            if (needsAudienceSync) {
+              const confirmedInterestedIn = audienceToInterestedIn(confirmedPrefs.lookingForAudience);
+              lastSavedAudienceRef.current = confirmedPrefs.lookingForAudience;
+              lastSavedProfileInterestedInRef.current = confirmedInterestedIn;
+              setInterestedIn(confirmedInterestedIn);
+              setProfile(prev => (prev ? { ...prev, interested_in: [confirmedInterestedIn] } : prev));
+            }
+            if (prefsEditRevRef.current === opts.prefs.rev) {
+              latestPrefsRef.current = confirmedPrefs;
+              setPrefs(confirmedPrefs);
+            }
+          }
+
+          if (opts.settings) {
+            const confirmedSettings = normalizeSettings(confirmed.settings);
+            if (opts.settings.rev > lastSavedSettingsRevRef.current) {
+              lastSavedSettingsRevRef.current = opts.settings.rev;
+            }
+            if (settingsEditRevRef.current === opts.settings.rev) {
+              latestSettingsRef.current = confirmedSettings;
+              setSettings(confirmedSettings);
+              applyAppearanceTheme(confirmedSettings.appearance);
+            }
+          }
+
+          return true;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Could not save preferences. Please retry.';
+          setSettingsSaveError(msg);
+          setMessage(msg);
+          return false;
+        } finally {
+          activeSaveCountRef.current = Math.max(0, activeSaveCountRef.current - 1);
+          setSettingsSaving(activeSaveCountRef.current > 0);
+        }
+      })();
+
+      accountSaveInFlightRef.current = work;
+      void work.finally(() => {
+        if (accountSaveInFlightRef.current === work) {
+          accountSaveInFlightRef.current = null;
+        }
+      });
+      return work;
+    },
+    []
+  );
+
+  const flushAccountWrites = useCallback(async (): Promise<boolean> => {
+    if (!prefsHydratedRef.current) return true;
+    if (prefsDebounceTimerRef.current) {
+      clearTimeout(prefsDebounceTimerRef.current);
+      prefsDebounceTimerRef.current = null;
+    }
+    if (settingsDebounceTimerRef.current) {
+      clearTimeout(settingsDebounceTimerRef.current);
+      settingsDebounceTimerRef.current = null;
+    }
+    if (accountSaveInFlightRef.current) {
+      await accountSaveInFlightRef.current.catch(() => false);
+    }
+    const prefsDirty = prefsEditRevRef.current > lastSavedPrefsRevRef.current;
+    const settingsDirty = settingsEditRevRef.current > lastSavedSettingsRevRef.current;
+    if (!prefsDirty && !settingsDirty) return true;
+    return commitAccountPatch({
+      ...(prefsDirty ? { prefs: { value: latestPrefsRef.current, rev: prefsEditRevRef.current } } : {}),
+      ...(settingsDirty
+        ? { settings: { value: latestSettingsRef.current, rev: settingsEditRevRef.current } }
+        : {}),
+    });
+  }, [commitAccountPatch]);
+
+  useEffect(() => {
+    flushAccountWritesRef.current = flushAccountWrites;
+  }, [flushAccountWrites]);
+
+  useEffect(() => {
+    let disposed = false;
+    const refreshFromAccount = async () => {
+      if (document.visibilityState === 'hidden' || accountRefreshInFlightRef.current) return;
+      if (
+        !prefsHydratedRef.current ||
+        prefsEditRevRef.current > lastSavedPrefsRevRef.current ||
+        settingsEditRevRef.current > lastSavedSettingsRevRef.current ||
+        prefsDebounceTimerRef.current ||
+        settingsDebounceTimerRef.current ||
+        accountSaveInFlightRef.current
+      ) {
+        return;
+      }
+      accountRefreshInFlightRef.current = true;
+      const prefsRevAtStart = prefsEditRevRef.current;
+      const settingsRevAtStart = settingsEditRevRef.current;
+      try {
+        const client = createClient();
+        const { data: { session } } = await client.auth.getSession();
+        if (!session?.user || session.user.id !== profileIdRef.current) return;
+        const [memberSettings, profileAudRes] = await Promise.all([
+          loadMemberSettings(client, session.user.id),
+          client.from('profiles').select('interested_in').eq('id', session.user.id).maybeSingle(),
+        ]);
+        if (
+          disposed ||
+          prefsEditRevRef.current !== prefsRevAtStart ||
+          settingsEditRevRef.current !== settingsRevAtStart ||
+          accountSaveInFlightRef.current
+        ) {
+          return;
+        }
+        const rawInterestedIn =
+          !profileAudRes.error && Array.isArray(profileAudRes.data?.interested_in)
+            ? (profileAudRes.data.interested_in as string[])
+            : undefined;
+        if (rawInterestedIn && rawInterestedIn.length > 0) {
+          lastSavedProfileInterestedInRef.current = audienceToInterestedIn(
+            interestedInToAudience(rawInterestedIn)
+          );
+        }
+        if (memberSettings?.preferences) {
+          const nextPrefs = resolveInitialPrefs(memberSettings.preferences, rawInterestedIn);
+          latestPrefsRef.current = nextPrefs;
+          lastSavedAudienceRef.current = nextPrefs.lookingForAudience;
+          setPrefs(nextPrefs);
+          if (hasExplicitAudience(memberSettings.preferences)) {
+            setInterestedIn(audienceToInterestedIn(nextPrefs.lookingForAudience));
+          }
+        }
+        if (memberSettings?.settings) {
+          const nextSettings = normalizeSettings(memberSettings.settings);
+          latestSettingsRef.current = nextSettings;
+          setSettings(nextSettings);
+          applyAppearanceTheme(nextSettings.appearance);
+        }
+      } catch {
+        // Keep current UI state on transient offline resume.
+      } finally {
+        accountRefreshInFlightRef.current = false;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshFromAccount();
+      } else {
+        void flushAccountWritesRef.current().catch(() => false);
+      }
+    };
+    const onPageHide = () => {
+      void flushAccountWritesRef.current().catch(() => false);
+    };
+    window.addEventListener('focus', refreshFromAccount);
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      disposed = true;
+      window.removeEventListener('focus', refreshFromAccount);
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      void flushAccountWritesRef.current().catch(() => false);
+    };
+  }, []);
+
+  function schedulePrefsSave(next: VeloPrefsState, immediate = false) {
+    if (!profileIdRef.current || !prefsHydratedRef.current) {
+      setSettingsSaveError('Sign in again before changing preferences.');
+      return;
+    }
+    const sanitized = normalizePrefs(
+      tierHydratedRef.current && verifiedTier === 'free' ? { ...next, cityFilter: '' } : next
+    );
+    const prevAudience = latestPrefsRef.current.lookingForAudience;
+    const rev = ++prefsEditRevRef.current;
+    latestPrefsRef.current = sanitized;
+    setPrefs(sanitized);
+    setSettingsSaveError('');
+    if (sanitized.lookingForAudience !== prevAudience) {
+      setInterestedIn(audienceToInterestedIn(sanitized.lookingForAudience));
+    }
+    if (prefsDebounceTimerRef.current) {
+      clearTimeout(prefsDebounceTimerRef.current);
+      prefsDebounceTimerRef.current = null;
+    }
+    if (immediate) {
+      void commitAccountPatch({ prefs: { value: sanitized, rev } });
+      return;
+    }
+    prefsDebounceTimerRef.current = setTimeout(() => {
+      prefsDebounceTimerRef.current = null;
+      const currentRev = prefsEditRevRef.current;
+      if (currentRev > lastSavedPrefsRevRef.current) {
+        void commitAccountPatch({ prefs: { value: latestPrefsRef.current, rev: currentRev } });
+      }
+    }, 300);
+  }
+
+  function scheduleSettingsSave(next: VeloSettingsState, immediate = false) {
+    if (!profileIdRef.current || !prefsHydratedRef.current) {
+      setSettingsSaveError('Sign in again before changing settings.');
+      return;
+    }
+    const hasIncognito = !tierHydratedRef.current || verifiedTier !== 'free';
+    const sanitized = normalizeSettings(
+      !hasIncognito && next.visibility === 'incognito'
+        ? { ...next, visibility: 'standard' as const }
+        : next
+    );
+    const rev = ++settingsEditRevRef.current;
+    latestSettingsRef.current = sanitized;
+    setSettings(sanitized);
+    setSettingsSaveError('');
+    applyAppearanceTheme(sanitized.appearance);
+    if (settingsDebounceTimerRef.current) {
+      clearTimeout(settingsDebounceTimerRef.current);
+      settingsDebounceTimerRef.current = null;
+    }
+    if (immediate) {
+      void commitAccountPatch({ settings: { value: sanitized, rev } });
+      return;
+    }
+    settingsDebounceTimerRef.current = setTimeout(() => {
+      settingsDebounceTimerRef.current = null;
+      const currentRev = settingsEditRevRef.current;
+      if (currentRev > lastSavedSettingsRevRef.current) {
+        void commitAccountPatch({ settings: { value: latestSettingsRef.current, rev: currentRev } });
+      }
+    }, 300);
+  }
+
+  function commitAtomicPrefsAndSettings(nextSettings: VeloSettingsState, nextPrefs?: VeloPrefsState) {
+    if (!profileIdRef.current || !prefsHydratedRef.current) {
+      setSettingsSaveError('Sign in again before changing preferences.');
+      return;
+    }
+    if (settingsDebounceTimerRef.current) {
+      clearTimeout(settingsDebounceTimerRef.current);
+      settingsDebounceTimerRef.current = null;
+    }
+    const hasIncognito = !tierHydratedRef.current || verifiedTier !== 'free';
+    const sanitizedSettings = normalizeSettings(
+      !hasIncognito && nextSettings.visibility === 'incognito'
+        ? { ...nextSettings, visibility: 'standard' as const }
+        : nextSettings
+    );
+    const sRev = ++settingsEditRevRef.current;
+    latestSettingsRef.current = sanitizedSettings;
+    setSettings(sanitizedSettings);
+    applyAppearanceTheme(sanitizedSettings.appearance);
+
+    let prefsEntry: { value: VeloPrefsState; rev: number } | undefined;
+    if (nextPrefs) {
+      if (prefsDebounceTimerRef.current) {
+        clearTimeout(prefsDebounceTimerRef.current);
+        prefsDebounceTimerRef.current = null;
+      }
+      const sanitizedPrefs = normalizePrefs(
+        tierHydratedRef.current && verifiedTier === 'free'
+          ? { ...nextPrefs, cityFilter: '' }
+          : nextPrefs
+      );
+      const pRev = ++prefsEditRevRef.current;
+      latestPrefsRef.current = sanitizedPrefs;
+      setPrefs(sanitizedPrefs);
+      prefsEntry = { value: sanitizedPrefs, rev: pRev };
+    }
+    setSettingsSaveError('');
+    void commitAccountPatch({
+      settings: { value: sanitizedSettings, rev: sRev },
+      ...(prefsEntry ? { prefs: prefsEntry } : {}),
+    });
+  }
 
   async function refreshCommunityState() {
     const supabase = createClient();
@@ -1131,84 +1497,45 @@ export default function ProfilePage() {
             interestedInLabel={formatInterestedIn(interestedIn)}
             prefs={prefs}
             settings={settings}
+            saving={settingsSaving}
+            saveError={settingsSaveError}
             isAdmin={isAdmin}
             pushToggle={
               <PushNotificationToggle
                 pushAlertsEnabled={settings.pushAlerts}
                 onPushAlertsChange={enabledVal => {
-                  if (settings.pushAlerts === enabledVal) return;
-                  const next = { ...settings, pushAlerts: enabledVal };
-                  setSettings(next);
-                  if (profile?.id) {
-                    void saveMemberSettings(createClient(), profile.id, { settings: next }).catch(
-                      () => undefined
-                    );
-                  }
+                  if (latestSettingsRef.current.pushAlerts === enabledVal) return;
+                  scheduleSettingsSave({ ...latestSettingsRef.current, pushAlerts: enabledVal }, true);
                 }}
               />
             }
-            onBack={() => setView('main')}
+            onBack={async () => {
+              const saved = await flushAccountWrites();
+              if (saved) setView('main');
+            }}
             onEditProfile={() => setView('edit')}
             onOpenMode={() => router.push('/discover')}
-            onPrefsChange={next => {
-              const prevPrefs = prefs;
-              const sanitizedPrefs =
-                verifiedTier === 'free' ? { ...next, cityFilter: '' } : next;
-              setPrefs(sanitizedPrefs);
-              if (!profile?.id) {
-                setMessage('Sign in again before changing preferences.');
-                return;
-              }
-              const client = createClient();
-              const audienceChanged = sanitizedPrefs.lookingForAudience !== prevPrefs.lookingForAudience;
-              if (audienceChanged) {
-                setInterestedIn(audienceToInterestedIn(sanitizedPrefs.lookingForAudience));
-              }
-              void Promise.all([
-                saveMemberSettings(client, profile.id, { preferences: sanitizedPrefs }),
-                audienceChanged
-                  ? syncAudienceToProfile(client, profile.id, sanitizedPrefs.lookingForAudience)
-                  : Promise.resolve(),
-              ])
-                .then(() => undefined)
-                .catch(error => {
-                  setPrefs(prevPrefs);
-                  setMessage(error instanceof Error ? error.message : 'Could not save preferences. Please retry.');
-                });
+            onPrefsChange={next => schedulePrefsSave(next, false)}
+            onSettingsChange={next => scheduleSettingsSave(next, false)}
+            onDistanceUnitChange={(unit, convertedMaxDistance) => {
+              const nextSettings = { ...latestSettingsRef.current, distanceUnit: unit };
+              const nextPrefs =
+                typeof convertedMaxDistance === 'number'
+                  ? { ...latestPrefsRef.current, maxDistance: convertedMaxDistance }
+                  : undefined;
+              commitAtomicPrefsAndSettings(nextSettings, nextPrefs);
             }}
-            onSettingsChange={next => {
-              const prevSettings = settings;
-              const hasIncognito = verifiedTier !== 'free';
-              const sanitizedSettings =
-                !hasIncognito && next.visibility === 'incognito'
-                  ? { ...next, visibility: 'standard' as const }
-                  : next;
-              setSettings(sanitizedSettings);
-              applyAppearanceTheme(sanitizedSettings.appearance);
-              if (!profile?.id) {
-                setMessage('Sign in again before changing settings.');
-                return;
-              }
-              void saveMemberSettings(createClient(), profile.id, { settings: sanitizedSettings })
-                .then(() => undefined)
-                .catch(error => {
-                  setSettings(prevSettings);
-                  setMessage(error instanceof Error ? error.message : 'Could not save settings. Please retry.');
-                });
+            onVerifiedOnlyToggle={enabled => {
+              commitAtomicPrefsAndSettings(
+                { ...latestSettingsRef.current, photoVerifiedChat: enabled },
+                { ...latestPrefsRef.current, verifiedOnly: enabled }
+              );
             }}
             onShowMeChange={audience => {
               const normalized = audienceToInterestedIn(audience);
               const label = interestedInToAudience(normalized);
-              const nextPrefs = { ...prefs, lookingForAudience: label };
               setInterestedIn(normalized);
-              setPrefs(nextPrefs);
-              if (profile?.id) {
-                const client = createClient();
-                void Promise.all([
-                  syncAudienceToProfile(client, profile.id, label),
-                  saveMemberSettings(client, profile.id, { preferences: nextPrefs }),
-                ]).catch(err => setMessage(err instanceof Error ? err.message : 'Could not update Show Me preference.'));
-              }
+              schedulePrefsSave({ ...latestPrefsRef.current, lookingForAudience: label }, true);
             }}
             onLogout={() => void logout()}
             onAccountDeleted={() => router.replace(getPostSignOutPath())}

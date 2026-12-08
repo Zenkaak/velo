@@ -9,16 +9,13 @@ import MemberNav from '@/components/MemberNav';
 import { VeloMark } from '@/components/VeloLogo';
 import ReportDialog from '@/components/ReportDialog';
 import MemberProfileModal, { type MemberProfileModalData } from '@/components/MemberProfileModal';
-import { loadMemberSettings, saveMemberSettings } from '@/lib/member-settings';
+import { loadMemberSettings, patchMemberSettings } from '@/lib/member-settings';
 import { triggerPushNotification } from '@/lib/push-client';
 import { ChatThreadSkeleton } from '@/components/VeloLoader';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import {
   DEFAULT_SETTINGS,
-  SETTINGS_STORAGE_KEY,
   normalizeSettings,
-  readLocalState,
-  writeLocalState,
   type VeloSettingsState,
 } from '@/lib/velo-local';
 import { getCuratedSpotsForCity, type CuratedDateSpot } from '@/lib/curated-date-spots';
@@ -828,10 +825,9 @@ export default function ConversationPage() {
         return;
       }
 
-      const loadedSettings = memberSettings?.settings
-        ? normalizeSettings(memberSettings.settings)
-        : normalizeSettings(readLocalState(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS));
-      setSettings(loadedSettings);
+      if (memberSettings?.settings) {
+        setSettings(normalizeSettings(memberSettings.settings));
+      }
 
       const payload = bundleRes.data as {
         matched_at?: string | null;
@@ -1594,14 +1590,18 @@ export default function ConversationPage() {
       : [...settings.mutedMatchIds, matchId];
     const nextSettings = { ...settings, mutedMatchIds: nextIds };
     setSettings(nextSettings);
-    writeLocalState(SETTINGS_STORAGE_KEY, nextSettings);
     const prevSettings = settings;
     if (userId) {
-      void saveMemberSettings(createClient(), userId, { settings: nextSettings }).catch(err => {
-        setSettings(prevSettings);
-        writeLocalState(SETTINGS_STORAGE_KEY, prevSettings);
-        setError(err instanceof Error ? err.message : 'Could not save mute setting.');
-      });
+      void patchMemberSettings(createClient(), userId, {
+        settings: { mutedMatchIds: nextIds },
+      })
+        .then(row => {
+          if (row.settings) setSettings(normalizeSettings(row.settings));
+        })
+        .catch(err => {
+          setSettings(prevSettings);
+          setError(err instanceof Error ? err.message : 'Could not save mute setting.');
+        });
     }
     setNotice(
       isMuted
