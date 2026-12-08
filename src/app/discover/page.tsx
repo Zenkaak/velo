@@ -267,6 +267,7 @@ function DiscoverContent() {
   const pendingPrefsRef = useRef<VeloPrefsState | null>(null);
   // Prevent a slow initial settings read from overwriting changes made in this session.
   const prefsEditRevisionRef = useRef(0);
+  const settingsRefreshInFlightRef = useRef(false);
   const lastSavedAudienceRef = useRef<string>(DEFAULT_PREFS.lookingForAudience);
   const geoSyncedRef = useRef(false);
   const feedRequestSeq = useRef(0);
@@ -622,6 +623,62 @@ function DiscoverContent() {
     void fetchFeedPage({ initial: true, offset: 0, tag: 'foryou', exploreDbId: '' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    let disposed = false;
+
+    const refreshAccountSettings = async () => {
+      if (document.visibilityState === 'hidden' || settingsRefreshInFlightRef.current) return;
+      settingsRefreshInFlightRef.current = true;
+      const revisionAtStart = prefsEditRevisionRef.current;
+      try {
+        const client = createClient();
+        const { data: { session } } = await client.auth.getSession();
+        if (!session?.user) return;
+
+        const previousUserId = memberIdRef.current;
+        memberIdRef.current = session.user.id;
+        if (previousUserId && previousUserId !== session.user.id) {
+          void fetchFeedPage({ offset: 0, append: false, tag: 'foryou', exploreDbId: '' });
+        }
+
+        const memberSettings = await loadMemberSettings(client, session.user.id);
+        const { data: { session: currentSession } } = await client.auth.getSession();
+        if (disposed || currentSession?.user.id !== session.user.id) return;
+        if (
+          prefsEditRevisionRef.current !== revisionAtStart ||
+          pendingPrefsRef.current ||
+          prefsSaveTimer.current
+        ) return;
+
+        if (memberSettings?.preferences) {
+          const refreshedPrefs = normalizePrefs(memberSettings.preferences);
+          lastSavedAudienceRef.current = refreshedPrefs.lookingForAudience;
+          setPrefs(refreshedPrefs);
+        }
+        if (memberSettings?.settings) {
+          const refreshedSettings = normalizeSettings(memberSettings.settings);
+          setSettings(refreshedSettings);
+          applyAppearanceTheme(refreshedSettings.appearance);
+        }
+      } catch {
+        // Keep the current UI state if the app resumes while the network is unavailable.
+      } finally {
+        settingsRefreshInFlightRef.current = false;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refreshAccountSettings();
+    };
+    window.addEventListener('focus', refreshAccountSettings);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      disposed = true;
+      window.removeEventListener('focus', refreshAccountSettings);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [fetchFeedPage]);
 
   const loadHangouts = useCallback(async () => {
     if (!memberIdRef.current) return;
