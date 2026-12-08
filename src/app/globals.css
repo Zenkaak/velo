@@ -7159,14 +7159,14 @@ h2 em {
     height: 100dvh;
     min-height: 100dvh;
     max-height: 100dvh;
-    padding-bottom: calc(60px + env(safe-area-inset-bottom));
+    padding-bottom: calc(54px + env(safe-area-inset-bottom));
     overflow: hidden;
     overscroll-behavior: none;
   }
 
   .member-shell.is-dark .swipe-main {
     width: 100%;
-    padding: max(6px, env(safe-area-inset-top)) 8px 8px;
+    padding: max(4px, env(safe-area-inset-top)) 6px 0;
     flex: 1 1 0;
     height: 0;
     min-height: 0;
@@ -7212,11 +7212,37 @@ h2 em {
     min-height: 0;
     max-height: 100%;
     aspect-ratio: auto;
-    border-radius: 20px;
+    border-radius: 20px 20px 10px 10px;
   }
 
   .member-shell.is-dark .swipe-card-bottom {
-    padding: 12px 14px 12px;
+    padding: 10px 14px 4px;
+  }
+
+  .member-shell.is-dark .swipe-action-dock {
+    padding-top: 8px;
+  }
+
+  .member-shell.is-dark .swipe-main.swipe-main-loading {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .member-shell.is-dark .velo-deck-skeleton-wrap {
+    flex: 1 1 0;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .member-shell.is-dark .velo-deck-skeleton-card {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    border-radius: 20px 20px 10px 10px;
+    padding: 14px 14px 6px;
   }
 
   /* Light-mode Explore Stack view on phones */
@@ -8891,10 +8917,10 @@ h2 em {
 /* ---------- Animated Loaders & GPU-Composited Skeletons ---------- */
 @keyframes velo-sheen {
   0% {
-    transform: translate3d(-100%, 0, 0);
+    transform: translate3d(-110%, 0, 0);
   }
   100% {
-    transform: translate3d(100%, 0, 0);
+    transform: translate3d(110%, 0, 0);
   }
 }
 
@@ -8902,25 +8928,94 @@ h2 em {
   to { transform: rotate(360deg); }
 }
 
+@keyframes velo-radar-ripple {
+  0% {
+    transform: scale(0.42);
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.56;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
 @keyframes velo-halo-breathe {
   0%, 100% {
-    transform: scale(0.94);
-    opacity: 0.28;
+    transform: scale(0.88);
+    opacity: 0.42;
   }
   50% {
-    transform: scale(1.14);
-    opacity: 0.56;
+    transform: scale(1.18);
+    opacity: 0.82;
   }
 }
 
 @keyframes velo-core-breathe {
   0%, 100% {
-    transform: scale(0.98);
+    transform: scale(1);
+  }
+  22% {
+    transform: scale(1.06);
+  }
+  38% {
+    transform: scale(0.99);
+  }
+  54% {
+    transform: scale(1.035);
+  }
+  72% {
+    transform: scale(1);
+  }
+}
+
+@keyframes velo-ambient-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(0.94);
+    opacity: 0.58;
+  }
+  50% {
+    transform: translate3d(0, -14px, 0) scale(1.1);
     opacity: 0.92;
+  }
+}
+
+@keyframes velo-bar-scan {
+  0% {
+    transform: scaleX(0.08);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scaleX(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0.25;
+  }
+}
+
+@keyframes velo-dot-wave {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+  30% {
+    transform: translateY(-2.5px);
+    opacity: 1;
+  }
+}
+
+@keyframes velo-dock-breathe {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.45;
   }
   50% {
     transform: scale(1.03);
-    opacity: 1;
+    opacity: 0.85;
   }
 }
 
@@ -8932,10 +9027,15 @@ h2 em {
   padding: 24px;
 }
 
+html[data-theme='dark'] .velo-route-loading-shell {
+  background: #07080b;
+  color: #e4e4e7;
+}
+
 @media (prefers-color-scheme: dark) {
   html:not([data-theme='light']) .velo-route-loading-shell {
-    background: #0c0c10;
-    color: #c9cad3;
+    background: #07080b;
+    color: #e4e4e7;
   }
 }
 
@@ -8946,7 +9046,7 @@ h2 em {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: 20px;
   padding: 32px 20px;
   color: var(--ink-muted);
 }
@@ -8957,62 +9057,133 @@ h2 em {
 }
 
 .velo-loader-stage.is-dark {
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.78);
 }
 
-.velo-loader-crest {
+.velo-loader-crest,
+.velo-deck-skeleton-crest {
   position: relative;
-  width: 72px;
-  height: 72px;
+  width: 148px;
+  height: 148px;
   display: grid;
   place-items: center;
 }
 
+.velo-radar-ring {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 56, 92, 0.48);
+  box-shadow: 0 0 18px rgba(255, 46, 99, 0.14);
+  animation: velo-radar-ripple 2.7s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.velo-radar-ring.is-r2 {
+  animation-delay: 0.9s;
+}
+
+.velo-radar-ring.is-r3 {
+  animation-delay: 1.8s;
+}
+
+.velo-loader-stage:not(.is-dark) .velo-radar-ring,
+.velo-deck-skeleton-wrap:not(.is-dark) .velo-radar-ring {
+  border-color: rgba(225, 29, 46, 0.32);
+  box-shadow: none;
+}
+
 .velo-loader-halo {
   position: absolute;
-  inset: 0;
+  width: 96px;
+  height: 96px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(225, 29, 46, 0.24) 0%, rgba(225, 29, 46, 0) 70%);
-  animation: velo-halo-breathe 2.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  background: radial-gradient(
+    circle,
+    rgba(255, 46, 99, 0.36) 0%,
+    rgba(225, 29, 46, 0.14) 44%,
+    rgba(225, 29, 46, 0) 72%
+  );
+  animation: velo-halo-breathe 2.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  pointer-events: none;
   will-change: transform, opacity;
+}
+
+.velo-loader-orbit {
+  position: absolute;
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  padding: 1.5px;
+  background: conic-gradient(
+    from 0deg,
+    rgba(255, 132, 109, 0) 0deg,
+    rgba(255, 132, 109, 0) 210deg,
+    rgba(255, 92, 122, 0.82) 320deg,
+    rgba(255, 255, 255, 0.92) 356deg,
+    rgba(255, 132, 109, 0) 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: velo-spin 1.8s linear infinite;
+  pointer-events: none;
+  will-change: transform;
 }
 
 .velo-loader-core {
   position: relative;
   z-index: 2;
-  width: 48px;
-  height: 48px;
-  border-radius: 16px;
-  background: linear-gradient(145deg, #e11d2e 0%, #c81425 100%);
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #ff4b6e 0%, #e11d38 56%, #b51228 100%);
   color: #ffffff;
   display: grid;
   place-items: center;
-  box-shadow: 0 10px 26px rgba(225, 29, 46, 0.24);
-  animation: velo-core-breathe 2.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
-  will-change: transform, opacity;
-}
-
-.velo-loader-core.is-subtle {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: none;
-  backdrop-filter: blur(8px);
-}
-
-.velo-deck-skeleton-wrap:not(.is-dark) .velo-loader-core.is-subtle {
-  background: rgba(24, 24, 27, 0.08);
-  border-color: rgba(24, 24, 27, 0.12);
-  color: var(--ink);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    0 12px 30px rgba(225, 29, 56, 0.42),
+    0 2px 10px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  animation: velo-core-breathe 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
 }
 
 .velo-loader-label {
   margin: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
   font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+
+.velo-loading-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  margin-left: 3px;
+}
+
+.velo-loading-dots i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: velo-dot-wave 1.35s ease-in-out infinite;
+}
+
+.velo-loading-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.velo-loading-dots i:nth-child(3) {
+  animation-delay: 0.32s;
 }
 
 .velo-inline-spinner-wrap {
@@ -9065,33 +9236,27 @@ h2 em {
 .velo-skel-bar::after,
 .velo-skel-avatar::after,
 .velo-skel-bubble::after,
-.velo-deck-skeleton-card::after,
 .velo-likes-skeleton-card::after,
 .velo-profile-skeleton-banner::after,
 .velo-profile-skeleton-tile::after {
   content: '';
   position: absolute;
-  inset: 0;
-  transform: translate3d(-100%, 0, 0);
+  top: 0;
+  bottom: 0;
+  left: -25%;
+  width: 150%;
+  transform: translate3d(-110%, 0, 0);
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.45) 50%,
+    rgba(255, 255, 255, 0.08) 25%,
+    rgba(255, 255, 255, 0.46) 50%,
+    rgba(255, 255, 255, 0.08) 75%,
     transparent 100%
   );
-  animation: velo-sheen 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: velo-sheen 1.65s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   pointer-events: none;
   will-change: transform;
-}
-
-.velo-deck-skeleton-card::after {
-  background: linear-gradient(
-    105deg,
-    transparent 20%,
-    rgba(255, 255, 255, 0.06) 50%,
-    transparent 80%
-  );
-  animation-duration: 1.75s;
 }
 
 .velo-skel-bar {
@@ -9099,11 +9264,16 @@ h2 em {
 }
 
 .velo-skel-bar.is-dark-skel {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.09);
 }
 
 .velo-skel-bar.is-dark-skel::after {
-  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.14) 50%, transparent 100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 50%,
+    transparent 100%
+  );
 }
 
 .velo-skel-avatar {
@@ -9113,79 +9283,133 @@ h2 em {
 
 .velo-deck-skeleton-wrap {
   width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   justify-content: center;
-  padding: 6px 8px 14px;
+  align-items: stretch;
+  padding: 0;
 }
 
 .velo-deck-skeleton-card {
   position: relative;
   width: min(100%, 420px);
-  height: min(74dvh, 640px);
-  min-height: 460px;
-  border-radius: 24px;
+  height: min(620px, calc(100dvh - 180px));
+  min-height: 440px;
+  border-radius: 22px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 16px 18px 20px;
-  background: linear-gradient(180deg, #1b1c22 0%, #14151a 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.24);
+  padding: 14px 16px 12px;
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(255, 255, 255, 0.045) 0%, transparent 56%),
+    linear-gradient(180deg, #16171d 0%, #0e0f14 58%, #090a0e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.38);
+}
+
+.velo-deck-skeleton-ambient {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  width: 320px;
+  height: 320px;
+  margin-left: -160px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 46, 99, 0.16) 0%,
+    rgba(225, 29, 56, 0.06) 42%,
+    transparent 70%
+  );
+  animation: velo-ambient-drift 3.4s ease-in-out infinite;
+  pointer-events: none;
+  will-change: transform, opacity;
 }
 
 .velo-deck-skeleton-wrap:not(.is-dark) .velo-deck-skeleton-card {
-  background: linear-gradient(180deg, #efefe9 0%, #e5e5e0 100%);
+  background: linear-gradient(180deg, #f3f2ee 0%, #e7e6e0 100%);
   border-color: rgba(24, 24, 27, 0.08);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.08);
 }
 
+.velo-deck-skeleton-wrap:not(.is-dark) .velo-deck-skeleton-ambient {
+  background: radial-gradient(
+    circle,
+    rgba(225, 29, 46, 0.1) 0%,
+    rgba(225, 29, 46, 0.03) 45%,
+    transparent 70%
+  );
+}
+
 .velo-deck-skeleton-wrap.is-dark .velo-skel-bar {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.085);
 }
 
 .velo-deck-skeleton-wrap.is-dark .velo-skel-bar::after {
-  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.14) 50%, transparent 100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.04) 24%,
+    rgba(255, 255, 255, 0.16) 50%,
+    rgba(255, 255, 255, 0.04) 76%,
+    transparent 100%
+  );
 }
 
 .velo-deck-skeleton-bars {
+  position: relative;
+  z-index: 2;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
 }
 
 .velo-deck-skeleton-bars span {
+  position: relative;
+  overflow: hidden;
   height: 3px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.velo-deck-skeleton-bars span.is-scanning::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  transform-origin: left center;
+  animation: velo-bar-scan 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
 }
 
 .velo-deck-skeleton-wrap:not(.is-dark) .velo-deck-skeleton-bars span {
-  background: rgba(17, 19, 24, 0.12);
+  background: rgba(17, 19, 24, 0.1);
+}
+
+.velo-deck-skeleton-wrap:not(.is-dark) .velo-deck-skeleton-bars span.is-scanning::after {
+  background: rgba(225, 29, 46, 0.55);
 }
 
 .velo-deck-skeleton-center {
   position: relative;
+  z-index: 2;
   margin: auto;
   display: grid;
   justify-items: center;
-  gap: 12px;
+  gap: 10px;
   text-align: center;
 }
 
-.velo-deck-skeleton-crest {
-  position: relative;
-  width: 72px;
-  height: 72px;
-  display: grid;
-  place-items: center;
-}
-
 .velo-deck-skeleton-caption {
-  font-size: 12.5px;
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  color: rgba(255, 255, 255, 0.58);
+  color: rgba(255, 255, 255, 0.74);
 }
 
 .velo-deck-skeleton-wrap:not(.is-dark) .velo-deck-skeleton-caption {
@@ -9193,50 +9417,59 @@ h2 em {
 }
 
 .swipe-main-loading {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   min-height: calc(100dvh - 132px);
 }
 
 .velo-deck-skeleton-foot {
+  position: relative;
+  z-index: 2;
   display: grid;
-  gap: 10px;
+  gap: 9px;
 }
 
 .velo-deck-skeleton-chips {
   display: flex;
-  gap: 10px;
+  gap: 6px;
   margin-top: 2px;
 }
 
 .velo-deck-skeleton-dock {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  margin-top: 8px;
+  justify-content: space-between;
+  gap: clamp(6px, 2vw, 12px);
+  width: 100%;
+  max-width: 348px;
+  margin-inline: auto;
+  padding-top: 8px;
 }
 
 .velo-skel-dot {
   display: block;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.045);
+  animation: velo-dock-breathe 2s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 .velo-deck-skeleton-wrap:not(.is-dark) .velo-skel-dot {
-  border-color: rgba(24, 24, 27, 0.12);
-  background: rgba(255, 255, 255, 0.45);
+  border-color: rgba(24, 24, 27, 0.09);
+  background: rgba(255, 255, 255, 0.55);
 }
 
 .velo-skel-dot.is-sm {
-  width: 42px;
-  height: 42px;
+  width: clamp(40px, 11.2vw, 48px);
+  height: clamp(40px, 11.2vw, 48px);
 }
 
 .velo-skel-dot.is-lg {
-  width: 54px;
-  height: 54px;
+  width: clamp(50px, 14vw, 60px);
+  height: clamp(50px, 14vw, 60px);
 }
 
 .velo-likes-skeleton-grid {
@@ -9420,12 +9653,17 @@ h2 em {
   .velo-skel-bar::after,
   .velo-skel-avatar::after,
   .velo-skel-bubble::after,
-  .velo-deck-skeleton-card::after,
   .velo-likes-skeleton-card::after,
   .velo-profile-skeleton-banner::after,
   .velo-profile-skeleton-tile::after,
+  .velo-radar-ring,
   .velo-loader-halo,
-  .velo-loader-core {
+  .velo-loader-orbit,
+  .velo-loader-core,
+  .velo-deck-skeleton-ambient,
+  .velo-deck-skeleton-bars span.is-scanning::after,
+  .velo-loading-dots i,
+  .velo-skel-dot {
     animation: none;
   }
 }

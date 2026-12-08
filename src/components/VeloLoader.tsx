@@ -3,7 +3,7 @@
 import { VeloMark } from '@/components/VeloLogo';
 
 export function VeloBrandLoader({
-  label = 'Loading…',
+  label = 'Loading',
   dark = false,
   compact = false,
 }: {
@@ -11,6 +11,7 @@ export function VeloBrandLoader({
   dark?: boolean;
   compact?: boolean;
 }) {
+  const cleanLabel = label.replace(/(\.{3}|…)\s*$/, '');
   return (
     <div
       className={`velo-loader-stage${dark ? ' is-dark' : ''}${compact ? ' is-compact' : ''}`}
@@ -19,12 +20,25 @@ export function VeloBrandLoader({
       aria-busy="true"
     >
       <div className="velo-loader-crest" aria-hidden="true">
+        <span className="velo-radar-ring is-r1" />
+        <span className="velo-radar-ring is-r2" />
+        <span className="velo-radar-ring is-r3" />
         <span className="velo-loader-halo" />
+        <span className="velo-loader-orbit" />
         <span className="velo-loader-core">
-          <VeloMark size={22} variant="light" boxed={false} />
+          <VeloMark size={24} variant="light" boxed={false} />
         </span>
       </div>
-      {label && <p className="velo-loader-label">{label}</p>}
+      {label && (
+        <p className="velo-loader-label">
+          <span>{cleanLabel}</span>
+          <span className="velo-loading-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        </p>
+      )}
     </div>
   );
 }
@@ -53,35 +67,54 @@ export function VeloSyncPill({ label = 'Updating feed…', dark = false }: { lab
 
 export function SwipeDeckSkeleton({ dark = true }: { dark?: boolean }) {
   return (
-    <div className={`velo-deck-skeleton-wrap${dark ? ' is-dark' : ''}`} role="status" aria-busy="true" aria-label="Finding matches near you">
+    <div
+      className={`velo-deck-skeleton-wrap${dark ? ' is-dark' : ''}`}
+      role="status"
+      aria-busy="true"
+      aria-label="Finding people nearby"
+    >
       <div className="velo-deck-skeleton-card">
+        <span className="velo-deck-skeleton-ambient" aria-hidden="true" />
         <div className="velo-deck-skeleton-bars" aria-hidden="true">
+          <span className="is-scanning" />
           <span />
           <span />
           <span />
         </div>
         <div className="velo-deck-skeleton-center" aria-hidden="true">
           <div className="velo-deck-skeleton-crest">
+            <span className="velo-radar-ring is-r1" />
+            <span className="velo-radar-ring is-r2" />
+            <span className="velo-radar-ring is-r3" />
             <span className="velo-loader-halo" />
-            <span className="velo-loader-core is-subtle">
-              <VeloMark size={20} variant="light" boxed={false} />
+            <span className="velo-loader-orbit" />
+            <span className="velo-loader-core">
+              <VeloMark size={24} variant="light" boxed={false} />
             </span>
           </div>
-          <span className="velo-deck-skeleton-caption">Finding people nearby…</span>
+          <span className="velo-deck-skeleton-caption">
+            <span>Finding people nearby</span>
+            <span className="velo-loading-dots">
+              <i />
+              <i />
+              <i />
+            </span>
+          </span>
         </div>
-        <div className="velo-deck-skeleton-foot">
-          <span className="velo-skel-bar" style={{ width: '54%', height: 22, borderRadius: 8 }} />
-          <span className="velo-skel-bar" style={{ width: '38%', height: 13, borderRadius: 7 }} />
+        <div className="velo-deck-skeleton-foot" aria-hidden="true">
+          <span className="velo-skel-bar" style={{ width: '50%', height: 22, borderRadius: 10 }} />
+          <span className="velo-skel-bar" style={{ width: '34%', height: 12, borderRadius: 6 }} />
           <div className="velo-deck-skeleton-chips">
-            <span className="velo-skel-bar" style={{ width: 72, height: 12, borderRadius: 6 }} />
-            <span className="velo-skel-bar" style={{ width: 84, height: 12, borderRadius: 6 }} />
+            <span className="velo-skel-bar" style={{ width: 68, height: 22, borderRadius: 999 }} />
+            <span className="velo-skel-bar" style={{ width: 92, height: 22, borderRadius: 999 }} />
+            <span className="velo-skel-bar" style={{ width: 64, height: 22, borderRadius: 999 }} />
           </div>
           <div className="velo-deck-skeleton-dock">
-            <span className="velo-skel-dot is-sm" />
-            <span className="velo-skel-dot is-lg" />
-            <span className="velo-skel-dot is-sm" />
-            <span className="velo-skel-dot is-lg" />
-            <span className="velo-skel-dot is-sm" />
+            <span className="velo-skel-dot is-sm" style={{ animationDelay: '0ms' }} />
+            <span className="velo-skel-dot is-lg" style={{ animationDelay: '120ms' }} />
+            <span className="velo-skel-dot is-sm" style={{ animationDelay: '240ms' }} />
+            <span className="velo-skel-dot is-lg" style={{ animationDelay: '360ms' }} />
+            <span className="velo-skel-dot is-sm" style={{ animationDelay: '480ms' }} />
           </div>
         </div>
       </div>
