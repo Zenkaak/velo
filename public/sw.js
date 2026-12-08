@@ -1,7 +1,8 @@
-const CACHE_NAME = 'velo-pwa-runtime-v6';
+const CACHE_NAME = 'velo-pwa-runtime-v7';
 const PUSH_DIAG_CACHE = 'velo-push-diag-v1';
 const PUSH_DIAG_KEY = '/_velo_sw_last_push.json';
 const PRECACHE_ASSETS = [
+  '/auth?source=pwa',
   '/manifest.json',
   '/icon.svg',
   '/pwa-192x192.png',
@@ -89,13 +90,18 @@ self.addEventListener('fetch', event => {
         .then(response => {
           if (response && response.ok && url.pathname === '/auth') {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then(cache => cache.put('/auth', copy)).catch(() => undefined);
+            caches.open(CACHE_NAME).then(cache => {
+              cache.put('/auth?source=pwa', copy.clone()).catch(() => undefined);
+              cache.put('/auth', copy).catch(() => undefined);
+            }).catch(() => undefined);
           }
           return response;
         })
         .catch(async () => {
           const cached = await caches.match(request);
           if (cached) return cached;
+          const pwaStartFallback = await caches.match('/auth?source=pwa');
+          if (pwaStartFallback) return pwaStartFallback;
           const authFallback = await caches.match('/auth');
           if (authFallback) return authFallback;
           return new Response(
