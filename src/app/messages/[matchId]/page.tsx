@@ -1,6 +1,16 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  FormEvent,
+  Fragment,
+  type TouchEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -24,7 +34,11 @@ import {
   buildWhatsAppShareUrl,
   generateQuietThreadIcebreaker,
 } from '@/lib/social-helpers';
-import { inspectIncomingMessageSafety, type MessageSafetyTip } from '@/lib/safety-filter';
+import {
+  inspectIncomingMessageSafety,
+  triggerHaptic,
+  type MessageSafetyTip,
+} from '@/lib/safety-filter';
 
 type QueuedChatMessage = {
   id: string;
@@ -189,29 +203,104 @@ function formatDateInviteTime(iso: string): string {
   });
 }
 
-function formatDayAndTime(iso: string): { day: string; time: string } {
+const QUICK_EMOJIS = [
+  '😊',
+  '😂',
+  '❤️',
+  '🔥',
+  '😍',
+  '🥰',
+  '🙌',
+  '✨',
+  '☕',
+  '🥂',
+  '👀',
+  '😅',
+  '💬',
+  '🎉',
+] as const;
+
+const SWIPE_REPLY_TRIGGER_PX = 52;
+const SWIPE_REPLY_MAX_PX = 76;
+
+function getDayKey(iso: string): string {
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return { day: '', time: '' };
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+function formatDayChip(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
   const now = new Date();
   const sameDay =
     date.getFullYear() === now.getFullYear() &&
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
+  if (sameDay) return 'Today';
+
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   const isYesterday =
     date.getFullYear() === yesterday.getFullYear() &&
     date.getMonth() === yesterday.getMonth() &&
     date.getDate() === yesterday.getDate();
+  if (isYesterday) return 'Yesterday';
 
-  const day = sameDay
-    ? 'Today'
-    : isYesterday
-      ? 'Yesterday'
-      : date.toLocaleDateString(undefined, { weekday: 'long' });
+  const diffDays = Math.floor((now.getTime() - date.getTime()) / (24 * 60 * 60 * 1000));
+  if (diffDays >= 0 && diffDays < 6) {
+    return date.toLocaleDateString(undefined, { weekday: 'long' });
+  }
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
 
-  const rawTime = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return { day, time: rawTime.replace(/\s+/g, '') };
+function formatMessageTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+function MessageTickIcon({ pending, read }: { pending: boolean; read: boolean }) {
+  if (pending) {
+    return (
+      <svg
+        width="13"
+        height="13"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="dm-tick"
+        aria-label="Sending"
+      >
+        <polyline points="3.5 8.5 6.5 11.5 12.5 5" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      width="15"
+      height="13"
+      viewBox="0 0 18 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`dm-tick${read ? ' is-read' : ''}`}
+      aria-label={read ? 'Read' : 'Delivered'}
+    >
+      <polyline points="1.5 7.5 4.7 10.7 10.6 3.8" />
+      <polyline points="6.6 7.5 9.8 10.7 15.8 3.8" />
+    </svg>
+  );
 }
 
 function formatShortDate(iso?: string): string {
@@ -290,6 +379,10 @@ export default function ConversationPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const [swipeReply, setSwipeReply] = useState<{ id: string; dx: number; armed: boolean } | null>(null);
+  const [unreadDivider, setUnreadDivider] = useState<{ firstMessageId: string; count: number } | null>(null);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -316,6 +409,58 @@ export default function ConversationPage() {
   const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null);
   const typingExpireRef = useRef<number | null>(null);
   const lastTypingSentAtRef = useRef(0);
+  const highlightTimerRef = useRef<number | null>(null);
+  const swipeTouchRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    locked: 'none' | 'x' | 'y';
+    armed: boolean;
+    dx: number;
+  } | null>(null);
+  const lastTapRef = useRef<{ id: string; ts: number } | null>(null);
+  const lastDoubleLikeRef = useRef<{ id: string; ts: number } | null>(null);
+  const unreadCapturedMatchRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!emojiOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.dm-emoji-tray') && !target?.closest('.dm-composer-bar')) {
+        setEmojiOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setEmojiOpen(false);
+    }
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [emojiOpen]);
+
+  const jumpToMessage = useCallback((targetId: string) => {
+    const el = document.getElementById(`dm-msg-${targetId}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(targetId);
+    if (highlightTimerRef.current) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedMsgId(curr => (curr === targetId ? null : curr));
+    }, 1450);
+  }, []);
 
   const callStateRef = useRef<VibeCallState>('idle');
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -871,9 +1016,18 @@ export default function ConversationPage() {
       setUserId(user.id);
       accessTokenRef.current = session.access_token ?? null;
 
-      const [bundleRes, memberSettings] = await Promise.all([
+      const shouldCaptureUnread = !silent && unreadCapturedMatchRef.current !== matchId;
+      const [bundleRes, memberSettings, prevReadRes] = await Promise.all([
         supabase.rpc('get_conversation_bundle', { p_match_id: matchId }),
         loadMemberSettings(supabase, user.id).catch(() => null),
+        shouldCaptureUnread
+          ? supabase
+              .from('conversation_reads')
+              .select('last_read_at')
+              .eq('match_id', matchId)
+              .eq('user_id', user.id)
+              .maybeSingle()
+          : Promise.resolve({ data: null, error: null }),
       ]);
       if (bundleRes.error) throw bundleRes.error;
       if (!bundleRes.data) {
@@ -905,6 +1059,30 @@ export default function ConversationPage() {
       setMessages(msgs);
       setDateInvites(payload.date_invites ?? []);
       setNowMs(Date.now());
+
+      if (shouldCaptureUnread) {
+        unreadCapturedMatchRef.current = matchId;
+        const prevReadIso =
+          !prevReadRes.error && prevReadRes.data && typeof prevReadRes.data.last_read_at === 'string'
+            ? prevReadRes.data.last_read_at
+            : null;
+        const prevReadMs = prevReadIso ? new Date(prevReadIso).getTime() : 0;
+        if (prevReadMs > 0) {
+          const unreadPartnerMsgs = msgs.filter(
+            m => m.sender_id !== user.id && new Date(m.created_at).getTime() > prevReadMs
+          );
+          if (unreadPartnerMsgs.length > 0) {
+            setUnreadDivider({
+              firstMessageId: unreadPartnerMsgs[0].id,
+              count: unreadPartnerMsgs.length,
+            });
+          } else {
+            setUnreadDivider(null);
+          }
+        } else {
+          setUnreadDivider(null);
+        }
+      }
 
       const nextCheckins: Record<string, DateSafetyCheckinItem> = {};
       for (const item of payload.my_date_checkins ?? []) {
@@ -1328,8 +1506,10 @@ export default function ConversationPage() {
       if (clearComposer) {
         setDraft('');
         setReplyingTo(null);
+        setEmojiOpen(false);
         broadcastTyping(false);
       }
+      setUnreadDivider(null);
       setQueuedMessages(curr => [...curr.slice(-19), { id: tempId, body, replyToId: safeReplyToId }]);
       return;
     }
@@ -1347,8 +1527,10 @@ export default function ConversationPage() {
     if (clearComposer) {
       setDraft('');
       setReplyingTo(null);
+      setEmojiOpen(false);
       broadcastTyping(false);
     }
+    setUnreadDivider(null);
     userScrolledUpRef.current = false;
     setMessages(current => [...current, optimistic]);
 
@@ -1886,21 +2068,131 @@ export default function ConversationPage() {
       ]
     : [];
 
-  const messagesById = new Map(messages.map(m => [m.id, m]));
-  const partnerReadMs = partnerLastReadAt ? new Date(partnerLastReadAt).getTime() : 0;
-  let lastSeenOwnMessageId: string | null = null;
-  if (partnerReadMs > 0) {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i];
-      if (m.sender_id === userId && !m.id.startsWith('temp-')) {
-        const msgMs = new Date(m.created_at).getTime();
-        if (msgMs <= partnerReadMs) {
-          lastSeenOwnMessageId = m.id;
-          break;
+  function triggerDoubleLike(message: Message) {
+    if (message.sender_id === userId || message.id.startsWith('temp-')) return;
+    const now = Date.now();
+    if (
+      lastDoubleLikeRef.current &&
+      lastDoubleLikeRef.current.id === message.id &&
+      now - lastDoubleLikeRef.current.ts < 380
+    ) {
+      return;
+    }
+    lastDoubleLikeRef.current = { id: message.id, ts: now };
+    triggerHaptic('tap', settings.swipeHaptics);
+    void toggleMessageLike(message.id);
+  }
+
+  function handleSwipeTouchStart(event: TouchEvent<HTMLDivElement>, message: Message) {
+    if (message.id.startsWith('temp-') || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    swipeTouchRef.current = {
+      id: message.id,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      locked: 'none',
+      armed: false,
+      dx: 0,
+    };
+  }
+
+  function handleSwipeTouchMove(event: TouchEvent<HTMLDivElement>, message: Message) {
+    const state = swipeTouchRef.current;
+    if (!state || state.id !== message.id || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const rawDx = touch.clientX - state.startX;
+    const rawDy = touch.clientY - state.startY;
+
+    if (state.locked === 'none') {
+      if (Math.abs(rawDy) > 8 && Math.abs(rawDy) > Math.abs(rawDx) * 1.08) {
+        state.locked = 'y';
+        return;
+      }
+      if (rawDx > 8 && Math.abs(rawDx) >= Math.abs(rawDy)) {
+        state.locked = 'x';
+      } else {
+        return;
+      }
+    }
+
+    if (state.locked !== 'x') return;
+
+    const clamped = Math.max(0, rawDx);
+    const damped =
+      clamped <= SWIPE_REPLY_TRIGGER_PX
+        ? clamped
+        : Math.min(
+            SWIPE_REPLY_MAX_PX,
+            SWIPE_REPLY_TRIGGER_PX + (clamped - SWIPE_REPLY_TRIGGER_PX) * 0.35
+          );
+    const armed = damped >= SWIPE_REPLY_TRIGGER_PX;
+    if (armed && !state.armed) {
+      triggerHaptic('threshold', settings.swipeHaptics);
+    }
+    state.armed = armed;
+    state.dx = damped;
+    setSwipeReply({ id: message.id, dx: damped, armed });
+  }
+
+  function handleSwipeTouchEnd(event: TouchEvent<HTMLDivElement>, message: Message) {
+    const state = swipeTouchRef.current;
+    swipeTouchRef.current = null;
+    if (state && state.id === message.id && state.locked === 'x') {
+      const shouldReply = state.armed;
+      setSwipeReply(null);
+      if (shouldReply) {
+        setReplyingTo(message);
+        composerRef.current?.focus();
+      }
+      return;
+    }
+
+    setSwipeReply(curr => (curr?.id === message.id ? null : curr));
+
+    if (message.sender_id !== userId && !message.id.startsWith('temp-')) {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('.dm-bubble') && !target.closest('.dm-reply-quote')) {
+        const now = Date.now();
+        if (lastTapRef.current && lastTapRef.current.id === message.id && now - lastTapRef.current.ts < 300) {
+          lastTapRef.current = null;
+          triggerDoubleLike(message);
+        } else {
+          lastTapRef.current = { id: message.id, ts: now };
         }
       }
     }
   }
+
+  function handleSwipeTouchCancel(messageId: string) {
+    if (swipeTouchRef.current?.id === messageId) {
+      swipeTouchRef.current = null;
+    }
+    setSwipeReply(curr => (curr?.id === messageId ? null : curr));
+  }
+
+  function insertQuickEmoji(emoji: string) {
+    const textarea = composerRef.current;
+    if (textarea && typeof textarea.selectionStart === 'number') {
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd ?? start;
+      const next = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`.slice(0, 2000);
+      setDraft(next);
+      broadcastTyping(next.trim().length > 0);
+      requestAnimationFrame(() => {
+        textarea.focus();
+        const caret = Math.min(next.length, start + emoji.length);
+        textarea.setSelectionRange(caret, caret);
+      });
+      return;
+    }
+    const next = `${draft}${emoji}`.slice(0, 2000);
+    setDraft(next);
+    broadcastTyping(next.trim().length > 0);
+    composerRef.current?.focus();
+  }
+
+  const messagesById = new Map(messages.map(m => [m.id, m]));
+  const partnerReadMs = partnerLastReadAt ? new Date(partnerLastReadAt).getTime() : 0;
 
   const timelineItems: TimelineItem[] = [
     ...messages.map(message => ({
@@ -1964,7 +2256,7 @@ export default function ConversationPage() {
 
   return (
     <div
-      className="dm-screen"
+      className="dm-screen dm-v6"
       style={dmViewportHeight ? ({ '--dm-vh': dmViewportHeight } as React.CSSProperties) : undefined}
     >
       <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
@@ -2200,6 +2492,11 @@ export default function ConversationPage() {
             {timelineItems.length ? (
               <div className="dm-thread-list">
                 {timelineItems.map((item, index) => {
+                  const prevItem = index > 0 ? timelineItems[index - 1] : null;
+                  const currDayKey = getDayKey(item.created_at);
+                  const prevDayKey = prevItem ? getDayKey(prevItem.created_at) : '';
+                  const showDayChip = Boolean(currDayKey) && (index === 0 || currDayKey !== prevDayKey);
+
                   if (item.kind === 'invite') {
                     const invite = item.invite;
                     const isSender = invite.sender_id === userId;
@@ -2207,11 +2504,16 @@ export default function ConversationPage() {
                     const canCancel = isSender && invite.status === 'pending';
 
                     return (
-                      <div
-                        key={item.id}
-                        className={`dm-date-card is-${invite.status}`}
-                        aria-label={`Date invite: ${invite.activity} at ${invite.place}`}
-                      >
+                      <Fragment key={item.id}>
+                        {showDayChip && (
+                          <div className="dm-day-chip-wrap">
+                            <span className="dm-day-chip">{formatDayChip(item.created_at)}</span>
+                          </div>
+                        )}
+                        <div
+                          className={`dm-date-card is-${invite.status}`}
+                          aria-label={`Date invite: ${invite.activity} at ${invite.place}`}
+                        >
                         <div className="dm-date-card-head">
                           <span>{invite.activity}</span>
                           <span className={`dm-date-status is-${invite.status}`}>{invite.status}</span>
@@ -2355,153 +2657,234 @@ export default function ConversationPage() {
                             </>
                           );
                         })()}
-                      </div>
+                        </div>
+                      </Fragment>
                     );
                   }
 
                   const message = item.message;
                   const isOwn = message.sender_id === userId;
-                  const prevItem = index > 0 ? timelineItems[index - 1] : null;
-                  const nextItem = index < timelineItems.length - 1 ? timelineItems[index + 1] : null;
                   const prevMsg = prevItem?.kind === 'message' ? prevItem.message : null;
-                  const nextMsg = nextItem?.kind === 'message' ? nextItem.message : null;
                   const currTs = new Date(message.created_at).getTime();
                   const prevTs = prevItem ? new Date(prevItem.created_at).getTime() : 0;
-                  const nextTs = nextMsg ? new Date(nextMsg.created_at).getTime() : 0;
 
-                  const showTimestamp = index === 0 || currTs - prevTs > 20 * 60 * 1000 || !prevMsg;
-                  const nextStartsNewGroup =
-                    !nextMsg || nextMsg.sender_id !== message.sender_id || nextTs - currTs > 20 * 60 * 1000;
-                  const showTail = nextStartsNewGroup;
-                  const showAvatar = !isOwn && nextStartsNewGroup;
-                  const stamp = formatDayAndTime(message.created_at);
+                  const showUnreadDivider = unreadDivider?.firstMessageId === message.id;
+                  const isGroupStart =
+                    !prevMsg ||
+                    prevMsg.sender_id !== message.sender_id ||
+                    currTs - prevTs > 5 * 60 * 1000 ||
+                    showDayChip ||
+                    showUnreadDivider;
+                  const isGroupGap = index > 0 && isGroupStart && !showDayChip && !showUnreadDivider;
+
+                  const msgTime = formatMessageTime(message.created_at);
                   const isLiked = Boolean(likedIds[message.id]);
                   const likedByThem = Boolean(likedByThemIds[message.id]);
                   const quotedMsg = message.reply_to_id ? messagesById.get(message.reply_to_id) : undefined;
-                  const canUseTools = !message.id.startsWith('temp-');
+                  const isPending = message.id.startsWith('temp-');
+                  const canUseTools = !isPending;
+                  const isRead = isOwn && !isPending && partnerReadMs > 0 && currTs <= partnerReadMs;
+
+                  const activeSwipe = swipeReply?.id === message.id ? swipeReply : null;
+                  const dragDx = activeSwipe ? activeSwipe.dx : 0;
+                  const isDraggingThis = dragDx > 0;
+                  const iconProgress = Math.min(1, dragDx / SWIPE_REPLY_TRIGGER_PX);
 
                   return (
-                    <div key={message.id} className="dm-msg-block">
-                      {showTimestamp && stamp.time && (
-                        <p className="dm-timestamp">
-                          <strong>{stamp.day}</strong> · {stamp.time}
-                        </p>
+                    <Fragment key={message.id}>
+                      {showDayChip && (
+                        <div className="dm-day-chip-wrap">
+                          <span className="dm-day-chip">{formatDayChip(message.created_at)}</span>
+                        </div>
                       )}
 
-                      <div className={`dm-row ${isOwn ? 'is-own' : 'is-them'}${showTail ? ' has-tail' : ''}`}>
-                        {!isOwn && (
-                          <div className="dm-avatar-gutter">
-                            {showAvatar && (
-                              <button
-                                type="button"
-                                className="dm-msg-avatar"
-                                onClick={() => setDetailOpen(true)}
-                                aria-label={`View ${firstName}'s profile`}
-                              >
-                                {person.avatar_url && !avatarBroken ? (
-                                  <Image
-                                    unoptimized={!isOptimizableImageUrl(person.avatar_url)}
-                                    width={64}
-                                    height={64}
-                                    src={person.avatar_url}
-                                    alt=""
-                                    referrerPolicy="no-referrer"
-                                    onError={() => setAvatarBroken(true)}
-                                  />
-                                ) : (
-                                  <span>{firstName.slice(0, 1).toUpperCase()}</span>
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        )}
+                      {showUnreadDivider && unreadDivider && (
+                        <div className="dm-unread-divider" role="separator" aria-label="Unread messages">
+                          <span>
+                            {unreadDivider.count === 1
+                              ? '1 unread message'
+                              : `${unreadDivider.count} unread messages`}
+                          </span>
+                        </div>
+                      )}
 
-                        {isOwn && canUseTools && (
-                          <div className="dm-msg-tools">
-                            <button
-                              type="button"
-                              className="dm-tool-btn"
-                              aria-label="Reply to message"
-                              title="Reply"
-                              onClick={() => {
-                                setReplyingTo(message);
-                                composerRef.current?.focus();
-                              }}
+                      <div
+                        id={`dm-msg-${message.id}`}
+                        className={`dm-msg-block${isGroupGap ? ' is-group-gap' : ''}${
+                          highlightedMsgId === message.id ? ' is-highlighted' : ''
+                        }`}
+                      >
+                        <div
+                          className="dm-swipe-track"
+                          onTouchStart={event => handleSwipeTouchStart(event, message)}
+                          onTouchMove={event => handleSwipeTouchMove(event, message)}
+                          onTouchEnd={event => handleSwipeTouchEnd(event, message)}
+                          onTouchCancel={() => handleSwipeTouchCancel(message.id)}
+                        >
+                          <span
+                            className={`dm-swipe-reply-icon${activeSwipe?.armed ? ' is-armed' : ''}`}
+                            aria-hidden="true"
+                            style={
+                              isDraggingThis
+                                ? {
+                                    opacity: Math.min(1, iconProgress * 1.18),
+                                    transform: `translate3d(${Math.round(Math.min(12, dragDx * 0.22))}px, -50%, 0) scale(${(
+                                      0.58 +
+                                      iconProgress * 0.46
+                                    ).toFixed(3)})`,
+                                  }
+                                : undefined
+                            }
+                          >
+                            <svg
+                              width="15"
+                              height="15"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.3"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
                             >
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <polyline points="9 14 4 9 9 4" />
-                                <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
-                              </svg>
-                            </button>
-                            <button
-                              type="button"
-                              className="dm-tool-btn is-unsend"
-                              aria-label="Unsend message"
-                              title="Unsend"
-                              disabled={unsendingId === message.id}
-                              onClick={() => void unsendMessage(message.id)}
-                            >
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true">
-                                <path d="M18 6 6 18M6 6l12 12" />
-                              </svg>
-                            </button>
-                          </div>
-                        )}
+                              <polyline points="9 14 4 9 9 4" />
+                              <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+                            </svg>
+                          </span>
 
-                        <div className={`dm-bubble-wrap ${isOwn ? 'is-own' : 'is-them'}`}>
-                          <div className={`dm-bubble ${isOwn ? 'is-own' : 'is-them'}${showTail ? ' is-group-end' : ''}`}>
-                            {quotedMsg && (
-                              <div className={`dm-reply-quote ${isOwn ? 'is-own' : 'is-them'}`}>
-                                <small>{quotedMsg.sender_id === userId ? 'You' : firstName}</small>
-                                <span>{quotedMsg.body}</span>
+                          <div
+                            className={`dm-row ${isOwn ? 'is-own' : 'is-them'}`}
+                            style={{
+                              transform: isDraggingThis
+                                ? `translate3d(${dragDx.toFixed(1)}px, 0, 0)`
+                                : 'translate3d(0, 0, 0)',
+                              transition: isDraggingThis
+                                ? 'none'
+                                : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                            }}
+                          >
+                            {isOwn && canUseTools && (
+                              <div className="dm-msg-tools">
+                                <button
+                                  type="button"
+                                  className="dm-tool-btn"
+                                  aria-label="Reply to message"
+                                  title="Reply"
+                                  onClick={() => {
+                                    setReplyingTo(message);
+                                    composerRef.current?.focus();
+                                  }}
+                                >
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <polyline points="9 14 4 9 9 4" />
+                                    <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+                                  </svg>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="dm-tool-btn is-unsend"
+                                  aria-label="Unsend message"
+                                  title="Unsend"
+                                  disabled={unsendingId === message.id}
+                                  onClick={() => void unsendMessage(message.id)}
+                                >
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true">
+                                    <path d="M18 6 6 18M6 6l12 12" />
+                                  </svg>
+                                </button>
                               </div>
                             )}
-                            <p>{message.body}</p>
-                          </div>
-                          {isOwn && likedByThem && (
-                            <span
-                              className="dm-sent-liked-badge"
-                              aria-label={`${firstName} liked your message`}
-                              title={`${firstName} liked this`}
-                            >
-                              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                              </svg>
-                            </span>
-                          )}
-                        </div>
 
-                        {!isOwn && (
-                          <div className="dm-their-actions">
-                            <button
-                              type="button"
-                              className={`dm-heart-btn${isLiked ? ' is-liked' : ''}`}
-                              onClick={() => void toggleMessageLike(message.id)}
-                              aria-label={isLiked ? 'Unlike message' : 'Like message'}
-                              aria-pressed={isLiked}
-                            >
-                              {isLiked ? (
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="#dc1e0e" aria-hidden="true">
-                                  <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                                </svg>
-                              ) : (
-                                <svg
-                                  width="15"
-                                  height="15"
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="1.8"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  aria-hidden="true"
+                            <div className={`dm-bubble-wrap ${isOwn ? 'is-own' : 'is-them'}`}>
+                              <div
+                                className={`dm-bubble ${isOwn ? 'is-own' : 'is-them'}${
+                                  isGroupStart ? ' is-group-start' : ''
+                                }`}
+                                onDoubleClick={event => {
+                                  if (isOwn) return;
+                                  const target = event.target as HTMLElement | null;
+                                  if (target?.closest('.dm-reply-quote')) return;
+                                  triggerDoubleLike(message);
+                                }}
+                              >
+                                {quotedMsg && (
+                                  <button
+                                    type="button"
+                                    className={`dm-reply-quote is-jumpable ${isOwn ? 'is-own' : 'is-them'}`}
+                                    onClick={() => jumpToMessage(quotedMsg.id)}
+                                    aria-label={`Jump to message from ${
+                                      quotedMsg.sender_id === userId ? 'you' : firstName
+                                    }`}
+                                  >
+                                    <small>{quotedMsg.sender_id === userId ? 'You' : firstName}</small>
+                                    <span>{quotedMsg.body}</span>
+                                  </button>
+                                )}
+                                <div className="dm-bubble-body-flow">
+                                  <span className="dm-bubble-text">{message.body}</span>
+                                  <span className="dm-bubble-meta tabular-nums">
+                                    {msgTime}
+                                    {isOwn && <MessageTickIcon pending={isPending} read={isRead} />}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {!isOwn && isLiked && (
+                                <button
+                                  type="button"
+                                  className="dm-react-pill is-them"
+                                  onClick={() => void toggleMessageLike(message.id)}
+                                  aria-label="Remove heart reaction"
+                                  title="Tap to remove heart"
                                 >
-                                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-                                </svg>
+                                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                                  </svg>
+                                </button>
                               )}
-                            </button>
-                            {canUseTools && (
+
+                              {isOwn && likedByThem && (
+                                <span
+                                  className="dm-react-pill is-own"
+                                  aria-label={`${firstName} liked your message`}
+                                  title={`${firstName} liked this`}
+                                >
+                                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                                  </svg>
+                                </span>
+                              )}
+                            </div>
+
+                            {!isOwn && canUseTools && (
                               <div className="dm-msg-tools">
+                                <button
+                                  type="button"
+                                  className="dm-tool-btn"
+                                  onClick={() => void toggleMessageLike(message.id)}
+                                  aria-label={isLiked ? 'Unlike message' : 'Like message'}
+                                  aria-pressed={isLiked}
+                                  title={isLiked ? 'Unlike' : 'Heart'}
+                                >
+                                  {isLiked ? (
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="#e11d48" aria-hidden="true">
+                                      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                                    </svg>
+                                  ) : (
+                                    <svg
+                                      width="14"
+                                      height="14"
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      aria-hidden="true"
+                                    >
+                                      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                                    </svg>
+                                  )}
+                                </button>
                                 <button
                                   type="button"
                                   className="dm-tool-btn"
@@ -2520,13 +2903,9 @@ export default function ConversationPage() {
                               </div>
                             )}
                           </div>
-                        )}
+                        </div>
                       </div>
-
-                      {lastSeenOwnMessageId === message.id && (
-                        <p className="dm-seen-receipt">Seen</p>
-                      )}
-                    </div>
+                    </Fragment>
                   );
                 })}
               </div>
@@ -2633,8 +3012,7 @@ export default function ConversationPage() {
             )}
 
             {partnerTyping && (
-              <div className="dm-row is-them has-tail dm-typing-row" aria-live="polite" aria-label={`${firstName} is typing`}>
-                <div className="dm-avatar-gutter" />
+              <div className="dm-row is-them dm-typing-row" aria-live="polite" aria-label={`${firstName} is typing`}>
                 <div className="dm-typing-bubble">
                   <span />
                   <span />
@@ -2744,6 +3122,12 @@ export default function ConversationPage() {
 
       {replyingTo && (
         <div className="dm-pending-bar">
+          <span className="dm-pending-icon" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="9 14 4 9 9 4" />
+              <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+            </svg>
+          </span>
           <div className="dm-pending-copy">
             <small>Replying to {replyingTo.sender_id === userId ? 'yourself' : firstName}</small>
             <span>{replyingTo.body}</span>
@@ -2761,24 +3145,39 @@ export default function ConversationPage() {
         </div>
       )}
 
+      {emojiOpen && person && (
+        <div className="dm-emoji-tray" role="group" aria-label="Quick emojis">
+          {QUICK_EMOJIS.map(emoji => (
+            <button
+              key={emoji}
+              type="button"
+              onClick={() => insertQuickEmoji(emoji)}
+              aria-label={`Insert ${emoji}`}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      )}
+
       <form className="dm-composer-bar" onSubmit={sendMessage}>
-        {person && (
+        <div className="dm-input-pill">
           <button
             type="button"
-            className="dm-composer-date-btn"
-            onClick={() => setDateSheetOpen(true)}
-            aria-label={`Plan a date with ${firstName}`}
-            title="Plan a date"
+            className={`dm-pill-icon-btn${emojiOpen ? ' is-active' : ''}`}
+            onClick={() => setEmojiOpen(curr => !curr)}
+            aria-label={emojiOpen ? 'Close quick emojis' : 'Open quick emojis'}
+            aria-expanded={emojiOpen}
+            title="Quick emojis"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+              <line x1="9" y1="9" x2="9.01" y2="9" />
+              <line x1="15" y1="9" x2="15.01" y2="9" />
             </svg>
           </button>
-        )}
-        <div className="dm-input-pill">
+
           <textarea
             ref={composerRef}
             value={draft}
@@ -2790,6 +3189,7 @@ export default function ConversationPage() {
             onKeyDown={event => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
+                setEmojiOpen(false);
                 event.currentTarget.form?.requestSubmit();
               }
             }}
@@ -2798,17 +3198,39 @@ export default function ConversationPage() {
             rows={1}
             aria-label="Message. Press Enter to send, Shift plus Enter for a new line."
           />
-          <button
-            className={`dm-send-btn${draft.trim() ? ' is-ready' : ''}`}
-            type="submit"
-            disabled={!draft.trim()}
-            aria-label="Send message"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 19V5M5 12l7-7 7 7" />
-            </svg>
-          </button>
+
+          {person && (
+            <button
+              type="button"
+              className="dm-pill-icon-btn"
+              onClick={() => {
+                setEmojiOpen(false);
+                setDateSheetOpen(true);
+              }}
+              aria-label={`Plan a date with ${firstName}`}
+              title="Plan a date"
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
+            </button>
+          )}
         </div>
+
+        <button
+          className={`dm-send-fab${draft.trim() ? ' is-ready' : ''}`}
+          type="submit"
+          disabled={!draft.trim()}
+          aria-label="Send message"
+        >
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M22 2 11 13" />
+            <path d="M22 2 15 22 11 13 2 9 22 2Z" />
+          </svg>
+        </button>
       </form>
 
       {callState !== 'idle' && callState !== 'ringing-in' && person && (
