@@ -86,9 +86,9 @@ export default function LoadTestAdminPage() {
           <p className="banner-error" role="alert">{message || 'Admin access required.'}</p>
         ) : (
           <section className="profile-form-card" style={{maxWidth:720,padding:24}}>
-            <h2>3,000 test profiles</h2>
+            <h2>3,000 total test profiles</h2>
             <p>2,000 Kenya · 300 United States · 100 United Kingdom · 600 across other countries.</p>
-            <p>Creates accounts in 30 batches of 100 using the authenticated admin session. Existing accounts are not removed.</p>
+            <p>Database check: 1,700 accounts already exist, so 1,300 remain. Resuming rechecks all 30 batches; existing email accounts are reused and are not duplicated or deleted.</p>
             <div style={{height:8,background:'var(--surface-muted, #e8e8e8)',borderRadius:99,overflow:'hidden',margin:'20px 0'}}>
               <div style={{height:'100%',width:`${completed / 30 * 100}%`,background:'var(--accent, #9b6bff)',transition:'width .2s'}} />
             </div>
@@ -99,7 +99,7 @@ export default function LoadTestAdminPage() {
               <div className="admin-stat"><span>Failed</span><strong>{failed}</strong></div>
             </div>
             <button type="button" className="btn-primary" disabled={running} onClick={() => void runSeed()}>
-              {running ? 'Seeding…' : 'Create 3,000 test profiles'}
+              {running ? 'Seeding…' : 'Resume / reconcile 3,000 total'}
             </button>
             {errors.length > 0 && <div className="banner-error" style={{marginTop:16}}><strong>Sample errors</strong>{errors.map((item,index)=><p key={index}>{item}</p>)}</div>}
           </section>
