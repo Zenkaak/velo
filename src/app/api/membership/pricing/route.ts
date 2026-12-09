@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { COUNTRY_CURRENCY } from '@/lib/country-currency';
 import {
   BOOST_AMOUNTS_MINOR,
+  CALL_CREDIT_AMOUNTS_MINOR,
   FIRST_IMPRESSION_AMOUNTS_MINOR,
   MEMBERSHIP_PLANS,
   SUPER_LIKE_AMOUNTS_MINOR,
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
   }
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const [profileRes, statusRes, impressionsRes] = await Promise.all([
+  const [profileRes, statusRes, impressionsRes, callAccessRes] = await Promise.all([
     admin
       .from('profiles')
       .select('country_code, display_name, phone')
@@ -50,6 +51,7 @@ export async function GET(request: NextRequest) {
       .maybeSingle(),
     authClient.rpc('get_my_membership_status').then((res) => (res.error ? null : res.data), () => null),
     authClient.rpc('get_first_impressions_remaining').then((res) => (res.error ? null : Number(res.data)), () => null),
+    authClient.rpc('get_my_call_access').then((res) => (res.error ? null : res.data), () => null),
   ]);
 
   const profile = profileRes.data;
@@ -175,6 +177,23 @@ export async function GET(request: NextRequest) {
     })
     .sort((a, b) => a.count - b.count);
 
+  const callPacks = Object.entries(CALL_CREDIT_AMOUNTS_MINOR)
+    .map(([countKey, baseMinor]) => {
+      const count = Number(countKey);
+      const { scaledMinor, localAmount, formatted } = formatLocal(baseMinor);
+      return {
+        count,
+        amountMinor: scaledMinor,
+        baseAmountMinor: baseMinor,
+        baseCurrency: 'KES',
+        displayAmount: localAmount,
+        displayCurrency,
+        formatted,
+        unitFormatted: count === 1 ? formatted : formatUnitLocal(baseMinor, count),
+      };
+    })
+    .sort((a, b) => a.count - b.count);
+
   const weekendLocal = formatLocal(WEEKEND_BUNDLE_AMOUNT_MINOR);
 
   return NextResponse.json({
@@ -197,6 +216,7 @@ export async function GET(request: NextRequest) {
     boostPacks,
     superLikePacks,
     firstImpressionPacks,
+    callPacks,
     weekendBundle: {
       amountMinor: weekendLocal.scaledMinor,
       baseAmountMinor: WEEKEND_BUNDLE_AMOUNT_MINOR,
@@ -208,5 +228,9 @@ export async function GET(request: NextRequest) {
     },
     membershipStatus: statusRes ?? null,
     firstImpressionsRemaining: impressionsRes,
+    callCreditsRemaining:
+      callAccessRes && typeof (callAccessRes as { call_credits?: number }).call_credits === 'number'
+        ? (callAccessRes as { call_credits: number }).call_credits
+        : null,
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

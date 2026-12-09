@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { COUNTRY_CURRENCY } from '@/lib/country-currency';
 import {
   BOOST_AMOUNTS_MINOR,
+  CALL_CREDIT_AMOUNTS_MINOR,
   FIRST_IMPRESSION_AMOUNTS_MINOR,
   MEMBERSHIP_PLANS,
   SUPER_LIKE_AMOUNTS_MINOR,
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest) {
     superLikesCount?: number;
     boostCount?: number;
     firstImpressionsCount?: number;
+    callCreditsCount?: number;
     autoRenew?: boolean;
   };
   try { body = await request.json(); } catch {
@@ -77,9 +79,11 @@ export async function POST(request: NextRequest) {
   const isBoosts = tier === 'boosts' && (durationDays === undefined || durationDays === 7 || durationDays === 30);
   const isFirstImpressions = tier === 'first_impressions';
   const isWeekendBundle = tier === 'weekend_bundle';
+  const isCallCredits = tier === 'call_credits';
   const superLikesCount = body.superLikesCount ?? 3;
   const boostCount = body.boostCount ?? 1;
   const firstImpressionsCount = body.firstImpressionsCount ?? 1;
+  const callCreditsCount = body.callCreditsCount ?? 1;
   const paymentMethod: PaymentMethod = body.paymentMethod || 'card';
   const autoRenew = Boolean(body.autoRenew) && paymentMethod === 'card';
   const customerEmail = String(body.email || user.email || '').trim().toLowerCase();
@@ -90,7 +94,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Choose a supported payment method.' }, { status: 400 });
   }
   const isMembership = isMembershipTier(tier) && isMembershipDuration(durationDays);
-  if (!isSuperLikes && !isBoosts && !isFirstImpressions && !isWeekendBundle && !isMembership) {
+  if (!isSuperLikes && !isBoosts && !isFirstImpressions && !isWeekendBundle && !isCallCredits && !isMembership) {
     return NextResponse.json({ error: 'Choose a valid VELO purchase.' }, { status: 400 });
   }
   if (isSuperLikes && !SUPER_LIKE_AMOUNTS_MINOR[superLikesCount]) {
@@ -102,6 +106,9 @@ export async function POST(request: NextRequest) {
   if (isFirstImpressions && !FIRST_IMPRESSION_AMOUNTS_MINOR[firstImpressionsCount]) {
     return NextResponse.json({ error: 'Choose a valid Priority First Impression pack.' }, { status: 400 });
   }
+  if (isCallCredits && !CALL_CREDIT_AMOUNTS_MINOR[callCreditsCount]) {
+    return NextResponse.json({ error: 'Choose a valid Call Credits pack.' }, { status: 400 });
+  }
   if (paymentMethod === 'airtel' && !/^\+?254[17][0-9]{8}$/.test(String(body.phoneNumber || '').replace(/[\s-]/g, ''))) {
     return NextResponse.json({ error: 'Enter a valid Kenyan Airtel Money phone number (2547… or 2541…).' }, { status: 400 });
   }
@@ -112,9 +119,11 @@ export async function POST(request: NextRequest) {
       ? SUPER_LIKE_AMOUNTS_MINOR[superLikesCount]
       : isFirstImpressions
         ? FIRST_IMPRESSION_AMOUNTS_MINOR[firstImpressionsCount]
-        : isWeekendBundle
-          ? WEEKEND_BUNDLE_AMOUNT_MINOR
-          : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '1' | '3' | '7' | '30' | '180'];
+        : isCallCredits
+          ? CALL_CREDIT_AMOUNTS_MINOR[callCreditsCount]
+          : isWeekendBundle
+            ? WEEKEND_BUNDLE_AMOUNT_MINOR
+            : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '1' | '3' | '7' | '30' | '180'];
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: profile } = await admin.from('profiles').select('country_code').eq('id', user.id).maybeSingle();
@@ -133,9 +142,11 @@ export async function POST(request: NextRequest) {
       ? 'SUPER_'
       : isFirstImpressions
         ? 'IMPRESSION_'
-        : isWeekendBundle
-          ? 'BUNDLE_'
-          : '';
+        : isCallCredits
+          ? 'CALL_'
+          : isWeekendBundle
+            ? 'BUNDLE_'
+            : '';
   const reference = `VELO_${refPrefix}${randomUUID().replace(/-/g, '')}`;
 
   let insertError: IntentRpcError | null = null;
@@ -163,13 +174,13 @@ export async function POST(request: NextRequest) {
     });
     insertError = res.error;
     finalAmountMinor = res.effectiveAmountMinor;
-  } else if (isFirstImpressions || isWeekendBundle) {
+  } else if (isFirstImpressions || isWeekendBundle || isCallCredits) {
     const res = await createAddonIntent(admin, {
       userId: user.id,
       reference,
       provider: 'paystack',
-      tier: isFirstImpressions ? 'first_impressions' : 'weekend_bundle',
-      count: isFirstImpressions ? firstImpressionsCount : 1,
+      tier: isFirstImpressions ? 'first_impressions' : isCallCredits ? 'call_credits' : 'weekend_bundle',
+      count: isFirstImpressions ? firstImpressionsCount : isCallCredits ? callCreditsCount : 1,
       amountMinor: amount,
       pppTier: serverPpp.tier,
     });
@@ -213,19 +224,22 @@ export async function POST(request: NextRequest) {
   const productMetadata = {
     velo_user_id: user.id,
     tier,
-    duration_days: isWeekendBundle ? 3 : isFirstImpressions ? 7 : durationDays,
+    duration_days: isWeekendBundle ? 3 : isCallCredits ? 30 : isFirstImpressions ? 7 : durationDays,
     product_type: isBoosts
       ? 'boosts'
       : isSuperLikes
         ? 'super_likes'
         : isFirstImpressions
           ? 'first_impressions'
-          : isWeekendBundle
-            ? 'weekend_bundle'
-            : 'membership',
+          : isCallCredits
+            ? 'call_credits'
+            : isWeekendBundle
+              ? 'weekend_bundle'
+              : 'membership',
     super_likes_count: isSuperLikes ? superLikesCount : null,
     boost_count: isBoosts ? boostCount : null,
     first_impressions_count: isFirstImpressions ? firstImpressionsCount : null,
+    call_credits_count: isCallCredits ? callCreditsCount : null,
     ppp_tier: serverPpp.tier,
     auto_renew: autoRenew,
   };

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import {
   BOOST_AMOUNTS_MINOR,
+  CALL_CREDIT_AMOUNTS_MINOR,
   FIRST_IMPRESSION_AMOUNTS_MINOR,
   MEMBERSHIP_PLANS,
   SUPER_LIKE_AMOUNTS_MINOR,
@@ -97,6 +98,7 @@ export async function POST(request: NextRequest) {
     superLikesCount?: number;
     boostCount?: number;
     firstImpressionsCount?: number;
+    callCreditsCount?: number;
   };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid checkout request.' }, { status: 400 });
@@ -108,11 +110,13 @@ export async function POST(request: NextRequest) {
   const isBoosts = tier === 'boosts' && (durationDays === undefined || durationDays === 7 || durationDays === 30);
   const isFirstImpressions = tier === 'first_impressions';
   const isWeekendBundle = tier === 'weekend_bundle';
+  const isCallCredits = tier === 'call_credits';
   const superLikesCount = body.superLikesCount ?? 3;
   const boostCount = body.boostCount ?? 1;
   const firstImpressionsCount = body.firstImpressionsCount ?? 1;
+  const callCreditsCount = body.callCreditsCount ?? 1;
   const isMembership = isMembershipTier(tier) && isMembershipDuration(durationDays);
-  if (!isSuperLikes && !isBoosts && !isFirstImpressions && !isWeekendBundle && !isMembership) {
+  if (!isSuperLikes && !isBoosts && !isFirstImpressions && !isWeekendBundle && !isCallCredits && !isMembership) {
     return NextResponse.json({ error: 'Choose a valid VELO purchase.' }, { status: 400 });
   }
   if (isSuperLikes && !SUPER_LIKE_AMOUNTS_MINOR[superLikesCount]) {
@@ -124,6 +128,9 @@ export async function POST(request: NextRequest) {
   if (isFirstImpressions && !FIRST_IMPRESSION_AMOUNTS_MINOR[firstImpressionsCount]) {
     return NextResponse.json({ error: 'Choose a valid Priority First Impression pack.' }, { status: 400 });
   }
+  if (isCallCredits && !CALL_CREDIT_AMOUNTS_MINOR[callCreditsCount]) {
+    return NextResponse.json({ error: 'Choose a valid Call Credits pack.' }, { status: 400 });
+  }
   const phone = normalizeKenyanPhone(body.phoneNumber);
   if (!phone) return NextResponse.json({ error: 'Enter a valid Kenyan M-Pesa number.' }, { status: 400 });
 
@@ -134,18 +141,22 @@ export async function POST(request: NextRequest) {
       ? SUPER_LIKE_AMOUNTS_MINOR[superLikesCount]
       : isFirstImpressions
         ? FIRST_IMPRESSION_AMOUNTS_MINOR[firstImpressionsCount]
-        : isWeekendBundle
-          ? WEEKEND_BUNDLE_AMOUNT_MINOR
-          : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '1' | '3' | '7' | '30' | '180'];
+        : isCallCredits
+          ? CALL_CREDIT_AMOUNTS_MINOR[callCreditsCount]
+          : isWeekendBundle
+            ? WEEKEND_BUNDLE_AMOUNT_MINOR
+            : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '1' | '3' | '7' | '30' | '180'];
   const refPrefix = isBoosts
     ? 'BOOST_'
     : isSuperLikes
       ? 'SUPER_'
       : isFirstImpressions
         ? 'IMPRESSION_'
-        : isWeekendBundle
-          ? 'BUNDLE_'
-          : '';
+        : isCallCredits
+          ? 'CALL_'
+          : isWeekendBundle
+            ? 'BUNDLE_'
+            : '';
   const reference = `VELO_MPESA_${refPrefix}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -178,13 +189,13 @@ export async function POST(request: NextRequest) {
     });
     intentError = res.error;
     finalAmountMinor = res.effectiveAmountMinor;
-  } else if (isFirstImpressions || isWeekendBundle) {
+  } else if (isFirstImpressions || isWeekendBundle || isCallCredits) {
     const res = await createAddonIntent(admin, {
       userId: user.id,
       reference,
       provider: 'mpesa_daraja',
-      tier: isFirstImpressions ? 'first_impressions' : 'weekend_bundle',
-      count: isFirstImpressions ? firstImpressionsCount : 1,
+      tier: isFirstImpressions ? 'first_impressions' : isCallCredits ? 'call_credits' : 'weekend_bundle',
+      count: isFirstImpressions ? firstImpressionsCount : isCallCredits ? callCreditsCount : 1,
       customerPhone: phone,
       amountMinor,
       pppTier: 'standard',
@@ -251,9 +262,11 @@ export async function POST(request: NextRequest) {
             ? `VELO ${superLikesCount} Super Likes`
             : isFirstImpressions
               ? `VELO ${firstImpressionsCount} First Impressions`
-              : isWeekendBundle
-                ? 'VELO Weekend Date Bundle'
-                : 'VELO membership',
+              : isCallCredits
+                ? `VELO ${callCreditsCount} Call Credit${callCreditsCount === 1 ? '' : 's'}`
+                : isWeekendBundle
+                  ? 'VELO Weekend Date Bundle'
+                  : 'VELO membership',
       }),
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),

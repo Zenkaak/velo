@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
   const eventName = String(envelope.event || '');
   const tx = envelope.data;
   const reference = String(tx?.reference || '');
-  if (!/^VELO_(?:[a-f0-9]{32}|(?:SUPER|BOOST|IMPRESSION|BUNDLE)_[a-f0-9]{32})$/i.test(reference)) {
+  if (!/^VELO_(?:[a-f0-9]{32}|(?:SUPER|BOOST|IMPRESSION|BUNDLE|CALL)_[a-f0-9]{32})$/i.test(reference)) {
     return NextResponse.json({ received: true, ignored: true });
   }
   if (eventName !== 'charge.success' && eventName !== 'charge.failed') {

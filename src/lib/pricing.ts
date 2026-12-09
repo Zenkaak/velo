@@ -26,6 +26,12 @@ export const FIRST_IMPRESSION_AMOUNTS_MINOR: Record<number, number> = {
   5: 19900,
 };
 
+export const CALL_CREDIT_AMOUNTS_MINOR: Record<number, number> = {
+  1: 2000,
+  5: 6500,
+  15: 14900,
+};
+
 export const WEEKEND_BUNDLE_AMOUNT_MINOR = 12900;
 
 export type PppTierKey = 'standard' | 'growth' | 'global';

@@ -950,6 +950,35 @@ function PurpleBolt3DIcon({ size = 68 }: { size?: number }) {
   );
 }
 
+function CallVibe3DIcon({ mode = 'video', size = 68 }: { mode?: 'audio' | 'video'; size?: number }) {
+  return (
+    <span className="upsell-hero-icon-wrap" aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 80 80" fill="none">
+        <defs>
+          <radialGradient id="veloCallBg" cx="34%" cy="26%" r="74%">
+            <stop offset="0%" stopColor="#7dd3fc" />
+            <stop offset="48%" stopColor="#0284c7" />
+            <stop offset="100%" stopColor="#1e40af" />
+          </radialGradient>
+        </defs>
+        <circle cx="40" cy="40" r="32" fill="url(#veloCallBg)" />
+        <ellipse cx="30" cy="24" rx="10" ry="4.5" transform="rotate(-24 30 24)" fill="#ffffff" fillOpacity="0.26" />
+        {mode === 'video' ? (
+          <>
+            <rect x="20" y="28" width="27" height="24" rx="5.5" fill="#ffffff" />
+            <path d="M49 34.5 60 28.5c1.3-.7 3 .2 3 1.7v19.6c0 1.5-1.7 2.4-3 1.7L49 45.5v-11Z" fill="#e0f2fe" />
+          </>
+        ) : (
+          <path
+            d="M27.6 23.5c1-1 2.6-1.1 3.7-.1l4.8 4.2c1.1 1 1.3 2.6.4 3.8l-2.3 3c-.6.8-.6 1.9 0 2.7 2.4 3.4 5.5 6.5 8.9 8.9.8.6 1.9.6 2.7 0l3-2.3c1.2-.9 2.8-.7 3.8.4l4.2 4.8c1 1.1.9 2.7-.1 3.7l-2.6 2.6c-2.6 2.6-6.5 3.4-9.9 2-9-3.7-16.4-11.1-20.1-20.1-1.4-3.4-.6-7.3 2-9.9l2.5-2.7Z"
+            fill="#ffffff"
+          />
+        )}
+      </svg>
+    </span>
+  );
+}
+
 export function MyBoostsSheet({
   boostsLeft = 0,
   primetimeLeft = 0,
@@ -3334,6 +3363,496 @@ export function FirstImpressionPackSheet({
   );
 }
 
+export function CallCreditsSheet({
+  callMode = 'audio',
+  partnerName,
+  onPurchased,
+  onOpenPlus,
+  onClose,
+}: {
+  callMode?: 'audio' | 'video';
+  partnerName?: string;
+  onPurchased?: (newRemaining: number) => void;
+  onOpenPlus?: () => void;
+  onClose: () => void;
+}) {
+  const [pack, setPack] = useState<1 | 5 | 15>(1);
+  const [step, setStep] = useState<'plan' | 'checkout'>('plan');
+  const [method, setMethod] = useState<CheckoutMethod | null>(null);
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [billingPhone, setBillingPhone] = useState('');
+  const [airtelPhone, setAirtelPhone] = useState('');
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutMessage, setCheckoutMessage] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
+  const [mpesaCheckoutRequestId, setMpesaCheckoutRequestId] = useState('');
+  const [mpesaStatus, setMpesaStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [mpesaResultMessage, setMpesaResultMessage] = useState('');
+  const [paystackReference, setPaystackReference] = useState('');
+  const [paystackStatus, setPaystackStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [paystackMessage, setPaystackMessage] = useState('');
+  const [showPaymentBurst, setShowPaymentBurst] = useState(false);
+  const [displayCurrency, setDisplayCurrency] = useState<string>('KES');
+  const [localizedPacks, setLocalizedPacks] = useState<
+    Array<{ count: number; formatted: string; unitFormatted: string }>
+  >([]);
+
+  const defaultPacks = [
+    { count: 1 as const, tag: 'Pay per call', save: '', unit: 'KES20.00', total: 'KES20.00' },
+    { count: 5 as const, tag: 'Save 35%', save: 'Popular', unit: 'KES13.00/ea', total: 'KES65.00' },
+    { count: 15 as const, tag: 'Save 50%', save: 'Best Value', unit: 'KES9.93/ea', total: 'KES149.00' },
+  ];
+  const packs = defaultPacks.map(item => {
+    const localized = localizedPacks.find(entry => entry.count === item.count);
+    return localized ? { ...item, unit: localized.unitFormatted, total: localized.formatted } : item;
+  });
+  const activePack = packs.find(item => item.count === pack) ?? packs[0];
+
+  useEffect(() => {
+    let active = true;
+    async function loadPrefill() {
+      try {
+        const supabase = createClient();
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return;
+        if (active && session.user.email) {
+          setEmail(curr => curr || session.user.email || '');
+        }
+        const response = await fetch('/api/membership/pricing', {
+          headers: { Authorization: 'Bearer ' + session.access_token },
+          cache: 'no-store',
+        });
+        const data = await response.json().catch(() => null);
+        if (!active || !response.ok || !data) return;
+        if (typeof data.currency === 'string' && data.currency) {
+          setDisplayCurrency(data.currency);
+        }
+        if (Array.isArray(data.callPacks)) {
+          setLocalizedPacks(data.callPacks);
+        }
+        const prefill = data.prefill as { email?: string; phone?: string; fullName?: string } | undefined;
+        if (prefill) {
+          if (prefill.email) setEmail(curr => curr || prefill.email || '');
+          if (prefill.fullName) setFullName(curr => curr || prefill.fullName || '');
+          if (prefill.phone) {
+            setPhoneNumber(curr => curr || prefill.phone || '');
+            setAirtelPhone(curr => curr || prefill.phone || '');
+            setBillingPhone(curr => curr || prefill.phone || '');
+          }
+        }
+      } catch {
+        // Keep KES fallbacks
+      }
+    }
+    void loadPrefill();
+    return () => { active = false; };
+  }, []);
+
+  async function getSessionInfo() {
+    const supabase = createClient();
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('Please sign in again before purchasing call credits.');
+    return { supabase, token: session.access_token, userEmail: session.user.email || '' };
+  }
+
+  async function startMpesaCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (checkoutBusy) return;
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setCheckoutBusy(true);
+    try {
+      const { token } = await getSessionInfo();
+      const response = await fetch('/api/payments/daraja/initialize', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tier: 'call_credits',
+          callCreditsCount: pack,
+          phoneNumber: phoneNumber.trim(),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not start M-Pesa checkout.');
+      if (!data.checkoutRequestId) throw new Error('Safaricom did not return a transaction tracking ID.');
+      setMpesaCheckoutRequestId(String(data.checkoutRequestId));
+      setMpesaStatus('pending');
+      setMpesaResultMessage(data.message || 'Enter your M-Pesa PIN on your phone to unlock calling right away.');
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start M-Pesa checkout.');
+    } finally {
+      setCheckoutBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!mpesaCheckoutRequestId || mpesaStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const { supabase, token } = await getSessionInfo();
+        const response = await fetch(
+          '/api/payments/daraja/status?checkoutRequestId=' + encodeURIComponent(mpesaCheckoutRequestId),
+          { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Could not check payment status.');
+        if (stopped) return;
+        if (data.status === 'succeeded') {
+          const { data: access } = await supabase.rpc('get_my_call_access');
+          const nextRemaining = Math.max(
+            pack,
+            Number((access as { call_credits?: number } | null)?.call_credits ?? pack)
+          );
+          setMpesaStatus('succeeded');
+          setMpesaResultMessage('Call credits added! Starting your call…');
+          setShowPaymentBurst(true);
+          window.setTimeout(() => {
+            onPurchased?.(nextRemaining);
+            onClose();
+          }, 1500);
+          return;
+        }
+        if (data.status === 'failed' || data.status === 'cancelled') {
+          setMpesaStatus('failed');
+          setMpesaResultMessage(data.providerResultDescription || 'M-Pesa payment was not completed.');
+          return;
+        }
+      } catch {
+        // Keep polling
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [mpesaCheckoutRequestId, mpesaStatus, pack, onPurchased, onClose]);
+
+  async function startPaystackCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (checkoutBusy) return;
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setCheckoutBusy(true);
+    try {
+      const { token, userEmail } = await getSessionInfo();
+      const response = await fetch('/api/payments/paystack/initialize', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tier: 'call_credits',
+          callCreditsCount: pack,
+          email: (email.trim() || userEmail).trim(),
+          fullName: fullName.trim(),
+          phoneNumber: method === 'airtel' ? airtelPhone.trim() : billingPhone.trim(),
+          paymentMethod: method,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not start Paystack checkout.');
+      if (method === 'card') {
+        if (!data.authorizationUrl) throw new Error('Paystack did not return a card checkout link.');
+        window.location.assign(data.authorizationUrl);
+        return;
+      }
+      if (!data.reference) throw new Error('Paystack did not return a payment reference.');
+      setPaystackReference(String(data.reference));
+      setPaystackStatus('pending');
+      setPaystackMessage(data.displayText || 'Approve the prompt on your Airtel Money phone.');
+      setCheckoutBusy(false);
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start Paystack checkout.');
+      setCheckoutBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!paystackReference || paystackStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const { supabase, token } = await getSessionInfo();
+        const response = await fetch(
+          '/api/payments/paystack/status?reference=' + encodeURIComponent(paystackReference),
+          { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!stopped && response.ok && data.status === 'succeeded') {
+          const { data: access } = await supabase.rpc('get_my_call_access');
+          const nextRemaining = Math.max(
+            pack,
+            Number((access as { call_credits?: number } | null)?.call_credits ?? pack)
+          );
+          setPaystackStatus('succeeded');
+          setPaystackMessage('Call credits added! Starting your call…');
+          setShowPaymentBurst(true);
+          window.setTimeout(() => {
+            onPurchased?.(nextRemaining);
+            onClose();
+          }, 1500);
+          return;
+        }
+        if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
+          setPaystackStatus('failed');
+          setPaystackMessage('Payment was not completed. Retry or switch method.');
+          return;
+        }
+      } catch {
+        // Keep polling
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [paystackReference, paystackStatus, pack, onPurchased, onClose]);
+
+  return (
+    <div
+      className="upsell-fs-backdrop"
+      role="presentation"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget && !checkoutBusy) onClose();
+      }}
+    >
+      <section className="upsell-fs-sheet is-theme-super" role="dialog" aria-modal="true" aria-label="Voice & Video Call Credits">
+        {showPaymentBurst && (
+          <div className="mpesa-success-overlay" role="status" aria-live="assertive">
+            <div className="mpesa-success-burst" aria-hidden="true"><span>✓</span></div>
+            <h2>Calls Unlocked!</h2>
+            <p>{pack} Voice & Video Call{pack === 1 ? '' : 's'} ready.</p>
+          </div>
+        )}
+
+        <header className="upsell-fs-topbar">
+          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close" disabled={checkoutBusy}>×</button>
+        </header>
+
+        <div className="upsell-fs-body">
+          <div className="upsell-fs-hero">
+            <CallVibe3DIcon mode={callMode} />
+            <h2 className="upsell-fs-title">
+              Private <em className="upsell-serif-em">{callMode === 'video' ? 'Video' : 'Voice'}</em> Calls
+            </h2>
+            <p className="upsell-fs-subtitle">
+              {partnerName
+                ? `Start a 5-min private ${callMode === 'video' ? 'video' : 'voice'} Vibe Check with ${partnerName}. Unanswered calls refund automatically.`
+                : 'Talk or video chat inside VELO without sharing your phone number. Unanswered calls refund automatically.'}
+            </p>
+          </div>
+
+          <div className="upsell-pack-stack" role="radiogroup" aria-label="Call credits pack">
+            {packs.map(item => {
+              const selected = pack === item.count;
+              return (
+                <button
+                  key={item.count}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`upsell-pack-card is-blue${selected ? ' active' : ''}`}
+                  onClick={() => {
+                    setPack(item.count);
+                    setCheckoutError('');
+                    trackCheckoutEvent('call_pack_selected', { count: item.count, mode: callMode });
+                  }}
+                  disabled={checkoutBusy}
+                >
+                  <div className="upsell-pack-left">
+                    <div className="upsell-pack-meta">
+                      {item.tag && <span className="upsell-pack-kicker is-blue">{item.tag}</span>}
+                      {item.save && <span className="upsell-save-pill">{item.save}</span>}
+                    </div>
+                    <strong className="upsell-pack-name">
+                      {item.count} Voice or Video Call{item.count === 1 ? '' : 's'}
+                    </strong>
+                    {item.count > 1 && (
+                      <small style={{ fontSize: 12, color: '#52525b' }} className="tabular-nums">
+                        {item.unit} per call
+                      </small>
+                    )}
+                  </div>
+                  <strong className="upsell-pack-price tabular-nums">{item.total}</strong>
+                </button>
+              );
+            })}
+          </div>
+
+          {onOpenPlus && (
+            <>
+              <div className="upsell-or-divider" aria-hidden="true"><span>or</span></div>
+              <div className="upsell-alt-tier-card">
+                <div className="upsell-alt-tier-left">
+                  <span className="upsell-alt-tier-badge">
+                    <VeloMark size={17} variant="brand" boxed={false} />
+                    <strong>Get VELO Plus</strong>
+                  </span>
+                  <span>Unlimited Voice & Video Calls · From KES 79</span>
+                </div>
+                <button
+                  type="button"
+                  className="upsell-select-pill"
+                  onClick={() => {
+                    onClose();
+                    onOpenPlus();
+                  }}
+                >
+                  Select
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <footer className="upsell-fs-footer">
+          <button
+            type="button"
+            className="upsell-cta-dark tabular-nums"
+            disabled={checkoutBusy}
+            onClick={() => {
+              setStep('checkout');
+              setMethod(null);
+              setCheckoutError('');
+              setCheckoutMessage('');
+            }}
+          >
+            Continue for {activePack.total}
+          </button>
+        </footer>
+
+        {step === 'checkout' && (
+          <div className="plan-checkout-overlay" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget && !checkoutBusy) setStep('plan'); }}>
+            <div className="plan-checkout-drawer" role="dialog" aria-modal="true" aria-label="Secure checkout">
+              <span className="my-boosts-handle" aria-hidden="true" />
+              <div className="tier-checkout-content">
+                <button type="button" className="tier-back-link" onClick={() => { setStep('plan'); setMethod(null); setCheckoutError(''); }} disabled={checkoutBusy}>
+                  ← Back to packs
+                </button>
+                <span className="eyebrow-line">VELO SECURE CHECKOUT</span>
+                <h2>Choose how to pay</h2>
+                <p className="tier-checkout-summary">
+                  {pack} Call Credit{pack === 1 ? '' : 's'} · <strong className="tabular-nums">{activePack.total}</strong>
+                </p>
+
+                <div className="tier-payment-methods">
+                  <button type="button" className={'tier-payment-method' + (method === 'mpesa' ? ' selected' : '')} onClick={() => { setMethod('mpesa'); setCheckoutError(''); setPaystackStatus('idle'); }}>
+                    <span className="tier-method-icon">M</span>
+                    <span><strong>M-Pesa</strong><small>Pay on your phone</small></span>
+                    <span className="tier-method-radio">{method === 'mpesa' ? '●' : '○'}</span>
+                  </button>
+                  <button type="button" className={'tier-payment-method' + (method === 'card' ? ' selected' : '')} onClick={() => { setMethod('card'); setCheckoutError(''); setPaystackStatus('idle'); }}>
+                    <span className="tier-method-icon card">▰</span>
+                    <span><strong>Debit or credit card</strong><small>Paystack secure checkout</small></span>
+                    <span className="tier-method-radio">{method === 'card' ? '●' : '○'}</span>
+                  </button>
+                  <button type="button" className={'tier-payment-method' + (method === 'airtel' ? ' selected' : '')} onClick={() => { setMethod('airtel'); setCheckoutError(''); setPaystackStatus('idle'); }}>
+                    <span className="tier-method-icon">A</span>
+                    <span><strong>Airtel Money</strong><small>Pay on your Airtel line</small></span>
+                    <span className="tier-method-radio">{method === 'airtel' ? '●' : '○'}</span>
+                  </button>
+                </div>
+
+                {method === 'mpesa' && mpesaStatus === 'pending' && (
+                  <div className="mpesa-waiting-panel" role="status" aria-live="polite">
+                    <span className="mpesa-waiting-spinner" aria-hidden="true" />
+                    <strong>Check your phone</strong>
+                    <p>{mpesaResultMessage}</p>
+                    <small>Waiting for Safaricom to confirm…</small>
+                  </div>
+                )}
+
+                {method === 'mpesa' && mpesaStatus === 'failed' && (
+                  <div className="mpesa-failed-panel" role="alert">
+                    <strong>Transaction not completed</strong>
+                    <p>{mpesaResultMessage}</p>
+                    <div className="checkout-recovery-actions">
+                      <button type="button" className="btn-secondary" onClick={() => { setMpesaStatus('idle'); setMpesaCheckoutRequestId(''); }}>Retry M-Pesa</button>
+                      <button type="button" className="btn-dark-pill" onClick={() => { setMpesaStatus('idle'); setMpesaCheckoutRequestId(''); setMethod('card'); }}>Switch to Card</button>
+                    </div>
+                  </div>
+                )}
+
+                {method === 'mpesa' && mpesaStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startMpesaCheckout}>
+                    <label htmlFor="call-mpesa-phone">M-Pesa phone number</label>
+                    <input id="call-mpesa-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="07XX XXX XXX" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} required disabled={checkoutBusy} />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Sending payment request…' : `Pay ${activePack.total} with M-Pesa`}
+                    </button>
+                  </form>
+                )}
+
+                {method === 'airtel' && paystackStatus === 'pending' && (
+                  <div className="mpesa-waiting-panel" role="status" aria-live="polite">
+                    <span className="mpesa-waiting-spinner" aria-hidden="true" />
+                    <strong>Approve Airtel Money</strong>
+                    <p>{paystackMessage}</p>
+                  </div>
+                )}
+
+                {method === 'airtel' && paystackStatus === 'failed' && (
+                  <div className="mpesa-failed-panel" role="alert">
+                    <strong>Payment not completed</strong>
+                    <p>{paystackMessage}</p>
+                    <div className="checkout-recovery-actions">
+                      <button type="button" className="btn-secondary" onClick={() => { setPaystackStatus('idle'); setPaystackReference(''); }}>Retry Airtel</button>
+                      <button type="button" className="btn-dark-pill" onClick={() => { setPaystackStatus('idle'); setPaystackReference(''); setMethod('card'); }}>Switch to Card</button>
+                    </div>
+                  </div>
+                )}
+
+                {method === 'airtel' && paystackStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
+                    <label htmlFor="call-airtel-email">Email address</label>
+                    <input id="call-airtel-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} required disabled={checkoutBusy} />
+                    <label htmlFor="call-airtel-phone">Airtel Money phone number</label>
+                    <input id="call-airtel-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="07XX XXX XXX" value={airtelPhone} onChange={e => setAirtelPhone(e.target.value)} required disabled={checkoutBusy} />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Sending prompt…' : `Pay ${activePack.total} with Airtel Money`}
+                    </button>
+                  </form>
+                )}
+
+                {method === 'card' && (
+                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
+                    <label htmlFor="call-card-name">Full name</label>
+                    <input id="call-card-name" autoComplete="name" placeholder="Name on your account" value={fullName} onChange={e => setFullName(e.target.value)} required disabled={checkoutBusy} />
+                    <label htmlFor="call-card-email">Email address</label>
+                    <input id="call-card-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} required disabled={checkoutBusy} />
+                    <label htmlFor="call-card-phone">Phone number</label>
+                    <input id="call-card-phone" type="tel" autoComplete="tel" placeholder="Phone number" value={billingPhone} onChange={e => setBillingPhone(e.target.value)} required disabled={checkoutBusy} />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Opening secure checkout…' : 'Continue to secure card payment'}
+                    </button>
+                  </form>
+                )}
+
+                {checkoutError && <p className="banner-error" role="alert">{checkoutError}</p>}
+                {checkoutMessage && <p className="banner-notice" role="status">{checkoutMessage}</p>}
+                {displayCurrency !== 'KES' && (
+                  <p className="tier-secure-note">Displayed in {displayCurrency}; processed securely in KES.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 type MembershipDurationPrice = {
   durationDays: number;
   amountMinor?: number;
@@ -3515,10 +4034,11 @@ export function TierPerksSheet({
     plus: {
       label: 'VELO Plus',
       badge: 'PLUS',
-      headline: 'Unlimited Likes. Unlimited Passport™ Mode. Go Incognito. No Ads.',
+      headline: 'Unlimited Likes. Unlimited Voice & Video Calls. Unlimited Passport™. Go Incognito.',
       color: '#e11d48',
       markVariant: 'brand',
       perks: [
+        { title: 'Unlimited Voice & Video Calls', sub: 'Start 5-minute private Vibe Checks anytime without per-call fees.' },
         { title: 'Unlimited Likes' },
         { title: 'Unlimited Passport™ Mode', sub: 'Match and chat with people anywhere in the world.' },
         { title: 'Go Incognito', sub: 'Only people you already liked can see your profile.' },
@@ -3530,11 +4050,12 @@ export function TierPerksSheet({
     gold: {
       label: 'VELO Gold',
       badge: 'GOLD',
-      headline: 'See Who Likes You. Unlimited Rewinds. Super Likes. Free Boost.',
+      headline: 'See Who Likes You. Unlimited Calls & Rewinds. Super Likes. Free Boost.',
       color: '#d97706',
       markVariant: 'gold',
       perks: [
         { title: 'See Who Likes You', sub: 'Match instantly with people who already liked you.' },
+        { title: 'Unlimited Voice & Video Calls', sub: 'Start 5-minute private Vibe Checks anytime without per-call fees.' },
         { title: 'Unlimited Rewinds', sub: 'Go back and undo your last swipe anytime.' },
         { title: '2 Free Super Likes per week', sub: 'Stand out and get noticed faster.' },
         { title: '1 Free Boost per month', sub: 'Available on 1 month or longer plans.' },
@@ -3548,11 +4069,12 @@ export function TierPerksSheet({
     platinum: {
       label: 'VELO Platinum',
       badge: 'PLATINUM',
-      headline: 'Priority Likes. Message Before Matching. Everything in VELO Gold.',
+      headline: 'Priority Likes. Unlimited Calls. Message Before Matching. Everything in VELO Gold.',
       color: '#111827',
       markVariant: 'mono',
       perks: [
         { title: 'Priority Likes', sub: 'Your Likes are seen sooner by people you like.' },
+        { title: 'Unlimited Voice & Video Calls', sub: 'Start 5-minute private Vibe Checks anytime without per-call fees.' },
         { title: '3 Free First Impressions per week', sub: 'Stand out with a message before matching.' },
         { title: '3 Free Super Likes per week' },
         { title: 'See Who Likes You' },

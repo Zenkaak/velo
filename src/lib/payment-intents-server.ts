@@ -52,7 +52,7 @@ export function formatIntentRpcError(
           '24h and Weekend Passes require the latest database migration. Select 1 Week or 1 Month below to pay now.',
       };
     }
-    if (opts.tier === 'first_impressions' || opts.tier === 'weekend_bundle') {
+    if (opts.tier === 'first_impressions' || opts.tier === 'weekend_bundle' || opts.tier === 'call_credits') {
       return {
         status: 409,
         message:
@@ -228,7 +228,7 @@ export async function createAddonIntent(
     userId: string;
     reference: string;
     provider: 'paystack' | 'mpesa_daraja';
-    tier: 'first_impressions' | 'weekend_bundle';
+    tier: 'first_impressions' | 'weekend_bundle' | 'call_credits';
     count: number;
     customerPhone?: string | null;
     amountMinor: number;

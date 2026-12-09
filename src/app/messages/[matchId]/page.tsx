@@ -22,6 +22,14 @@ import type { MemberProfileModalData } from '@/components/MemberProfileModal';
 
 const ReportDialog = dynamic(() => import('@/components/ReportDialog'), { ssr: false });
 const MemberProfileModal = dynamic(() => import('@/components/MemberProfileModal'), { ssr: false });
+const CallCreditsSheet = dynamic(
+  () => import('@/components/SwipeExtrasModals').then(m => m.CallCreditsSheet),
+  { ssr: false }
+);
+const TierPerksSheet = dynamic(
+  () => import('@/components/SwipeExtrasModals').then(m => m.TierPerksSheet),
+  { ssr: false }
+);
 import { loadMemberSettings, patchMemberSettings } from '@/lib/member-settings';
 import { triggerPushNotification } from '@/lib/push-client';
 import { ChatThreadSkeleton } from '@/components/VeloLoader';
@@ -433,6 +441,17 @@ export default function ConversationPage() {
   const [callCameraOff, setCallCameraOff] = useState(false);
   const [callSecondsLeft, setCallSecondsLeft] = useState(VIBE_CHECK_MAX_SECONDS);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [callAccess, setCallAccess] = useState<{
+    tier: string;
+    hasUnlimitedCalls: boolean;
+    callCredits: number;
+  }>({
+    tier: 'free',
+    hasUnlimitedCalls: false,
+    callCredits: 0,
+  });
+  const [callCreditsOpen, setCallCreditsOpen] = useState<VibeCallType | null>(null);
+  const [tierUpgradeOpen, setTierUpgradeOpen] = useState(false);
 
   const accessTokenRef = useRef<string | null>(null);
   const messageIdsRef = useRef<Set<string>>(new Set());
@@ -507,6 +526,8 @@ export default function ConversationPage() {
   const activeCallIdRef = useRef<string | null>(null);
   const callDbIdRef = useRef<string | null>(null);
   const callConnectedAtRef = useRef<number | null>(null);
+  const pendingCallAfterBuyRef = useRef<VibeCallType | null>(null);
+  const paidCallCreditIdRef = useRef<string | null>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
@@ -582,6 +603,65 @@ export default function ConversationPage() {
     },
     []
   );
+
+  const refreshCallAccess = useCallback(async () => {
+    try {
+      const supabase = createClient();
+      const { data, error: rpcError } = await supabase.rpc('get_my_call_access');
+      if (!rpcError && data && typeof data === 'object') {
+        const row = data as {
+          tier?: string;
+          has_unlimited_calls?: boolean;
+          call_credits?: number;
+        };
+        const tier = String(row.tier || 'free').toLowerCase();
+        setCallAccess({
+          tier,
+          hasUnlimitedCalls: Boolean(row.has_unlimited_calls) || tier === 'plus' || tier === 'gold' || tier === 'platinum',
+          callCredits: Math.max(0, Number(row.call_credits ?? 0)),
+        });
+        return;
+      }
+      if (rpcError && (/PGRST202|42883/i.test(String((rpcError as { code?: unknown }).code || '')) || /does not exist|could not find the function/i.test(rpcError.message))) {
+        const { data: statusData } = await supabase.rpc('get_my_membership_status');
+        const tier = String((statusData as { tier?: string } | null)?.tier || 'free').toLowerCase();
+        const unlimited = tier === 'plus' || tier === 'gold' || tier === 'platinum';
+        setCallAccess(curr => ({
+          tier,
+          hasUnlimitedCalls: unlimited,
+          callCredits: curr.callCredits,
+        }));
+      }
+    } catch {
+      // Non-blocking call balance refresh
+    }
+  }, []);
+
+  const refundPendingCallCredit = useCallback(async (): Promise<boolean> => {
+    const refundCallId = paidCallCreditIdRef.current;
+    if (!refundCallId || callConnectedAtRef.current) {
+      paidCallCreditIdRef.current = null;
+      return false;
+    }
+    paidCallCreditIdRef.current = null;
+    try {
+      const { data, error: refundError } = await createClient().rpc('refund_unconnected_velo_call', {
+        p_call_id: refundCallId,
+      });
+      if (!refundError && data && typeof data === 'object') {
+        const row = data as { refunded?: boolean; call_credits?: number };
+        if (typeof row.call_credits === 'number') {
+          setCallAccess(curr => ({ ...curr, callCredits: Math.max(0, row.call_credits!) }));
+        } else if (row.refunded) {
+          setCallAccess(curr => ({ ...curr, callCredits: curr.callCredits + 1 }));
+        }
+        return Boolean(row.refunded);
+      }
+    } catch {
+      // Non-blocking refund safeguard
+    }
+    return false;
+  }, []);
 
   const attachMediaElements = useCallback(() => {
     if (localVideoRef.current) {
@@ -731,21 +811,33 @@ export default function ConversationPage() {
           }
           if (!callConnectedAtRef.current) {
             callConnectedAtRef.current = Date.now();
+            paidCallCreditIdRef.current = null;
             void updateCallSessionStatus('connected');
           }
           callStateRef.current = 'connected';
           setCallState('connected');
         } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-          void updateCallSessionStatus('ended');
+          const hadConnected = Boolean(callConnectedAtRef.current);
+          void updateCallSessionStatus(hadConnected ? 'ended' : 'missed');
           cleanupCallResources();
-          setNotice('Vibe Check call ended.');
+          if (!hadConnected && paidCallCreditIdRef.current) {
+            void refundPendingCallCredit().then(refunded => {
+              setNotice(
+                refunded
+                  ? 'Vibe Check call could not connect. Call credit refunded.'
+                  : 'Vibe Check call ended.'
+              );
+            });
+          } else {
+            setNotice('Vibe Check call ended.');
+          }
         }
       };
 
       attachMediaElements();
       return pc;
     },
-    [attachMediaElements, cleanupCallResources, updateCallSessionStatus, userId]
+    [attachMediaElements, cleanupCallResources, refundPendingCallCredit, updateCallSessionStatus, userId]
   );
 
   const endCall = useCallback(
@@ -761,9 +853,20 @@ export default function ConversationPage() {
       }
       void updateCallSessionStatus(hadConnected ? 'ended' : 'missed');
       cleanupCallResources();
-      if (customNotice) setNotice(customNotice);
+      if (!hadConnected && paidCallCreditIdRef.current) {
+        void refundPendingCallCredit().then(refunded => {
+          const suffix = refunded ? ' Call credit refunded.' : '';
+          if (customNotice) {
+            setNotice(`${customNotice}${suffix}`);
+          } else if (refunded) {
+            setNotice('Vibe Check cancelled. Call credit refunded.');
+          }
+        });
+      } else if (customNotice) {
+        setNotice(customNotice);
+      }
     },
-    [cleanupCallResources, updateCallSessionStatus, userId]
+    [cleanupCallResources, refundPendingCallCredit, updateCallSessionStatus, userId]
   );
 
   useEffect(() => {
@@ -802,7 +905,68 @@ export default function ConversationPage() {
     }
     setError('');
     setNotice('');
+    paidCallCreditIdRef.current = null;
+
+    const supabase = createClient();
+    let preCreatedDbCallId: string | null = null;
+
     try {
+      const { data: creditData, error: creditError } = await supabase.rpc('consume_velo_call_credit', {
+        p_match_id: matchId,
+        p_call_type: nextType,
+      });
+
+      if (creditError) {
+        const missingRpc =
+          /PGRST202|42883/i.test(String((creditError as { code?: unknown }).code || '')) ||
+          /does not exist|could not find the function/i.test(creditError.message);
+        if (missingRpc) {
+          const { data: statusData } = await supabase.rpc('get_my_membership_status');
+          const tier = String((statusData as { tier?: string } | null)?.tier || 'free').toLowerCase();
+          const hasPaid = tier === 'plus' || tier === 'gold' || tier === 'platinum';
+          if (!hasPaid) {
+            pendingCallAfterBuyRef.current = nextType;
+            setCallCreditsOpen(nextType);
+            return;
+          }
+        } else {
+          throw creditError;
+        }
+      } else {
+        const authResult = creditData as {
+          allowed?: boolean;
+          mode?: 'unlimited' | 'credit';
+          call_id?: string | null;
+          call_credits?: number;
+        } | null;
+
+        if (!authResult?.allowed) {
+          setCallAccess(curr => ({
+            ...curr,
+            callCredits: Math.max(0, Number(authResult?.call_credits ?? 0)),
+          }));
+          pendingCallAfterBuyRef.current = nextType;
+          setCallCreditsOpen(nextType);
+          return;
+        }
+
+        setCallAccess(curr => ({
+          ...curr,
+          hasUnlimitedCalls: authResult.mode === 'unlimited' ? true : curr.hasUnlimitedCalls,
+          callCredits:
+            typeof authResult.call_credits === 'number'
+              ? Math.max(0, authResult.call_credits)
+              : curr.callCredits,
+        }));
+
+        if (typeof authResult.call_id === 'string' && authResult.call_id) {
+          preCreatedDbCallId = authResult.call_id;
+          if (authResult.mode === 'credit') {
+            paidCallCreditIdRef.current = authResult.call_id;
+          }
+        }
+      }
+
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach(track => track.stop());
         localStreamRef.current = null;
@@ -824,20 +988,24 @@ export default function ConversationPage() {
       callStateRef.current = 'ringing-out';
       setCallState('ringing-out');
 
-      let dbCallId: string | null = null;
-      const { data: sessionRow } = await createClient()
-        .from('call_sessions')
-        .insert({
-          match_id: matchId,
-          caller_id: userId,
-          call_type: nextType,
-          status: 'ringing',
-        })
-        .select('id')
-        .maybeSingle();
-      if (sessionRow?.id) {
-        dbCallId = sessionRow.id as string;
+      let dbCallId: string | null = preCreatedDbCallId;
+      if (dbCallId) {
         callDbIdRef.current = dbCallId;
+      } else {
+        const { data: sessionRow } = await supabase
+          .from('call_sessions')
+          .insert({
+            match_id: matchId,
+            caller_id: userId,
+            call_type: nextType,
+            status: 'ringing',
+          })
+          .select('id')
+          .maybeSingle();
+        if (sessionRow?.id) {
+          dbCallId = sessionRow.id as string;
+          callDbIdRef.current = dbCallId;
+        }
       }
 
       const rtcConfig = await fetchRtcConfig();
@@ -875,6 +1043,11 @@ export default function ConversationPage() {
         }
       }, 35000);
     } catch (e) {
+      if (preCreatedDbCallId) {
+        callDbIdRef.current = preCreatedDbCallId;
+        await updateCallSessionStatus('missed');
+        await refundPendingCallCredit();
+      }
       cleanupCallResources();
       setError(
         formatAudioCaptureError(
@@ -1058,6 +1231,9 @@ export default function ConversationPage() {
       }
       setUserId(user.id);
       accessTokenRef.current = session.access_token ?? null;
+      if (!silent) {
+        void refreshCallAccess();
+      }
 
       const shouldCaptureUnread = !silent && unreadCapturedMatchRef.current !== matchId;
       const [bundleRes, memberSettings, prevReadRes] = await Promise.all([
@@ -1170,7 +1346,7 @@ export default function ConversationPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [matchId, router]);
+  }, [matchId, refreshCallAccess, router]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -1397,7 +1573,11 @@ export default function ConversationPage() {
           await pcRef.current.setRemoteDescription(new RTCSessionDescription(signal.sdp));
           await flushPendingIceCandidates(pcRef.current);
         } catch {
+          void updateCallSessionStatus('missed');
           cleanupCallResources();
+          if (paidCallCreditIdRef.current) {
+            void refundPendingCallCredit();
+          }
           setError('Could not connect the Vibe Check call.');
         }
       })
@@ -1422,16 +1602,37 @@ export default function ConversationPage() {
         if (signal.callId && signal.callId === activeCallIdRef.current) {
           void updateCallSessionStatus('declined');
           cleanupCallResources();
-          setNotice('Vibe Check call declined.');
+          if (paidCallCreditIdRef.current) {
+            void refundPendingCallCredit().then(refunded => {
+              setNotice(
+                refunded
+                  ? 'Vibe Check call declined. Call credit refunded.'
+                  : 'Vibe Check call declined.'
+              );
+            });
+          } else {
+            setNotice('Vibe Check call declined.');
+          }
         }
       })
       .on('broadcast', { event: 'call:hangup' }, ({ payload }) => {
         const signal = payload as { callId?: string; senderId?: string } | null;
         if (!signal || signal.senderId === userId) return;
         if (signal.callId && signal.callId === activeCallIdRef.current) {
-          void updateCallSessionStatus('ended');
+          const hadConnected = Boolean(callConnectedAtRef.current);
+          void updateCallSessionStatus(hadConnected ? 'ended' : 'missed');
           cleanupCallResources();
-          setNotice('Vibe Check call ended.');
+          if (!hadConnected && paidCallCreditIdRef.current) {
+            void refundPendingCallCredit().then(refunded => {
+              setNotice(
+                refunded
+                  ? 'Vibe Check call ended. Call credit refunded.'
+                  : 'Vibe Check call ended.'
+              );
+            });
+          } else {
+            setNotice('Vibe Check call ended.');
+          }
         }
       })
       .subscribe();
@@ -1441,7 +1642,7 @@ export default function ConversationPage() {
       channelRef.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [cleanupCallResources, flushPendingIceCandidates, matchId, updateCallSessionStatus, userId]);
+  }, [cleanupCallResources, flushPendingIceCandidates, matchId, refundPendingCallCredit, updateCallSessionStatus, userId]);
 
   useEffect(() => {
     initialPositionedMatchRef.current = null;
@@ -2426,7 +2627,13 @@ export default function ConversationPage() {
               disabled={callState !== 'idle'}
               onClick={() => void startVibeCall('audio')}
               aria-label={`Start 5-minute audio Vibe Check with ${firstName}`}
-              title="5-min audio Vibe Check"
+              title={
+                callAccess.hasUnlimitedCalls
+                  ? '5-min audio Vibe Check · Included'
+                  : callAccess.callCredits > 0
+                    ? `5-min audio Vibe Check · Uses 1 credit (${callAccess.callCredits} left)`
+                    : '5-min audio Vibe Check · From KES 20'
+              }
             >
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
@@ -2439,7 +2646,13 @@ export default function ConversationPage() {
               disabled={callState !== 'idle'}
               onClick={() => void startVibeCall('video')}
               aria-label={`Start 5-minute video Vibe Check with ${firstName}`}
-              title="5-min video Vibe Check"
+              title={
+                callAccess.hasUnlimitedCalls
+                  ? '5-min video Vibe Check · Included'
+                  : callAccess.callCredits > 0
+                    ? `5-min video Vibe Check · Uses 1 credit (${callAccess.callCredits} left)`
+                    : '5-min video Vibe Check · From KES 20'
+              }
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <polygon points="23 7 16 12 23 17 23 7" />
@@ -3166,7 +3379,9 @@ export default function ConversationPage() {
                     disabled={callState !== 'idle'}
                     onClick={() => void startVibeCall('audio')}
                   >
-                    5-min Vibe Call
+                    {callAccess.hasUnlimitedCalls || callAccess.callCredits > 0
+                      ? '5-min Vibe Call'
+                      : '5-min Vibe Call · KES 20'}
                   </button>
                   <button
                     type="button"
@@ -3787,6 +4002,52 @@ export default function ConversationPage() {
             </div>
           </section>
         </div>
+      )}
+
+      {callCreditsOpen && person && (
+        <CallCreditsSheet
+          callMode={callCreditsOpen}
+          partnerName={firstName}
+          onPurchased={newRemaining => {
+            const pendingType = pendingCallAfterBuyRef.current ?? callCreditsOpen;
+            pendingCallAfterBuyRef.current = null;
+            setCallAccess(curr => ({ ...curr, callCredits: newRemaining }));
+            setCallCreditsOpen(null);
+            void refreshCallAccess();
+            if (pendingType) {
+              void startVibeCall(pendingType);
+            }
+          }}
+          onOpenPlus={() => {
+            setCallCreditsOpen(null);
+            setTierUpgradeOpen(true);
+          }}
+          onClose={() => {
+            pendingCallAfterBuyRef.current = null;
+            setCallCreditsOpen(null);
+          }}
+        />
+      )}
+
+      {tierUpgradeOpen && (
+        <TierPerksSheet
+          initialTier="plus"
+          initialDuration={1}
+          promptReason="Include Unlimited Voice & Video Calls plus Unlimited Likes."
+          onPurchaseSuccess={() => {
+            setTierUpgradeOpen(false);
+            const pendingType = pendingCallAfterBuyRef.current;
+            pendingCallAfterBuyRef.current = null;
+            void refreshCallAccess().then(() => {
+              if (pendingType) {
+                void startVibeCall(pendingType);
+              }
+            });
+          }}
+          onClose={() => {
+            setTierUpgradeOpen(false);
+          }}
+        />
       )}
     </div>
   );
