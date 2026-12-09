@@ -1,7 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { COUNTRY_CURRENCY } from '@/lib/country-currency';
-import { MEMBERSHIP_PLANS } from '@/lib/pricing';
+import {
+  BOOST_AMOUNTS_MINOR,
+  MEMBERSHIP_PLANS,
+  SUPER_LIKE_AMOUNTS_MINOR,
+} from '@/lib/pricing';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
@@ -34,7 +38,11 @@ export async function GET(request: NextRequest) {
   }
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: profile } = await admin.from('profiles').select('country_code').eq('id', user.id).maybeSingle();
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('country_code, display_name, phone')
+    .eq('id', user.id)
+    .maybeSingle();
   const countryCode = String(profile?.country_code || user.user_metadata?.country_code || 'KE').toUpperCase();
   const currency = COUNTRY_CURRENCY[countryCode] || 'USD';
 
@@ -61,26 +69,77 @@ export async function GET(request: NextRequest) {
   }
 
   const displayCurrency = rateAvailable ? currency : 'KES';
-  const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency: displayCurrency }).resolvedOptions().maximumFractionDigits ?? 2;
+  const formatter = new Intl.NumberFormat('en', { style: 'currency', currency: displayCurrency });
+  const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  const factor = 10 ** fractionDigits;
+
+  const formatLocal = (amountMinor: number) => {
+    const localAmount = Math.round((amountMinor / 100) * rate * factor) / factor;
+    return {
+      localAmount,
+      formatted: new Intl.NumberFormat('en', {
+        style: 'currency',
+        currency: displayCurrency,
+        maximumFractionDigits: fractionDigits,
+      }).format(localAmount),
+    };
+  };
+
+  const formatUnitLocal = (amountMinor: number, units: number) => {
+    const perUnit = Math.round(((amountMinor / 100) * rate / Math.max(1, units)) * factor) / factor;
+    return `${new Intl.NumberFormat('en', {
+      style: 'currency',
+      currency: displayCurrency,
+      maximumFractionDigits: fractionDigits,
+    }).format(perUnit)}/ea`;
+  };
+
   const plans = Object.entries(MEMBERSHIP_PLANS).map(([tier, durations]) => ({
     tier,
     durations: Object.entries(durations).map(([durationDays, amountMinor]) => {
-      const factor = 10 ** fractionDigits;
-      const localAmount = Math.round((amountMinor / 100) * rate * factor) / factor;
+      const { localAmount, formatted } = formatLocal(amountMinor);
       return {
         durationDays: Number(durationDays),
         amountMinor,
         baseCurrency: 'KES',
         displayAmount: localAmount,
         displayCurrency,
-        formatted: new Intl.NumberFormat('en', {
-          style: 'currency',
-          currency: displayCurrency,
-          maximumFractionDigits: fractionDigits,
-        }).format(localAmount),
+        formatted,
       };
     }),
   }));
+
+  const boostPacks = Object.entries(BOOST_AMOUNTS_MINOR)
+    .map(([countKey, amountMinor]) => {
+      const count = Number(countKey);
+      const { localAmount, formatted } = formatLocal(amountMinor);
+      return {
+        count,
+        amountMinor,
+        baseCurrency: 'KES',
+        displayAmount: localAmount,
+        displayCurrency,
+        formatted,
+        unitFormatted: count === 1 ? formatted : formatUnitLocal(amountMinor, count),
+      };
+    })
+    .sort((a, b) => b.count - a.count);
+
+  const superLikePacks = Object.entries(SUPER_LIKE_AMOUNTS_MINOR)
+    .map(([countKey, amountMinor]) => {
+      const count = Number(countKey);
+      const { localAmount, formatted } = formatLocal(amountMinor);
+      return {
+        count,
+        amountMinor,
+        baseCurrency: 'KES',
+        displayAmount: localAmount,
+        displayCurrency,
+        formatted,
+        unitFormatted: formatUnitLocal(amountMinor, count),
+      };
+    })
+    .sort((a, b) => a.count - b.count);
 
   return NextResponse.json({
     countryCode,
@@ -89,6 +148,15 @@ export async function GET(request: NextRequest) {
     rateDate,
     rateAvailable,
     chargeCurrency: 'KES',
+    prefill: {
+      email: user.email || '',
+      phone: String(profile?.phone || user.phone || '').trim(),
+      fullName: String(
+        profile?.display_name || user.user_metadata?.display_name || user.user_metadata?.full_name || ''
+      ).trim(),
+    },
     plans,
+    boostPacks,
+    superLikePacks,
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

@@ -1105,6 +1105,8 @@ export default function MatchesPage() {
         {upgradeTierOpen && (
           <TierPerksSheet
             initialTier="gold"
+            initialDuration={1}
+            promptReason="Start with a 24h Pass to see everyone who liked you right now."
             onClose={() => setUpgradeTierOpen(false)}
           />
         )}

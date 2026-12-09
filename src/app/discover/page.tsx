@@ -370,6 +370,7 @@ function DiscoverContent() {
   const [superLikesOpen, setSuperLikesOpen] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
   const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
+  const [tierDuration, setTierDuration] = useState<1 | 3 | 7 | 30 | 180>(7);
   const [impressionsLeft, setImpressionsLeft] = useState(5);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailMember, setDetailMember] = useState<Member | null>(null);
@@ -417,10 +418,14 @@ function DiscoverContent() {
     return () => clearInterval(id);
   }, [boostActive, freeTonightActive]);
 
-  const openGoldPrompt = useCallback((reason: string) => {
-    setTierPrompt(reason);
-    setTierOpen(true);
-  }, []);
+  const openGoldPrompt = useCallback(
+    (reason: string, duration: 1 | 3 | 7 | 30 | 180 = 1) => {
+      setTierDuration(duration);
+      setTierPrompt(reason);
+      setTierOpen(true);
+    },
+    []
+  );
 
   const [dragOffset, setDragOffset] = useState(0);
   const [dragY, setDragY] = useState(0);
@@ -1819,7 +1824,7 @@ function DiscoverContent() {
         } else if (/active 5|active focus/i.test(msg)) {
           setError(`${msg} Open Messages to wrap up or archive an older thread.`);
         } else if (/daily like limit|velo gold/i.test(msg)) {
-          openGoldPrompt(msg);
+          openGoldPrompt(msg, 1);
         } else if (/complete your profile/i.test(msg)) {
           // The database remains authoritative; route the member directly to the editor.
           router.push('/profile?edit=1');
@@ -1876,7 +1881,8 @@ function DiscoverContent() {
   const rewindLastPass = useCallback(async () => {
     if (!goldUnlocked) {
       openGoldPrompt(
-        'Rewind is included with VELO Gold — on the same package as See Who Likes You and Super Likes.'
+        'Rewind is included with VELO Gold — start with a 24h Pass or full Gold plan.',
+        1
       );
       return;
     }
@@ -1912,7 +1918,7 @@ function DiscoverContent() {
       setSessionPassHistory(current => (current.includes(lastId) ? current : [...current, lastId]));
       const msg = e instanceof Error ? e.message : 'Could not rewind right now.';
       if (/velo gold/i.test(msg)) {
-        openGoldPrompt(msg);
+        openGoldPrompt(msg, 1);
       } else {
         setError(msg);
       }
@@ -4177,6 +4183,7 @@ function DiscoverContent() {
           <SuperLikesSheet
             onOpenGold={() => {
               setSuperLikesOpen(false);
+              setTierDuration(7);
               setTierPrompt(undefined);
               setTierOpen(true);
             }}
@@ -4195,7 +4202,8 @@ function DiscoverContent() {
             avatarUrl={myProfile?.avatar_url ?? undefined}
             onOpenGold={() => {
               setBoostOpen(false);
-              setTierPrompt(undefined);
+              setTierDuration(30);
+              setTierPrompt('1 Month VELO Gold includes 1 free Boost every month.');
               setTierOpen(true);
             }}
             onClose={() => setBoostOpen(false)}
@@ -4205,6 +4213,7 @@ function DiscoverContent() {
         {tierOpen && (
           <TierPerksSheet
             initialTier="gold"
+            initialDuration={tierDuration}
             promptReason={tierPrompt}
             onClose={() => {
               setTierOpen(false);

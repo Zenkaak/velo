@@ -1037,6 +1037,7 @@ export function BoostSheet({
   onBoostCreditsChange,
   avatarUrl,
   onOpenGold,
+  onPurchaseSuccess,
   onClose,
 }: {
   boostActive: boolean;
@@ -1047,6 +1048,7 @@ export function BoostSheet({
   onBoostCreditsChange?: (credits: number) => void;
   avatarUrl?: string;
   onOpenGold?: () => void;
+  onPurchaseSuccess?: () => void;
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<BoostKind>('boost');
@@ -1074,6 +1076,10 @@ export function BoostSheet({
   const [paystackMessage, setPaystackMessage] = useState('');
   const [showPaymentBurst, setShowPaymentBurst] = useState(false);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [displayCurrency, setDisplayCurrency] = useState<string>('KES');
+  const [localizedBoostPacks, setLocalizedBoostPacks] = useState<
+    Array<{ count: number; formatted: string; unitFormatted: string }>
+  >([]);
 
   const boostMinutesLeft =
     boostActive && boostExpiresAt
@@ -1081,11 +1087,18 @@ export function BoostSheet({
       : 0;
   const canSpendBoostCredit = mode === 'boost' && !boostActive && boostCredits > 0 && Boolean(onActivateBoost);
 
-  const boostPacks = [
+  const defaultBoostPacks = [
     { count: 10 as const, tag: 'Best Value', save: 'Save 13%', title: '10 Boosts', unit: 'KES520.00/ea', total: 'KES5,200.00' },
     { count: 5 as const, tag: 'Popular', save: 'Save 13%', title: '5 Boosts', unit: 'KES520.00/ea', total: 'KES2,600.00' },
     { count: 1 as const, tag: '', save: '', title: '1 Boost', unit: 'KES600.00', total: 'KES600.00' },
   ];
+
+  const boostPacks = defaultBoostPacks.map(item => {
+    const localized = localizedBoostPacks.find(entry => entry.count === item.count);
+    return localized
+      ? { ...item, unit: localized.unitFormatted, total: localized.formatted }
+      : item;
+  });
 
   const primePacks = [
     { count: 5 as const, tag: '', save: 'Save 24%', title: '5 Primetime Boosts', unit: 'KES1,680.00/ea', total: 'KES8,400.00' },
@@ -1102,6 +1115,46 @@ export function BoostSheet({
   const activeBoostPack = boostPacks.find(p => p.count === boostPack) ?? boostPacks[1];
   const activePrimePack = primePacks.find(p => p.count === primePack) ?? primePacks[1];
   const activeSuperPack = superPacks.find(p => p.hours === superPack) ?? superPacks[1];
+
+  useEffect(() => {
+    let active = true;
+    async function loadPricingAndPrefill() {
+      try {
+        const supabase = createClient();
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return;
+        if (active && session.user.email) {
+          setEmail(curr => curr || session.user.email || '');
+        }
+        const response = await fetch('/api/membership/pricing', {
+          headers: { Authorization: 'Bearer ' + session.access_token },
+          cache: 'no-store',
+        });
+        const data = await response.json().catch(() => null);
+        if (!active || !response.ok || !data) return;
+        if (typeof data.currency === 'string' && data.currency) {
+          setDisplayCurrency(data.currency);
+        }
+        if (Array.isArray(data.boostPacks)) {
+          setLocalizedBoostPacks(data.boostPacks);
+        }
+        const prefill = data.prefill as { email?: string; phone?: string; fullName?: string } | undefined;
+        if (prefill) {
+          if (prefill.email) setEmail(curr => curr || prefill.email || '');
+          if (prefill.fullName) setFullName(curr => curr || prefill.fullName || '');
+          if (prefill.phone) {
+            setPhoneNumber(curr => curr || prefill.phone || '');
+            setAirtelPhone(curr => curr || prefill.phone || '');
+            setBillingPhone(curr => curr || prefill.phone || '');
+          }
+        }
+      } catch {
+        // Keep default KES display if pricing prefetch fails.
+      }
+    }
+    void loadPricingAndPrefill();
+    return () => { active = false; };
+  }, []);
 
   async function getSessionInfo() {
     const supabase = createClient();
@@ -1174,7 +1227,14 @@ export function BoostSheet({
           setMpesaStatus('succeeded');
           setMpesaResultMessage('Transaction successfully completed.');
           setShowPaymentBurst(true);
-          window.setTimeout(() => window.location.reload(), 3000);
+          window.setTimeout(() => {
+            if (onPurchaseSuccess) {
+              onPurchaseSuccess();
+              onClose();
+            } else {
+              window.location.reload();
+            }
+          }, 2200);
           return;
         }
         if (data.status === 'failed' || data.status === 'cancelled') {
@@ -1193,7 +1253,7 @@ export function BoostSheet({
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [mpesaCheckoutRequestId, mpesaStatus, boostPack, onBoostCreditsChange]);
+  }, [mpesaCheckoutRequestId, mpesaStatus, boostPack, onBoostCreditsChange, onPurchaseSuccess, onClose]);
 
   async function startPaystackCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1264,7 +1324,14 @@ export function BoostSheet({
           setPaystackStatus('succeeded');
           setPaystackMessage(`Payment confirmed. ${boostPack} Boost${boostPack === 1 ? '' : 's'} added.`);
           setShowPaymentBurst(true);
-          window.setTimeout(() => window.location.reload(), 3000);
+          window.setTimeout(() => {
+            if (onPurchaseSuccess) {
+              onPurchaseSuccess();
+              onClose();
+            } else {
+              window.location.reload();
+            }
+          }, 2200);
           return;
         }
         if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
@@ -1283,7 +1350,7 @@ export function BoostSheet({
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [paystackReference, paystackStatus, boostPack, onBoostCreditsChange]);
+  }, [paystackReference, paystackStatus, boostPack, onBoostCreditsChange, onPurchaseSuccess, onClose]);
 
   const openBoostCheckout = () => {
     setMode('boost');
@@ -1927,6 +1994,7 @@ export function BoostSheet({
                 )}
                 <p className="tier-secure-note">
                   Payments are encrypted and Boost credits are added after provider confirmation.
+                  {displayCurrency !== 'KES' ? ` Displayed in ${displayCurrency}; processed securely in KES.` : ''}
                 </p>
               </div>
             </div>
@@ -1940,10 +2008,12 @@ export function BoostSheet({
 export function SuperLikesSheet({
   onOpenGold,
   onOpenPlatinum,
+  onPurchaseSuccess,
   onClose,
 }: {
   onOpenGold?: () => void;
   onOpenPlatinum?: () => void;
+  onPurchaseSuccess?: () => void;
   onClose: () => void;
 }) {
   const [pack, setPack] = useState<3 | 15 | 30>(3);
@@ -1965,14 +2035,64 @@ export function SuperLikesSheet({
   const [paystackMessage, setPaystackMessage] = useState('');
   const [showPaymentBurst, setShowPaymentBurst] = useState(false);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [displayCurrency, setDisplayCurrency] = useState<string>('KES');
+  const [localizedSuperPacks, setLocalizedSuperPacks] = useState<
+    Array<{ count: number; formatted: string; unitFormatted: string }>
+  >([]);
 
-  const packs = [
+  const defaultPacks = [
     { count: 3 as const, tag: '', save: '', unit: 'KES433.30/ea', total: 'KES1,300.00' },
     { count: 15 as const, tag: 'Popular', save: 'Save 22%', unit: 'KES340.00/ea', total: 'KES5,100.00' },
     { count: 30 as const, tag: 'Best Value', save: 'Save 40%', unit: 'KES260.00/ea', total: 'KES7,800.00' },
   ];
+  const packs = defaultPacks.map(item => {
+    const localized = localizedSuperPacks.find(entry => entry.count === item.count);
+    return localized
+      ? { ...item, unit: localized.unitFormatted, total: localized.formatted }
+      : item;
+  });
   const activePack = packs.find(item => item.count === pack) ?? packs[0];
   const openGoldHandler = onOpenGold ?? onOpenPlatinum;
+
+  useEffect(() => {
+    let active = true;
+    async function loadPricingAndPrefill() {
+      try {
+        const supabase = createClient();
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return;
+        if (active && session.user.email) {
+          setEmail(curr => curr || session.user.email || '');
+        }
+        const response = await fetch('/api/membership/pricing', {
+          headers: { Authorization: 'Bearer ' + session.access_token },
+          cache: 'no-store',
+        });
+        const data = await response.json().catch(() => null);
+        if (!active || !response.ok || !data) return;
+        if (typeof data.currency === 'string' && data.currency) {
+          setDisplayCurrency(data.currency);
+        }
+        if (Array.isArray(data.superLikePacks)) {
+          setLocalizedSuperPacks(data.superLikePacks);
+        }
+        const prefill = data.prefill as { email?: string; phone?: string; fullName?: string } | undefined;
+        if (prefill) {
+          if (prefill.email) setEmail(curr => curr || prefill.email || '');
+          if (prefill.fullName) setFullName(curr => curr || prefill.fullName || '');
+          if (prefill.phone) {
+            setPhoneNumber(curr => curr || prefill.phone || '');
+            setAirtelPhone(curr => curr || prefill.phone || '');
+            setBillingPhone(curr => curr || prefill.phone || '');
+          }
+        }
+      } catch {
+        // Keep default KES display if pricing prefetch fails.
+      }
+    }
+    void loadPricingAndPrefill();
+    return () => { active = false; };
+  }, []);
 
   async function getSessionInfo() {
     const supabase = createClient();
@@ -2041,7 +2161,14 @@ export function SuperLikesSheet({
           setMpesaStatus('succeeded');
           setMpesaResultMessage('Transaction successfully completed.');
           setShowPaymentBurst(true);
-          window.setTimeout(() => window.location.reload(), 3000);
+          window.setTimeout(() => {
+            if (onPurchaseSuccess) {
+              onPurchaseSuccess();
+              onClose();
+            } else {
+              window.location.reload();
+            }
+          }, 2200);
           return;
         }
         if (data.status === 'failed' || data.status === 'cancelled') {
@@ -2060,7 +2187,7 @@ export function SuperLikesSheet({
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [mpesaCheckoutRequestId, mpesaStatus, pack]);
+  }, [mpesaCheckoutRequestId, mpesaStatus, pack, onPurchaseSuccess, onClose]);
 
   async function startPaystackCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2129,7 +2256,14 @@ export function SuperLikesSheet({
           setPaystackStatus('succeeded');
           setPaystackMessage(`Payment confirmed. ${pack} Super Likes have been added.`);
           setShowPaymentBurst(true);
-          window.setTimeout(() => window.location.reload(), 3000);
+          window.setTimeout(() => {
+            if (onPurchaseSuccess) {
+              onPurchaseSuccess();
+              onClose();
+            } else {
+              window.location.reload();
+            }
+          }, 2200);
           return;
         }
         if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
@@ -2148,7 +2282,7 @@ export function SuperLikesSheet({
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [paystackReference, paystackStatus, pack]);
+  }, [paystackReference, paystackStatus, pack, onPurchaseSuccess, onClose]);
 
   return (
     <div
@@ -2544,6 +2678,7 @@ export function SuperLikesSheet({
                 )}
                 <p className="tier-secure-note">
                   Payments are encrypted and Super Likes are added after provider confirmation.
+                  {displayCurrency !== 'KES' ? ` Displayed in ${displayCurrency}; processed securely in KES.` : ''}
                 </p>
               </div>
             </div>
@@ -2619,15 +2754,19 @@ const DURATION_LIST = [1, 3, 7, 30, 180] as const;
 
 export function TierPerksSheet({
   initialTier = 'gold',
+  initialDuration = 7,
   promptReason,
+  onPurchaseSuccess,
   onClose,
 }: {
   initialTier?: VeloTierId;
+  initialDuration?: 1 | 3 | 7 | 30 | 180;
   promptReason?: string;
+  onPurchaseSuccess?: () => void;
   onClose: () => void;
 }) {
   const [tier, setTier] = useState<VeloTierId>(initialTier);
-  const [duration, setDuration] = useState<number>(7);
+  const [duration, setDuration] = useState<number>(initialDuration);
   const [plans, setPlans] = useState<MembershipPrice[]>([]);
   const [loadingPrices, setLoadingPrices] = useState(true);
   const [step, setStep] = useState<'plan' | 'checkout'>('plan');
@@ -2647,6 +2786,7 @@ export function TierPerksSheet({
   const [paystackStatus, setPaystackStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
   const [paystackMessage, setPaystackMessage] = useState('');
   const [showPaymentBurst, setShowPaymentBurst] = useState(false);
+  const [displayCurrency, setDisplayCurrency] = useState<string>('KES');
 
   const carouselRef = useRef<HTMLDivElement>(null);
   const isProgrammaticScrollRef = useRef(false);
@@ -2655,6 +2795,21 @@ export function TierPerksSheet({
   useEffect(() => {
     setTier(initialTier);
   }, [initialTier]);
+
+  useEffect(() => {
+    setDuration(initialDuration);
+    const idx = DURATION_LIST.indexOf(initialDuration);
+    const track = carouselRef.current;
+    if (!track || idx < 0) return;
+    const card = track.children[idx] as HTMLElement | undefined;
+    if (!card) return;
+    isProgrammaticScrollRef.current = true;
+    card.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
+    if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+    }, 160);
+  }, [initialDuration]);
 
   useEffect(() => {
     return () => {
@@ -2677,6 +2832,18 @@ export function TierPerksSheet({
         if (!response.ok) throw new Error(data.error || 'Could not load membership prices.');
         if (active) {
           setPlans(Array.isArray(data.plans) ? data.plans : []);
+          if (typeof data.currency === 'string' && data.currency) {
+            setDisplayCurrency(data.currency);
+          }
+          const prefill = data.prefill as { email?: string; phone?: string; fullName?: string } | undefined;
+          const fallbackEmail = prefill?.email || session.user.email || '';
+          if (fallbackEmail) setEmail(curr => curr || fallbackEmail);
+          if (prefill?.fullName) setFullName(curr => curr || prefill.fullName || '');
+          if (prefill?.phone) {
+            setPhoneNumber(curr => curr || prefill.phone || '');
+            setAirtelPhone(curr => curr || prefill.phone || '');
+            setBillingPhone(curr => curr || prefill.phone || '');
+          }
         }
       } catch (error) {
         if (active) setCheckoutError(error instanceof Error ? error.message : 'Could not load membership prices.');
@@ -2870,7 +3037,14 @@ export function TierPerksSheet({
           setMpesaResultMessage('Transaction successfully completed.');
           setCheckoutMessage('');
           setShowPaymentBurst(true);
-          window.setTimeout(() => window.location.reload(), 3200);
+          window.setTimeout(() => {
+            if (onPurchaseSuccess) {
+              onPurchaseSuccess();
+              onClose();
+            } else {
+              window.location.reload();
+            }
+          }, 2200);
           return;
         }
         if (data.status === 'failed' || data.status === 'cancelled') {
@@ -2889,7 +3063,7 @@ export function TierPerksSheet({
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [mpesaCheckoutRequestId, mpesaStatus]);
+  }, [mpesaCheckoutRequestId, mpesaStatus, onPurchaseSuccess, onClose]);
 
   async function startPaystackCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2946,7 +3120,14 @@ export function TierPerksSheet({
           setPaystackStatus('succeeded');
           setPaystackMessage('Payment confirmed. Your membership is now active.');
           setShowPaymentBurst(true);
-          window.setTimeout(() => window.location.reload(), 3200);
+          window.setTimeout(() => {
+            if (onPurchaseSuccess) {
+              onPurchaseSuccess();
+              onClose();
+            } else {
+              window.location.reload();
+            }
+          }, 2200);
           return;
         }
         if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
@@ -2964,7 +3145,7 @@ export function TierPerksSheet({
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [paystackReference, paystackStatus]);
+  }, [paystackReference, paystackStatus, onPurchaseSuccess, onClose]);
 
   return (
     <div
@@ -3338,6 +3519,7 @@ export function TierPerksSheet({
                 )}
                 <p className="tier-secure-note">
                   Payments are encrypted and membership activates after provider confirmation.
+                  {displayCurrency !== 'KES' ? ` Displayed in ${displayCurrency}; processed securely in KES.` : ''}
                 </p>
               </div>
             </div>

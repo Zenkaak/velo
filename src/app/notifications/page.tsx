@@ -13,6 +13,7 @@ import { formatPresenceStatus, useOnlineUsers } from '@/lib/presence';
 import { triggerPushNotification } from '@/lib/push-client';
 import { AlertsListSkeleton, LikesGridSkeleton } from '@/components/VeloLoader';
 import { isOptimizableImageUrl } from '@/lib/image-optimize';
+import { MEMBERSHIP_PLANS, type MembershipTierKey } from '@/lib/pricing';
 import {
   DEFAULT_PREFS,
   DEFAULT_SETTINGS,
@@ -27,6 +28,14 @@ const LikesFilterModal = dynamic(() => import('@/components/LikesFilterModal'), 
 const MemberProfileModal = dynamic(() => import('@/components/MemberProfileModal'), { ssr: false });
 const TierPerksSheet = dynamic(
   () => import('@/components/SwipeExtrasModals').then(mod => mod.TierPerksSheet),
+  { ssr: false }
+);
+const BoostSheet = dynamic(
+  () => import('@/components/SwipeExtrasModals').then(mod => mod.BoostSheet),
+  { ssr: false }
+);
+const SuperLikesSheet = dynamic(
+  () => import('@/components/SwipeExtrasModals').then(mod => mod.SuperLikesSheet),
   { ssr: false }
 );
 
@@ -69,7 +78,42 @@ type MyProfile = {
   is_complete?: boolean | null;
 };
 
+type PricingDurationOption = {
+  durationDays: number;
+  formatted: string;
+};
+
+type PricingPlanOption = {
+  tier: string;
+  durations: PricingDurationOption[];
+};
+
 type LikesTab = 'all' | 'type' | 'recent' | 'distance' | 'online' | 'alerts';
+type UnlockDuration = 1 | 3 | 7 | 30 | 180;
+
+const FEATURED_PASS_OPTIONS: ReadonlyArray<{
+  days: 1 | 3 | 30;
+  label: string;
+  hint: string;
+}> = [
+  { days: 1, label: '24h Pass', hint: 'Try tonight' },
+  { days: 3, label: 'Weekend Pass', hint: 'Popular' },
+  { days: 30, label: '1 Month', hint: 'Includes Boost' },
+];
+
+function formatBaseKesPrice(tier: MembershipTierKey, days: 1 | 3 | 7 | 30 | 180): string {
+  const minor = MEMBERSHIP_PLANS[tier][String(days) as '1' | '3' | '7' | '30' | '180'];
+  const amount = minor / 100;
+  try {
+    return new Intl.NumberFormat('en', {
+      style: 'currency',
+      currency: 'KES',
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return `KES ${amount.toFixed(2)}`;
+  }
+}
 
 function isCompatible(me: MyProfile | null, person: LikedByMember) {
   if (!me?.gender || !me.interested_in?.length) return true;
@@ -135,18 +179,34 @@ function PassIcon() {
 function LockIcon() {
   return (
     <svg
-      width="20"
-      height="20"
+      width="19"
+      height="19"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.9"
+      strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
       <rect x="4" y="11" width="16" height="10" rx="2.5" />
       <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
+}
+
+function BoltIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+    </svg>
+  );
+}
+
+function StarIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2.4 14.8 8l6.2.9-4.5 4.4 1.1 6.2L12 16.5l-5.6 3 1.1-6.2L3 8.9 9.2 8 12 2.4Z" />
     </svg>
   );
 }
@@ -163,10 +223,10 @@ function formatRelativeLikeDate(iso: string) {
   const ts = new Date(iso).getTime();
   if (!Number.isFinite(ts)) return null;
   const diffHours = Math.max(0, Math.floor((Date.now() - ts) / 3_600_000));
-  if (diffHours < 1) return 'Just now';
+  if (diffHours < 1) return 'just now';
   if (diffHours < 24) return `${diffHours}h ago`;
   const diffDays = Math.floor(diffHours / 24);
-  if (diffDays === 1) return 'Yesterday';
+  if (diffDays === 1) return 'yesterday';
   if (diffDays < 7) return `${diffDays}d ago`;
   return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
@@ -176,6 +236,7 @@ export default function NotificationsPage() {
   const [tab, setTab] = useState<LikesTab>('all');
   const [lastLikesTab, setLastLikesTab] = useState<Exclude<LikesTab, 'alerts'>>('all');
   const [myProfile, setMyProfile] = useState<MyProfile | null>(null);
+  const [myAvatarUrl, setMyAvatarUrl] = useState<string | null>(null);
   const [pendingLikes, setPendingLikes] = useState<LikedByMember[]>([]);
   const [items, setItems] = useState<NotificationRow[]>([]);
   const [actors, setActors] = useState<Record<string, Actor>>({});
@@ -184,13 +245,30 @@ export default function NotificationsPage() {
   const memberIdRef = useRef<string | null>(null);
   const accessTokenRef = useRef<string | null>(null);
   const pendingActionIds = useRef<Set<string>>(new Set());
+
   const [likesFilterOpen, setLikesFilterOpen] = useState(false);
   const [likesFilterActive, setLikesFilterActive] = useState(false);
   const [likesPrefs, setLikesPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [discoveryPrefs, setDiscoveryPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
+
+  const [pricingPlans, setPricingPlans] = useState<PricingPlanOption[]>([]);
+  const [selectedPassTier, setSelectedPassTier] = useState<'gold' | 'platinum'>('gold');
+  const [selectedPassDuration, setSelectedPassDuration] = useState<1 | 3 | 30>(1);
   const [upgradeTierOpen, setUpgradeTierOpen] = useState(false);
+  const [upgradeModalTier, setUpgradeModalTier] = useState<MembershipTierKey>('gold');
+  const [upgradeModalDuration, setUpgradeModalDuration] = useState<UnlockDuration>(1);
+  const [upgradePromptReason, setUpgradePromptReason] = useState<string | undefined>(undefined);
+
+  const [boostOpen, setBoostOpen] = useState(false);
+  const [superLikesOpen, setSuperLikesOpen] = useState(false);
+  const [boostCredits, setBoostCredits] = useState(0);
+  const [boostExpiresAt, setBoostExpiresAt] = useState<string | null>(null);
+  const [boostActivating, setBoostActivating] = useState(false);
+  const [boostNotice, setBoostNotice] = useState('');
+  const [nowTs, setNowTs] = useState(0);
+
   const [loading, setLoading] = useState(true);
   const [matchedBanner, setMatchedBanner] = useState<{ matchId: string; name: string } | null>(null);
   const [needsProfileComplete, setNeedsProfileComplete] = useState(false);
@@ -203,10 +281,55 @@ export default function NotificationsPage() {
   const likesUnlocked = verifiedTier === 'gold' || verifiedTier === 'platinum';
   const isAlertsMode = tab === 'alerts';
 
+  const boostActive = Boolean(
+    nowTs > 0 &&
+      boostExpiresAt &&
+      Number.isFinite(new Date(boostExpiresAt).getTime()) &&
+      new Date(boostExpiresAt).getTime() > nowTs
+  );
+  const boostMinutesLeft = boostActive && boostExpiresAt
+    ? Math.max(1, Math.ceil((new Date(boostExpiresAt).getTime() - nowTs) / 60000))
+    : 0;
+
+  useEffect(() => {
+    setNowTs(Date.now());
+  }, []);
+
+  useEffect(() => {
+    if (!boostExpiresAt) return;
+    const expiryMs = new Date(boostExpiresAt).getTime();
+    if (!Number.isFinite(expiryMs) || expiryMs <= Date.now()) return;
+    setNowTs(Date.now());
+    const id = setInterval(() => setNowTs(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, [boostExpiresAt]);
+
   const selectLikesSubTab = useCallback((next: Exclude<LikesTab, 'alerts'>) => {
     setLastLikesTab(next);
     setTab(next);
   }, []);
+
+  const openUpgradeModal = useCallback(
+    (
+      tier: MembershipTierKey = 'gold',
+      duration: UnlockDuration = 1,
+      reason?: string
+    ) => {
+      setUpgradeModalTier(tier);
+      setUpgradeModalDuration(duration);
+      setUpgradePromptReason(reason);
+      setUpgradeTierOpen(true);
+      if (duration === 1 || duration === 3) {
+        void Promise.resolve(
+          createClient().rpc('log_funnel_event', {
+            p_event_type: 'micro_pass_selected',
+            p_meta: { source: 'likes_page', tier, days: duration },
+          })
+        ).catch(() => undefined);
+      }
+    },
+    []
+  );
 
   const load = useCallback(async (silent = false) => {
     if (!silent) {
@@ -227,11 +350,30 @@ export default function NotificationsPage() {
       memberIdRef.current = user.id;
       accessTokenRef.current = session.access_token ?? null;
 
-      const [feedResult, memberSettings, tierResult] = await Promise.all([
+      if (session.access_token) {
+        void fetch('/api/membership/pricing', {
+          headers: { Authorization: 'Bearer ' + session.access_token },
+          cache: 'no-store',
+        })
+          .then(res => (res.ok ? res.json() : null))
+          .then(data => {
+            if (Array.isArray(data?.plans)) {
+              setPricingPlans(data.plans as PricingPlanOption[]);
+            }
+          })
+          .catch(() => undefined);
+      }
+
+      const [feedResult, memberSettings, tierResult, boostWalletResult, myExtraProfile] = await Promise.all([
         supabase.rpc('get_likes_alerts_feed'),
         loadMemberSettings(supabase, user.id).catch(() => null),
         supabase.rpc('get_my_membership_tier'),
+        Promise.resolve(supabase.rpc('get_velo_boost_wallet')).catch(() => ({ data: 0, error: true })),
+        Promise.resolve(
+          supabase.from('profiles').select('avatar_url,boost_expires_at').eq('id', user.id).maybeSingle()
+        ).catch(() => ({ data: null, error: true })),
       ]);
+
       if (feedResult.error) throw feedResult.error;
       if (!feedResult.data) throw new Error('Your likes and alerts are unavailable. Please try again.');
 
@@ -247,6 +389,13 @@ export default function NotificationsPage() {
             ? tierResult.data
             : 'free'
         );
+      }
+      if (!boostWalletResult.error) {
+        setBoostCredits(Math.max(0, Number(boostWalletResult.data ?? 0)));
+      }
+      if (!myExtraProfile.error && myExtraProfile.data) {
+        setMyAvatarUrl(myExtraProfile.data.avatar_url ?? null);
+        setBoostExpiresAt(myExtraProfile.data.boost_expires_at ?? null);
       }
 
       const feed = feedResult.data as {
@@ -282,6 +431,41 @@ export default function NotificationsPage() {
       if (!silent) setLoading(false);
     }
   }, [router]);
+
+  const activateBoost = useCallback(async () => {
+    if (boostActivating) return;
+    setBoostActivating(true);
+    setError('');
+    setBoostNotice('');
+    try {
+      const { data, error: boostError } = await createClient().rpc('activate_profile_boost');
+      if (boostError) throw boostError;
+      const res = data as {
+        boost_expires_at?: string;
+        credits_remaining?: number;
+        already_active?: boolean;
+      } | null;
+      if (res?.boost_expires_at) {
+        setBoostExpiresAt(res.boost_expires_at);
+      }
+      if (typeof res?.credits_remaining === 'number') {
+        setBoostCredits(Math.max(0, res.credits_remaining));
+      } else if (!res?.already_active) {
+        setBoostCredits(curr => Math.max(0, curr - 1));
+      }
+      setNowTs(Date.now());
+      setBoostOpen(false);
+      setBoostNotice(
+        res?.already_active
+          ? 'Your Boost is already active at the top of Discovery.'
+          : 'Boost is live for 30 minutes. Expect fresh likes soon.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not activate Boost.');
+    } finally {
+      setBoostActivating(false);
+    }
+  }, [boostActivating]);
 
   const claimWeeklyReveal = useCallback(async () => {
     if (claimingReveal || likesUnlocked) return;
@@ -397,7 +581,7 @@ export default function NotificationsPage() {
       );
       const msg = e instanceof Error ? e.message : 'Could not confirm this match.';
       if (/daily like limit|velo gold/i.test(msg)) {
-        setUpgradeTierOpen(true);
+        openUpgradeModal('gold', 7, 'Upgrade to VELO Gold for unlimited likes and instant matching.');
       } else if (/complete your profile/i.test(msg)) {
         setNeedsProfileComplete(true);
         setError('Complete your profile before matching back with admirers.');
@@ -493,6 +677,16 @@ export default function NotificationsPage() {
 
   const unreadCount = items.filter(item => !item.read_at).length;
 
+  const getPassPriceLabel = useCallback(
+    (tier: 'gold' | 'platinum', days: 1 | 3 | 30): string => {
+      const plan = pricingPlans.find(item => item.tier === tier);
+      const match = plan?.durations.find(d => d.durationDays === days);
+      if (match?.formatted) return match.formatted;
+      return formatBaseKesPrice(tier, days);
+    },
+    [pricingPlans]
+  );
+
   const visibleLikes = useMemo(() => {
     let base = [...pendingLikes];
     if (likesFilterActive) {
@@ -585,13 +779,30 @@ export default function NotificationsPage() {
     return base;
   }, [likesFilterActive, likesPrefs, myProfile, onlineUsers, pendingLikes, settings.distanceUnit, tab]);
 
+  const spotlightPerson = useMemo(() => {
+    if (!visibleLikes.length) return null;
+    if (!likesUnlocked) {
+      return visibleLikes.find(p => p.is_weekly_reveal) ?? null;
+    }
+    return visibleLikes.find(p => Boolean(p.first_impression)) ?? visibleLikes[0] ?? null;
+  }, [likesUnlocked, visibleLikes]);
+
+  const gridLikes = useMemo(() => {
+    if (!spotlightPerson) return visibleLikes;
+    return visibleLikes.filter(person => person.id !== spotlightPerson.id);
+  }, [spotlightPerson, visibleLikes]);
+
+  const selectedPassOption =
+    FEATURED_PASS_OPTIONS.find(option => option.days === selectedPassDuration) ?? FEATURED_PASS_OPTIONS[0];
+  const selectedPassFormatted = getPassPriceLabel(selectedPassTier, selectedPassDuration);
+
   const headerSubtitle = isAlertsMode
     ? unreadCount > 0
-      ? `${unreadCount} unread ${unreadCount === 1 ? 'update' : 'updates'} from matches & likes`
+      ? `${unreadCount} unread ${unreadCount === 1 ? 'update' : 'updates'} from matches and replies`
       : 'Matches, likes, and replies appear here'
     : pendingLikes.length > 0
       ? `${pendingLikes.length} ${pendingLikes.length === 1 ? 'person' : 'people'} ready to match with you`
-      : 'People who already liked your profile appear here';
+      : 'People who like your profile appear here';
 
   return (
     <div className="member-shell">
@@ -610,31 +821,48 @@ export default function NotificationsPage() {
             <p className="likes-v7-subtitle">{headerSubtitle}</p>
           </div>
 
-          <div className="likes-v7-mode-switch" role="tablist" aria-label="Choose Likes or Activity Alerts">
+          <div className="likes-v8-header-controls">
             <button
               type="button"
-              role="tab"
-              aria-selected={!isAlertsMode}
-              className={`likes-v7-mode-btn${!isAlertsMode ? ' is-active' : ''}`}
-              onClick={() => setTab(lastLikesTab)}
+              className={`likes-v8-boost-trigger tabular-nums${boostActive ? ' is-live' : ''}`}
+              onClick={() => setBoostOpen(true)}
             >
-              <span>Likes</span>
-              {pendingLikes.length > 0 && (
-                <span className="likes-v7-mode-num tabular-nums">{pendingLikes.length}</span>
-              )}
+              <BoltIcon size={14} />
+              <span>
+                {boostActive
+                  ? `Boost · ${boostMinutesLeft}m`
+                  : boostCredits > 0
+                    ? `Boost (${boostCredits})`
+                    : 'Boost'}
+              </span>
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isAlertsMode}
-              className={`likes-v7-mode-btn${isAlertsMode ? ' is-active' : ''}`}
-              onClick={() => setTab('alerts')}
-            >
-              <span>Alerts</span>
-              {unreadCount > 0 && (
-                <span className="likes-v7-mode-num is-accent tabular-nums">{unreadCount}</span>
-              )}
-            </button>
+
+            <div className="likes-v7-mode-switch" role="tablist" aria-label="Choose Likes or Activity Alerts">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!isAlertsMode}
+                className={`likes-v7-mode-btn${!isAlertsMode ? ' is-active' : ''}`}
+                onClick={() => setTab(lastLikesTab)}
+              >
+                <span>Likes</span>
+                {pendingLikes.length > 0 && (
+                  <span className="likes-v7-mode-num tabular-nums">{pendingLikes.length}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isAlertsMode}
+                className={`likes-v7-mode-btn${isAlertsMode ? ' is-active' : ''}`}
+                onClick={() => setTab('alerts')}
+              >
+                <span>Alerts</span>
+                {unreadCount > 0 && (
+                  <span className="likes-v7-mode-num is-accent tabular-nums">{unreadCount}</span>
+                )}
+              </button>
+            </div>
           </div>
         </header>
 
@@ -740,6 +968,12 @@ export default function NotificationsPage() {
           </div>
         )}
 
+        {boostNotice && (
+          <div className="banner-notice" role="status">
+            {boostNotice}
+          </div>
+        )}
+
         {error && (
           <div className="banner-error banner-error-flex" role="alert">
             <span>{error}</span>
@@ -839,61 +1073,266 @@ export default function NotificationsPage() {
             <div className="likes-v7-empty">
               <h2>All quiet for now</h2>
               <p>When someone likes you, matches back, or messages you, updates land right here.</p>
-              <Link className="likes-v7-primary-btn" href="/discover">
-                Discover profiles
-              </Link>
+              <div className="likes-v7-empty-actions">
+                <Link className="likes-v7-primary-btn" href="/discover">
+                  Discover profiles
+                </Link>
+                <button
+                  type="button"
+                  className="likes-v7-control-btn"
+                  onClick={() => (boostCredits > 0 && !boostActive ? void activateBoost() : setBoostOpen(true))}
+                >
+                  <BoltIcon size={14} />
+                  <span>{boostCredits > 0 && !boostActive ? 'Activate Boost' : 'Boost profile'}</span>
+                </button>
+              </div>
             </div>
           )
         ) : visibleLikes.length ? (
           <>
             {!likesUnlocked && pendingLikes.length > 0 && (
-              <section
-                className={`likes-v7-reveal-banner${
-                  weeklyReveal?.available !== false ? ' is-ready' : ''
-                }`}
-                aria-label="Weekly free reveal"
-              >
-                <div className="likes-v7-reveal-text">
-                  <strong>
-                    {weeklyReveal?.available !== false
-                      ? 'Your free weekly reveal is ready'
-                      : 'Weekly free reveal used'}
-                  </strong>
-                  <span>
-                    {weeklyReveal?.available !== false
-                      ? 'Unblur 1 person who liked you right now — no upgrade required.'
-                      : weeklyReveal?.next_available_at
-                        ? `Next free reveal unlocks ${new Date(weeklyReveal.next_available_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}.`
-                        : 'Your revealed admirer is highlighted below.'}
-                  </span>
+              <section className="likes-v8-stage" aria-label="Unlock and weekly reveal options">
+                <div
+                  className={`likes-v8-reveal-panel${
+                    weeklyReveal?.available !== false ? ' is-ready' : ''
+                  }`}
+                >
+                  <div className="likes-v8-reveal-copy">
+                    <span className="likes-v8-kicker">
+                      {weeklyReveal?.available !== false ? 'Free weekly reveal' : 'Weekly reveal'}
+                    </span>
+                    <h2>
+                      {weeklyReveal?.available !== false
+                        ? 'Unblur 1 admirer right now'
+                        : 'Your weekly reveal is active'}
+                    </h2>
+                    <p>
+                      {weeklyReveal?.available !== false
+                        ? 'See their full profile, photos, and decide before choosing any pass.'
+                        : weeklyReveal?.next_available_at
+                          ? `Next free reveal unlocks ${new Date(weeklyReveal.next_available_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}. Or unlock all ${pendingLikes.length} instantly.`
+                          : `Unlock all ${pendingLikes.length} admirers whenever you are ready.`}
+                    </p>
+                  </div>
+
+                  <div className="likes-v8-reveal-actions">
+                    {weeklyReveal?.available !== false ? (
+                      <button
+                        type="button"
+                        className="likes-v7-reveal-cta"
+                        disabled={claimingReveal}
+                        onClick={() => void claimWeeklyReveal()}
+                      >
+                        {claimingReveal ? 'Revealing…' : 'Reveal 1 free'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="likes-v7-control-btn"
+                        onClick={() => (boostCredits > 0 && !boostActive ? void activateBoost() : setBoostOpen(true))}
+                      >
+                        <BoltIcon size={14} />
+                        <span>{boostActive ? `Boost · ${boostMinutesLeft}m left` : 'Boost visibility'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-                {weeklyReveal?.available !== false ? (
+
+                <div className="likes-v8-unlock-panel">
+                  <div className="likes-v8-unlock-head">
+                    <div>
+                      <span className="likes-v8-gold-kicker">
+                        {selectedPassTier === 'platinum' ? 'VELO Platinum' : 'VELO Gold'}
+                      </span>
+                      <h2 className="tabular-nums">
+                        Unlock all {pendingLikes.length}{' '}
+                        {pendingLikes.length === 1 ? 'admirer' : 'admirers'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="likes-v8-tier-toggle"
+                      onClick={() =>
+                        setSelectedPassTier(curr => (curr === 'gold' ? 'platinum' : 'gold'))
+                      }
+                    >
+                      {selectedPassTier === 'gold' ? 'Try Platinum' : 'Switch to Gold'}
+                    </button>
+                  </div>
+
+                  <div className="likes-v8-pass-grid" role="radiogroup" aria-label="Choose unlock pass duration">
+                    {FEATURED_PASS_OPTIONS.map(option => {
+                      const active = selectedPassDuration === option.days;
+                      const formattedPrice = getPassPriceLabel(selectedPassTier, option.days);
+                      return (
+                        <button
+                          key={option.days}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={`likes-v8-pass-option${active ? ' is-selected' : ''}`}
+                          onClick={() => setSelectedPassDuration(option.days)}
+                        >
+                          <span className="likes-v8-pass-hint">{option.hint}</span>
+                          <strong className="likes-v8-pass-name">{option.label}</strong>
+                          <span className="likes-v8-pass-price tabular-nums">{formattedPrice}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <button
                     type="button"
-                    className="likes-v7-reveal-cta"
-                    disabled={claimingReveal}
-                    onClick={() => void claimWeeklyReveal()}
+                    className="likes-v8-unlock-cta tabular-nums"
+                    onClick={() =>
+                      openUpgradeModal(
+                        selectedPassTier,
+                        selectedPassDuration,
+                        `Unlock all ${pendingLikes.length} people who liked you with ${selectedPassOption.label}.`
+                      )
+                    }
                   >
-                    {claimingReveal ? 'Revealing…' : 'Reveal 1 free'}
+                    Unlock now · {selectedPassOption.label} ({selectedPassFormatted})
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="likes-v7-reveal-upgrade"
-                    onClick={() => setUpgradeTierOpen(true)}
-                  >
-                    Unlock all likes
-                  </button>
-                )}
+                  <p className="likes-v8-pay-note">
+                    Instant match access · Pay with M-Pesa, card, or Airtel Money
+                  </p>
+                </div>
               </section>
             )}
 
-            {visibleLikes.length > 0 && (
+            {spotlightPerson && (
+              <section className="likes-v7-spotlight" aria-label="Featured admirer">
+                {(() => {
+                  const firstName = spotlightPerson.display_name?.split(' ')[0] || 'Member';
+                  const hasAvatar = Boolean(spotlightPerson.avatar_url && !brokenImages[spotlightPerson.id]);
+                  const canShowRealtime =
+                    Boolean(spotlightPerson.last_active_at) && onlineUsers.has(spotlightPerson.id);
+                  const presence = formatPresenceStatus(spotlightPerson.last_active_at, canShowRealtime);
+                  const distanceLabel = formatLikedDistance(
+                    spotlightPerson.distance_km,
+                    settings.distanceUnit
+                  );
+                  const likedAgo = formatRelativeLikeDate(spotlightPerson.liked_at);
+                  const metaParts = [
+                    spotlightPerson.city || null,
+                    distanceLabel,
+                    likedAgo ? `Liked ${likedAgo}` : null,
+                  ].filter(Boolean);
+
+                  return (
+                    <article className="likes-v7-spotlight-card">
+                      <div
+                        className="likes-v7-spotlight-media"
+                        onClick={() => setDetailMember(spotlightPerson)}
+                      >
+                        {hasAvatar && spotlightPerson.avatar_url ? (
+                          <Image
+                            unoptimized={!isOptimizableImageUrl(spotlightPerson.avatar_url)}
+                            width={900}
+                            height={1125}
+                            src={spotlightPerson.avatar_url}
+                            alt={`${firstName}${spotlightPerson.age ? `, ${spotlightPerson.age}` : ''}`}
+                            className="likes-v7-media-img"
+                            priority
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenImages(current => ({ ...current, [spotlightPerson.id]: true }))
+                            }
+                          />
+                        ) : (
+                          <div className="likes-v7-media-monogram" aria-hidden="true">
+                            <span>{firstName.slice(0, 1).toUpperCase()}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="likes-v7-spotlight-body">
+                        <div className="likes-v7-spotlight-kicker">
+                          <span>
+                            {spotlightPerson.is_weekly_reveal && !likesUnlocked
+                              ? 'Free weekly reveal'
+                              : spotlightPerson.first_impression
+                                ? 'First Impression note'
+                                : 'Featured admirer'}
+                          </span>
+                          {presence.label && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className={presence.isOnline ? 'likes-v7-online-text' : undefined}>
+                                {presence.label}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="likes-v7-spotlight-name"
+                          onClick={() => setDetailMember(spotlightPerson)}
+                        >
+                          <span className="tabular-nums">
+                            {firstName}
+                            {spotlightPerson.age ? `, ${spotlightPerson.age}` : ''}
+                          </span>
+                          {spotlightPerson.is_verified && <VerifiedBadgeIcon />}
+                        </button>
+
+                        {metaParts.length > 0 && (
+                          <p className="likes-v7-meta-line tabular-nums">{metaParts.join(' · ')}</p>
+                        )}
+
+                        {spotlightPerson.first_impression && (
+                          <blockquote className="likes-v7-quote">
+                            {spotlightPerson.first_impression_context && (
+                              <cite>{spotlightPerson.first_impression_context}</cite>
+                            )}
+                            <p>“{spotlightPerson.first_impression}”</p>
+                          </blockquote>
+                        )}
+
+                        {!spotlightPerson.first_impression && spotlightPerson.bio && (
+                          <p className="likes-v7-bio-snippet">{spotlightPerson.bio}</p>
+                        )}
+
+                        {spotlightPerson.profile_extras?.relationshipGoal && (
+                          <p className="likes-v7-intent-line">
+                            Looking for {spotlightPerson.profile_extras.relationshipGoal.toLowerCase()}
+                          </p>
+                        )}
+
+                        <div className="likes-v7-spotlight-actions">
+                          <button
+                            type="button"
+                            className="likes-v7-btn-pass"
+                            onClick={() => void passLike(spotlightPerson.id)}
+                          >
+                            <PassIcon />
+                            <span>Pass</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="likes-v7-btn-match"
+                            onClick={() => void matchBack(spotlightPerson)}
+                          >
+                            <HeartIcon size={16} />
+                            <span>Match back</span>
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })()}
+              </section>
+            )}
+
+            {gridLikes.length > 0 && (
               <section
-                className="likes-v7-grid"
+                className={`likes-v7-grid${gridLikes.length === 1 ? ' is-single' : ''}`}
                 aria-label="More people who liked you"
               >
-                {visibleLikes.map(person => {
+                {gridLikes.map((person, index) => {
                   const cardUnlocked = likesUnlocked || Boolean(person.is_weekly_reveal);
                   const canShowRealtime =
                     Boolean(person.last_active_at) && onlineUsers.has(person.id);
@@ -904,16 +1343,11 @@ export default function NotificationsPage() {
                     person.distance_km,
                     settings.distanceUnit
                   );
-                  const unlockedMeta = [
-                    person.city || null,
-                    distanceLabel,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || 'Nearby';
-                  const lockedMeta =
-                    [person.profile_extras?.relationshipGoal || null, distanceLabel || person.city || null]
-                      .filter(Boolean)
-                      .join(' · ') || 'Nearby admirer';
+                  const likedAgo = formatRelativeLikeDate(person.liked_at);
+                  const unlockedMeta =
+                    [person.city || null, distanceLabel].filter(Boolean).join(' · ') || 'Nearby';
+                  const lockedTone = `is-tone-${index % 4}`;
+                  const lockedMeta = likedAgo ? `Liked ${likedAgo} · Tap to unlock` : 'Tap to unlock';
 
                   return (
                     <article
@@ -923,7 +1357,13 @@ export default function NotificationsPage() {
                       <div
                         className="likes-v7-card-media"
                         onClick={() =>
-                          cardUnlocked ? setDetailMember(person) : setUpgradeTierOpen(true)
+                          cardUnlocked
+                            ? setDetailMember(person)
+                            : openUpgradeModal(
+                                selectedPassTier,
+                                selectedPassDuration,
+                                `Reveal this admirer and all ${pendingLikes.length} pending likes right away.`
+                              )
                         }
                       >
                         {hasAvatar && person.avatar_url ? (
@@ -947,7 +1387,7 @@ export default function NotificationsPage() {
                           />
                         ) : (
                           <div
-                            className={`likes-v7-media-monogram${!cardUnlocked ? ' is-locked' : ''}`}
+                            className={`likes-v7-media-monogram${!cardUnlocked ? ` is-locked ${lockedTone}` : ''}`}
                             aria-hidden="true"
                           >
                             {cardUnlocked && <span>{firstName.slice(0, 1).toUpperCase()}</span>}
@@ -959,7 +1399,9 @@ export default function NotificationsPage() {
                             <span className="likes-v7-lock-circle">
                               <LockIcon />
                             </span>
-                            <span className="likes-v7-lock-caption">Unlock</span>
+                            <span className="likes-v7-lock-caption">
+                              {selectedPassOption.label} · {selectedPassFormatted}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -1016,12 +1458,16 @@ export default function NotificationsPage() {
                           <button
                             type="button"
                             className="likes-v7-locked-info"
-                            onClick={() => setUpgradeTierOpen(true)}
+                            onClick={() =>
+                              openUpgradeModal(
+                                selectedPassTier,
+                                selectedPassDuration,
+                                `See who liked ${likedAgo || 'you recently'} and unlock every admirer.`
+                              )
+                            }
                           >
-                            <strong className="tabular-nums">
-                              {person.age ? `Someone, ${person.age}` : 'New admirer'}
-                            </strong>
-                            <span>{lockedMeta}</span>
+                            <strong>New admirer</strong>
+                            <span className="tabular-nums">{lockedMeta}</span>
                           </button>
                         )}
                       </div>
@@ -1031,14 +1477,64 @@ export default function NotificationsPage() {
               </section>
             )}
 
+            <section className="likes-v8-momentum" aria-label="Increase your matches">
+              <div className="likes-v8-momentum-copy">
+                <strong>
+                  {boostActive
+                    ? `Boost active now (${boostMinutesLeft}m remaining)`
+                    : 'Get seen by more people tonight'}
+                </strong>
+                <span>
+                  {boostActive
+                    ? 'Your profile is prioritized in nearby Discovery decks right now.'
+                    : boostCredits > 0
+                      ? `You have ${boostCredits} Boost credit${boostCredits === 1 ? '' : 's'} ready to place you near the top of Discovery.`
+                      : 'Activate a 30-minute Boost to move to the front of nearby decks or send Super Likes to stand out.'}
+                </span>
+              </div>
+              <div className="likes-v8-momentum-actions">
+                <button
+                  type="button"
+                  className="likes-v7-control-btn"
+                  disabled={boostActivating}
+                  onClick={() =>
+                    boostCredits > 0 && !boostActive ? void activateBoost() : setBoostOpen(true)
+                  }
+                >
+                  <BoltIcon size={14} />
+                  <span>
+                    {boostActive
+                      ? 'Boost status'
+                      : boostCredits > 0
+                        ? 'Activate Boost'
+                        : 'Get Boosts'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="likes-v7-control-btn"
+                  onClick={() => setSuperLikesOpen(true)}
+                >
+                  <StarIcon size={14} />
+                  <span>Super Likes</span>
+                </button>
+              </div>
+            </section>
+
             <footer className="likes-v7-footer">
               {!likesUnlocked && (
                 <button
                   type="button"
-                  className="likes-v7-primary-btn"
-                  onClick={() => setUpgradeTierOpen(true)}
+                  className="likes-v7-primary-btn tabular-nums"
+                  onClick={() =>
+                    openUpgradeModal(
+                      selectedPassTier,
+                      selectedPassDuration,
+                      `See all ${pendingLikes.length} admirers right away with ${selectedPassOption.label}.`
+                    )
+                  }
                 >
-                  See everyone who likes you · 24h Pass
+                  Unlock all likes · {selectedPassOption.label} ({selectedPassFormatted})
                 </button>
               )}
               <Link className="likes-v7-footer-link" href="/discover">
@@ -1056,7 +1552,7 @@ export default function NotificationsPage() {
             <p>
               {(tab === 'type' || likesFilterActive) && pendingLikes.length > 0
                 ? 'Reset your Likes filters to view everyone who already liked your profile.'
-                : 'When someone likes you, they appear here — and you unlock 1 free reveal every week.'}
+                : 'Boost your profile to appear near the front of nearby Discovery decks and attract likes faster.'}
             </p>
             <div className="likes-v7-empty-actions">
               {likesFilterActive && (
@@ -1071,7 +1567,21 @@ export default function NotificationsPage() {
                   Clear filters
                 </button>
               )}
-              <Link className="likes-v7-primary-btn" href="/discover">
+              <button
+                type="button"
+                className="likes-v7-primary-btn"
+                disabled={boostActivating}
+                onClick={() =>
+                  boostCredits > 0 && !boostActive ? void activateBoost() : setBoostOpen(true)
+                }
+              >
+                {boostActive
+                  ? `Boost active (${boostMinutesLeft}m left)`
+                  : boostCredits > 0
+                    ? `Activate 30-min Boost (${boostCredits} left)`
+                    : 'Boost profile now'}
+              </button>
+              <Link className="likes-v7-control-btn" href="/discover">
                 Discover profiles
               </Link>
             </div>
@@ -1108,8 +1618,46 @@ export default function NotificationsPage() {
 
         {upgradeTierOpen && (
           <TierPerksSheet
-            initialTier="gold"
+            initialTier={upgradeModalTier}
+            initialDuration={upgradeModalDuration}
+            promptReason={upgradePromptReason}
+            onPurchaseSuccess={() => {
+              void load(false);
+            }}
             onClose={() => setUpgradeTierOpen(false)}
+          />
+        )}
+
+        {boostOpen && (
+          <BoostSheet
+            boostActive={boostActive}
+            boostCredits={boostCredits}
+            boostExpiresAt={boostExpiresAt}
+            activating={boostActivating}
+            onActivateBoost={activateBoost}
+            onBoostCreditsChange={setBoostCredits}
+            avatarUrl={myAvatarUrl ?? undefined}
+            onOpenGold={() => {
+              setBoostOpen(false);
+              openUpgradeModal('gold', 30, '1 Month VELO Gold includes 1 free Boost every month.');
+            }}
+            onPurchaseSuccess={() => {
+              void load(true);
+            }}
+            onClose={() => setBoostOpen(false)}
+          />
+        )}
+
+        {superLikesOpen && (
+          <SuperLikesSheet
+            onOpenGold={() => {
+              setSuperLikesOpen(false);
+              openUpgradeModal('gold', 7, 'VELO Gold includes 2 free Super Likes every week.');
+            }}
+            onPurchaseSuccess={() => {
+              void load(true);
+            }}
+            onClose={() => setSuperLikesOpen(false)}
           />
         )}
       </main>
