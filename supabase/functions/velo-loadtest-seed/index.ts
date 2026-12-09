@@ -16,7 +16,20 @@ const US = [["New York","US",40.7128,-74.0060],["Los Angeles","US",34.0522,-118.
 const GB = [["London","GB",51.5072,-0.1276],["Manchester","GB",53.4808,-2.2426],["Birmingham","GB",52.4862,-1.8904],["Leeds","GB",53.8008,-1.5491],["Bristol","GB",51.4545,-2.5879],["Glasgow","GB",55.8642,-4.2518]];
 const OTHER = [["Lagos","NG",6.5244,3.3792,100],["Johannesburg","ZA",-26.2041,28.0473,80],["Toronto","CA",43.6532,-79.3832,80],["Sydney","AU",-33.8688,151.2093,70],["Mumbai","IN",19.0760,72.8777,70],["Berlin","DE",52.5200,13.4050,50],["Paris","FR",48.8566,2.3522,50],["Dubai","AE",25.2048,55.2708,50],["Accra","GH",5.6037,-0.1870,50]];
 function pick<T>(a:T[]):T { return a[Math.floor(Math.random()*a.length)]; }
-function birthDate() { const age=18+Math.floor(Math.random()*39); const now=new Date(); return new Date(Date.UTC(now.getUTCFullYear()-age,Math.floor(Math.random()*12),1+Math.floor(Math.random()*27))).toISOString().slice(0,10); }
+function birthDate() {
+  // Weighted distribution: 75% ages 22–35, 15% ages 18–21, 10% ages 36–45.
+  const roll = Math.random();
+  const age = roll < 0.75
+    ? 22 + Math.floor(Math.random() * 14)
+    : roll < 0.90
+      ? 18 + Math.floor(Math.random() * 4)
+      : 36 + Math.floor(Math.random() * 10);
+  // Use today's UTC date minus whole years; avoid randomly selecting a future birthday.
+  const dob = new Date();
+  dob.setUTCHours(12, 0, 0, 0);
+  dob.setUTCFullYear(dob.getUTCFullYear() - age);
+  return dob.toISOString().slice(0, 10);
+}
 function makeProfile(i:number, place:any) {
   const gender=pick(["woman","man","woman","man","non-binary"]);
   const name=pick(first)+" "+pick(last);
