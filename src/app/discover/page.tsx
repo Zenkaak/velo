@@ -26,6 +26,7 @@ import { isOptimizableImageUrl } from '@/lib/image-optimize';
 import { triggerPushNotification } from '@/lib/push-client';
 import { getPostSignOutPath } from '@/lib/pwa-install';
 import { applyAppearanceTheme } from '@/lib/theme';
+import { formatAudioCaptureError, requestMicrophoneStream } from '@/lib/audio-capture';
 const OnboardingWizard = dynamic(() => import('@/components/OnboardingWizard'), { ssr: false });
 import type { DoubleDateCrewData } from '@/components/SwipeExtrasModals';
 const BoostSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.BoostSheet), { ssr: false });
@@ -1395,6 +1396,11 @@ function DiscoverContent() {
         return;
       }
 
+      if (voiceAudioRef.current) {
+        voiceAudioRef.current.pause();
+        voiceAudioRef.current = null;
+        setVoicePlayingId(null);
+      }
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         setSpeedDateError('Audio Speed Dates require microphone access in your browser.');
         setSpeedDateStage('ended');
@@ -1402,7 +1408,7 @@ function DiscoverContent() {
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        const stream = await requestMicrophoneStream({ video: false });
         if (speedDateActiveMatchRef.current !== matchId) {
           stream.getTracks().forEach(t => t.stop());
           return;
@@ -1597,7 +1603,9 @@ function DiscoverContent() {
             }
           });
       } catch (e) {
-        setSpeedDateError(e instanceof Error ? e.message : 'Microphone unavailable for Audio Speed Date.');
+        setSpeedDateError(
+          formatAudioCaptureError(e, 'Microphone unavailable for Audio Speed Date.')
+        );
         endSpeedDateCall(false);
       }
     },

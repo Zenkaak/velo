@@ -43,6 +43,7 @@ import {
   type MessageSafetyTip,
 } from '@/lib/safety-filter';
 import { formatPresenceStatus, useOnlineUsers } from '@/lib/presence';
+import { formatAudioCaptureError, requestMicrophoneStream } from '@/lib/audio-capture';
 import { isDeviceOffline } from '@/lib/pwa-install';
 
 type QueuedChatMessage = {
@@ -802,8 +803,11 @@ export default function ConversationPage() {
     setError('');
     setNotice('');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach(track => track.stop());
+        localStreamRef.current = null;
+      }
+      const stream = await requestMicrophoneStream({
         video: nextType === 'video' ? { facingMode: 'user' } : false,
       });
       const callId =
@@ -873,9 +877,10 @@ export default function ConversationPage() {
     } catch (e) {
       cleanupCallResources();
       setError(
-        e instanceof Error
-          ? e.message
-          : 'Microphone or camera permission is needed to start a Vibe Check call.'
+        formatAudioCaptureError(
+          e,
+          'Microphone or camera permission is needed to start a Vibe Check call.'
+        )
       );
     }
   }
@@ -890,8 +895,11 @@ export default function ConversationPage() {
     setError('');
     setNotice('');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach(track => track.stop());
+        localStreamRef.current = null;
+      }
+      const stream = await requestMicrophoneStream({
         video: invite.callType === 'video' ? { facingMode: 'user' } : false,
       });
       localStreamRef.current = stream;
@@ -925,9 +933,10 @@ export default function ConversationPage() {
     } catch (e) {
       cleanupCallResources();
       setError(
-        e instanceof Error
-          ? e.message
-          : 'Could not access microphone or camera for this Vibe Check.'
+        formatAudioCaptureError(
+          e,
+          'Could not access microphone or camera for this Vibe Check.'
+        )
       );
     }
   }

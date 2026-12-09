@@ -3648,7 +3648,7 @@ export function TierPerksSheet({
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify({ tier, durationDays: duration, phoneNumber }),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not start M-Pesa checkout.');
       if (!data.checkoutRequestId) throw new Error('Safaricom did not return a transaction tracking ID.');
       setMpesaCheckoutRequestId(String(data.checkoutRequestId));
@@ -3674,7 +3674,7 @@ export function TierPerksSheet({
           headers: { Authorization: 'Bearer ' + token },
           cache: 'no-store',
         });
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'Could not check payment status.');
 
         if (stopped) return;
@@ -3731,7 +3731,7 @@ export function TierPerksSheet({
           autoRenew: method === 'card' ? autoRenew : false,
         }),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not start Paystack checkout.');
       if (method === 'card') {
         if (!data.authorizationUrl) throw new Error('Paystack did not return a card checkout link.');
@@ -3762,7 +3762,7 @@ export function TierPerksSheet({
           headers: { Authorization: 'Bearer ' + token },
           cache: 'no-store',
         });
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         if (!stopped && response.ok && data.status === 'succeeded') {
           setPaystackStatus('succeeded');
           setPaystackMessage('Payment confirmed. Your membership is now active.');

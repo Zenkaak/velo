@@ -10,6 +10,14 @@ import {
   isMembershipDuration,
   isMembershipTier,
 } from '@/lib/pricing';
+import {
+  createAddonIntent,
+  createBoostIntentWithFallback,
+  createMembershipIntentWithFallback,
+  createSuperLikeIntentWithFallback,
+  formatIntentRpcError,
+  type IntentRpcError,
+} from '@/lib/payment-intents-server';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
@@ -129,7 +137,6 @@ export async function POST(request: NextRequest) {
         : isWeekendBundle
           ? WEEKEND_BUNDLE_AMOUNT_MINOR
           : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '1' | '3' | '7' | '30' | '180'];
-  const amountKes = Math.round(amountMinor / 100);
   const refPrefix = isBoosts
     ? 'BOOST_'
     : isSuperLikes
@@ -144,49 +151,74 @@ export async function POST(request: NextRequest) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { error: intentError } = isBoosts
-    ? await admin.rpc('create_velo_boost_payment_intent', {
-        p_user_id: user.id,
-        p_reference: reference,
-        p_provider: 'mpesa_daraja',
-        p_customer_phone: phone,
-        p_boost_count: boostCount,
-        p_amount_minor: amountMinor,
-        p_ppp_tier: 'standard',
-      })
-    : isSuperLikes
-      ? await admin.rpc('create_velo_super_like_payment_intent', {
-          p_user_id: user.id,
-          p_reference: reference,
-          p_provider: 'mpesa_daraja',
-          p_customer_phone: phone,
-          p_super_likes_count: superLikesCount,
-          p_amount_minor: amountMinor,
-          p_ppp_tier: 'standard',
-        })
-      : isFirstImpressions || isWeekendBundle
-        ? await admin.rpc('create_velo_addon_payment_intent', {
-            p_user_id: user.id,
-            p_reference: reference,
-            p_provider: 'mpesa_daraja',
-            p_tier: tier,
-            p_count: isFirstImpressions ? firstImpressionsCount : 1,
-            p_customer_phone: phone,
-            p_amount_minor: amountMinor,
-            p_ppp_tier: 'standard',
-          })
-        : await admin.rpc('create_velo_daraja_payment_intent', {
-            p_user_id: user.id,
-            p_reference: reference,
-            p_tier: tier,
-            p_amount_minor: amountMinor,
-            p_duration_days: durationDays,
-            p_customer_phone: phone,
-          });
-  if (intentError) {
-    console.error('VELO Daraja intent creation failed', intentError.message);
-    return NextResponse.json({ error: 'Could not start M-Pesa checkout.' }, { status: 500 });
+  let intentError: IntentRpcError | null = null;
+  let finalAmountMinor = amountMinor;
+
+  if (isBoosts) {
+    const res = await createBoostIntentWithFallback(admin, {
+      userId: user.id,
+      reference,
+      provider: 'mpesa_daraja',
+      customerPhone: phone,
+      boostCount,
+      amountMinor,
+      pppTier: 'standard',
+    });
+    intentError = res.error;
+    finalAmountMinor = res.effectiveAmountMinor;
+  } else if (isSuperLikes) {
+    const res = await createSuperLikeIntentWithFallback(admin, {
+      userId: user.id,
+      reference,
+      provider: 'mpesa_daraja',
+      customerPhone: phone,
+      superLikesCount,
+      amountMinor,
+      pppTier: 'standard',
+    });
+    intentError = res.error;
+    finalAmountMinor = res.effectiveAmountMinor;
+  } else if (isFirstImpressions || isWeekendBundle) {
+    const res = await createAddonIntent(admin, {
+      userId: user.id,
+      reference,
+      provider: 'mpesa_daraja',
+      tier: isFirstImpressions ? 'first_impressions' : 'weekend_bundle',
+      count: isFirstImpressions ? firstImpressionsCount : 1,
+      customerPhone: phone,
+      amountMinor,
+      pppTier: 'standard',
+    });
+    intentError = res.error;
+  } else {
+    const res = await createMembershipIntentWithFallback(admin, {
+      userId: user.id,
+      reference,
+      provider: 'mpesa_daraja',
+      tier: String(tier),
+      amountMinor,
+      durationDays: Number(durationDays),
+      customerPhone: phone,
+    });
+    intentError = res.error;
   }
+
+  if (intentError) {
+    console.error('VELO Daraja intent creation failed', {
+      code: intentError.code || null,
+      message: intentError.message,
+      tier,
+      durationDays: durationDays ?? null,
+    });
+    const mapped = formatIntentRpcError(intentError, {
+      provider: 'mpesa_daraja',
+      tier: String(tier),
+      durationDays,
+    });
+    return NextResponse.json({ error: mapped.message }, { status: mapped.status });
+  }
+
+  const effectiveAmountKes = Math.round(finalAmountMinor / 100);
 
   try {
     const accessToken = await getAccessToken(consumerKey, consumerSecret, baseUrl);
@@ -207,7 +239,7 @@ export async function POST(request: NextRequest) {
         Password: password,
         Timestamp: timestamp,
         TransactionType: 'CustomerBuyGoodsOnline',
-        Amount: amountKes,
+        Amount: effectiveAmountKes,
         PartyA: phone,
         PartyB: tillNumber,
         PhoneNumber: phone,
@@ -249,7 +281,7 @@ export async function POST(request: NextRequest) {
       provider: 'mpesa_daraja',
       reference,
       checkoutRequestId: result.CheckoutRequestID,
-      amount: amountKes,
+      amount: effectiveAmountKes,
       currency: 'KES',
       message: 'A payment prompt has been sent to your phone. Enter your M-Pesa PIN to complete your request.',
     });

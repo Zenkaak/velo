@@ -54,6 +54,18 @@ type Actor = {
   avatar_url: string | null;
 };
 
+type GroupedAlert = {
+  key: string;
+  notification_type: string;
+  actor_id: string | null;
+  match_id: string | null;
+  actor?: Actor;
+  latestCreatedAt: string;
+  ids: string[];
+  unreadIds: string[];
+  count: number;
+};
+
 type LikedByMember = MemberProfileModalData & {
   age: number | null;
   gender: string | null;
@@ -813,6 +825,42 @@ export default function NotificationsPage() {
     FEATURED_PASS_OPTIONS.find(option => option.days === selectedPassDuration) ?? FEATURED_PASS_OPTIONS[0];
   const selectedPassFormatted = getPassPriceLabel(selectedPassTier, selectedPassDuration);
 
+  const groupedAlerts = useMemo<GroupedAlert[]>(() => {
+    const groups = new Map<string, GroupedAlert>();
+    const sorted = [...items].sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+    for (const item of sorted) {
+      const groupKey = item.actor_id
+        ? `${item.notification_type}::${item.actor_id}`
+        : `${item.notification_type}::single::${item.id}`;
+      const existing = groups.get(groupKey);
+      if (!existing) {
+        groups.set(groupKey, {
+          key: groupKey,
+          notification_type: item.notification_type,
+          actor_id: item.actor_id,
+          match_id: item.match_id ?? null,
+          actor: item.actor_id ? actors[item.actor_id] : undefined,
+          latestCreatedAt: item.created_at,
+          ids: [item.id],
+          unreadIds: item.read_at ? [] : [item.id],
+          count: 1,
+        });
+      } else {
+        existing.ids.push(item.id);
+        existing.count += 1;
+        if (!item.read_at) {
+          existing.unreadIds.push(item.id);
+        }
+        if (!existing.match_id && item.match_id) {
+          existing.match_id = item.match_id;
+        }
+      }
+    }
+    return Array.from(groups.values());
+  }, [actors, items]);
+
   const headerSubtitle = isAlertsMode
     ? unreadCount > 0
       ? `${unreadCount} unread ${unreadCount === 1 ? 'update' : 'updates'} from matches and replies`
@@ -1043,82 +1091,111 @@ export default function NotificationsPage() {
         {loading ? (
           isAlertsMode ? <AlertsListSkeleton count={5} /> : <LikesGridSkeleton count={4} />
         ) : isAlertsMode ? (
-          items.length ? (
+          groupedAlerts.length ? (
             <section className="likes-v7-alerts-card" aria-label="Activity notifications">
-              {items.map(item => {
-                const actor = item.actor_id ? actors[item.actor_id] : undefined;
-                const isUnread = !item.read_at;
+              {groupedAlerts.map(group => {
+                const actor = group.actor;
+                const isUnread = group.unreadIds.length > 0;
+                const actorName = actor?.display_name ?? 'Someone';
+                const href =
+                  group.notification_type === 'new_match'
+                    ? '/matches'
+                    : group.notification_type === 'new_like'
+                      ? '/notifications'
+                      : `/messages/${group.match_id}`;
+
+                const titleText =
+                  group.notification_type === 'new_match'
+                    ? `You and ${actorName} matched`
+                    : group.notification_type === 'new_like'
+                      ? actor?.display_name
+                        ? `${actor.display_name} liked your profile`
+                        : 'Someone liked your profile'
+                      : group.count > 1
+                        ? `${actorName} sent ${group.count} messages`
+                        : `${actorName} sent a message`;
+
+                const subtitleText =
+                  group.notification_type === 'new_match'
+                    ? 'Your private chat is open now.'
+                    : group.notification_type === 'new_like'
+                      ? actor?.display_name
+                        ? 'Review their profile in Likes.'
+                        : 'Open Likes to view this admirer.'
+                      : isUnread && group.unreadIds.length > 1
+                        ? `${group.unreadIds.length} new messages · Open chat to reply.`
+                        : 'Open your conversation to reply.';
+
                 return (
                   <Link
-                    key={item.id}
-                    href={
-                      item.notification_type === 'new_match'
-                        ? '/matches'
-                        : item.notification_type === 'new_like'
-                          ? '/notifications'
-                          : `/messages/${item.match_id}`
-                    }
+                    key={group.key}
+                    href={href}
                     className={`likes-v7-alert-row${isUnread ? ' is-unread' : ''}`}
                     onClick={() => {
-                      if (item.notification_type === 'new_like') setTab(lastLikesTab);
-                      if (!item.read_at) {
+                      if (group.notification_type === 'new_like') setTab(lastLikesTab);
+                      if (group.unreadIds.length > 0) {
+                        const nowIso = new Date().toISOString();
+                        const unreadSet = new Set(group.unreadIds);
+                        setItems(curr =>
+                          curr.map(row =>
+                            unreadSet.has(row.id) ? { ...row, read_at: row.read_at ?? nowIso } : row
+                          )
+                        );
                         void createClient()
                           .from('notifications')
-                          .update({ read_at: new Date().toISOString() })
-                          .eq('id', item.id);
+                          .update({ read_at: nowIso })
+                          .in('id', group.unreadIds);
                       }
                     }}
                   >
-                    <div className="likes-v7-alert-avatar">
-                      {actor?.avatar_url && item.actor_id && !brokenImages[item.actor_id] ? (
-                        <Image
-                          unoptimized={!isOptimizableImageUrl(actor.avatar_url)}
-                          width={120}
-                          height={120}
-                          src={actor.avatar_url}
-                          alt=""
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            item.actor_id &&
-                            setBrokenImages(current => ({ ...current, [item.actor_id!]: true }))
-                          }
-                        />
-                      ) : (
-                        <span>{actor?.display_name?.slice(0, 1).toUpperCase() ?? 'V'}</span>
+                    <div className="likes-v7-alert-avatar-wrap">
+                      <div className="likes-v7-alert-avatar">
+                        {actor?.avatar_url && group.actor_id && !brokenImages[group.actor_id] ? (
+                          <Image
+                            unoptimized={!isOptimizableImageUrl(actor.avatar_url)}
+                            width={120}
+                            height={120}
+                            src={actor.avatar_url}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              group.actor_id &&
+                              setBrokenImages(current => ({ ...current, [group.actor_id!]: true }))
+                            }
+                          />
+                        ) : (
+                          <span>{actor?.display_name?.slice(0, 1).toUpperCase() ?? 'V'}</span>
+                        )}
+                      </div>
+                      {group.count > 1 && (
+                        <span
+                          className="likes-v7-alert-cart-badge tabular-nums"
+                          aria-label={`${group.count} notifications from ${actorName}`}
+                        >
+                          {group.count > 99 ? '99+' : group.count}
+                        </span>
                       )}
                     </div>
 
                     <div className="likes-v7-alert-copy">
-                      <strong>
-                        {item.notification_type === 'new_match'
-                          ? `You and ${actor?.display_name ?? 'someone'} matched`
-                          : item.notification_type === 'new_like'
-                            ? actor?.display_name
-                              ? `${actor.display_name} liked your profile`
-                              : 'Someone liked your profile'
-                            : `${actor?.display_name ?? 'Someone'} sent a message`}
-                      </strong>
-                      <span>
-                        {item.notification_type === 'new_match'
-                          ? 'Your private chat is open now.'
-                          : item.notification_type === 'new_like'
-                            ? actor?.display_name
-                              ? 'Review their profile in Likes.'
-                              : 'Open Likes to view this admirer.'
-                            : 'Open your conversation to reply.'}
-                      </span>
+                      <strong>{titleText}</strong>
+                      <span>{subtitleText}</span>
                     </div>
 
                     <div className="likes-v7-alert-meta">
-                      <time dateTime={item.created_at} className="tabular-nums">
-                        {new Date(item.created_at).toLocaleDateString([], {
+                      <time dateTime={group.latestCreatedAt} className="tabular-nums">
+                        {new Date(group.latestCreatedAt).toLocaleDateString([], {
                           month: 'short',
                           day: 'numeric',
                         })}
                       </time>
-                      {isUnread && <span className="likes-v7-unread-label">New</span>}
+                      {isUnread && (
+                        <span className="likes-v7-unread-label tabular-nums">
+                          {group.unreadIds.length > 1 ? `${group.unreadIds.length} new` : 'New'}
+                        </span>
+                      )}
                     </div>
                   </Link>
                 );
@@ -1147,51 +1224,35 @@ export default function NotificationsPage() {
           <>
             {!likesUnlocked && pendingLikes.length > 0 && (
               <section className="likes-v8-stage" aria-label="Unlock and weekly reveal options">
-                <div
-                  className={`likes-v8-reveal-panel${
-                    weeklyReveal?.available !== false ? ' is-ready' : ''
-                  }`}
-                >
-                  <div className="likes-v8-reveal-copy">
-                    <span className="likes-v8-kicker">
-                      {weeklyReveal?.available !== false ? 'Free weekly reveal' : 'Weekly reveal'}
-                    </span>
-                    <h2>
-                      {weeklyReveal?.available !== false
-                        ? 'Unblur 1 admirer right now'
-                        : 'Your weekly reveal is active'}
-                    </h2>
+                {weeklyReveal?.available !== false ? (
+                  <div className="likes-v8-reveal-panel is-ready">
+                    <div className="likes-v8-reveal-copy">
+                      <span className="likes-v8-kicker">Free weekly reveal</span>
+                      <h2>Unblur 1 admirer free right now</h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="likes-v7-reveal-cta"
+                      disabled={claimingReveal}
+                      onClick={() => void claimWeeklyReveal()}
+                    >
+                      {claimingReveal ? 'Revealing…' : 'Reveal 1 free'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="likes-v8-reveal-strip">
+                    <span className="likes-v8-reveal-strip-dot" aria-hidden="true" />
                     <p>
-                      {weeklyReveal?.available !== false
-                        ? 'See their full profile, photos, and decide before choosing any pass.'
-                        : weeklyReveal?.next_available_at
-                          ? `Next free reveal unlocks ${new Date(weeklyReveal.next_available_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}. Or unlock all ${pendingLikes.length} instantly.`
-                          : `Unlock all ${pendingLikes.length} admirers whenever you are ready.`}
+                      <strong>Weekly reveal active</strong>
+                      <span aria-hidden="true"> · </span>
+                      <span>
+                        {weeklyReveal?.next_available_at
+                          ? `Next free unlock ${new Date(weeklyReveal.next_available_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}`
+                          : 'Next free unlock arrives next week'}
+                      </span>
                     </p>
                   </div>
-
-                  <div className="likes-v8-reveal-actions">
-                    {weeklyReveal?.available !== false ? (
-                      <button
-                        type="button"
-                        className="likes-v7-reveal-cta"
-                        disabled={claimingReveal}
-                        onClick={() => void claimWeeklyReveal()}
-                      >
-                        {claimingReveal ? 'Revealing…' : 'Reveal 1 free'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="likes-v7-control-btn"
-                        onClick={() => (boostCredits > 0 && !boostActive ? void activateBoost() : setBoostOpen(true))}
-                      >
-                        <BoltIcon size={14} />
-                        <span>{boostActive ? `Boost · ${boostMinutesLeft}m left` : 'Boost visibility'}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
+                )}
 
                 <div className="likes-v8-unlock-panel">
                   <div className="likes-v8-unlock-head">
@@ -1250,7 +1311,7 @@ export default function NotificationsPage() {
                     Unlock now · {selectedPassOption.label} ({selectedPassFormatted})
                   </button>
                   <p className="likes-v8-pay-note">
-                    Instant match access · Pay with M-Pesa, card, or Airtel Money
+                    Instant match access · M-Pesa, card, or Airtel Money
                   </p>
                 </div>
               </section>

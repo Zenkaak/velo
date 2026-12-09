@@ -13,6 +13,14 @@ import {
   isMembershipTier,
   resolveServerPppTier,
 } from '@/lib/pricing';
+import {
+  createAddonIntent,
+  createBoostIntentWithFallback,
+  createMembershipIntentWithFallback,
+  createSuperLikeIntentWithFallback,
+  formatIntentRpcError,
+  type IntentRpcError,
+} from '@/lib/payment-intents-server';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
@@ -130,46 +138,69 @@ export async function POST(request: NextRequest) {
           : '';
   const reference = `VELO_${refPrefix}${randomUUID().replace(/-/g, '')}`;
 
-  const { error: insertError } = isBoosts
-    ? await admin.rpc('create_velo_boost_payment_intent', {
-        p_user_id: user.id,
-        p_reference: reference,
-        p_provider: 'paystack',
-        p_boost_count: boostCount,
-        p_amount_minor: amount,
-        p_ppp_tier: serverPpp.tier,
-      })
-    : isSuperLikes
-      ? await admin.rpc('create_velo_super_like_payment_intent', {
-          p_user_id: user.id,
-          p_reference: reference,
-          p_provider: 'paystack',
-          p_super_likes_count: superLikesCount,
-          p_amount_minor: amount,
-          p_ppp_tier: serverPpp.tier,
-        })
-      : isFirstImpressions || isWeekendBundle
-        ? await admin.rpc('create_velo_addon_payment_intent', {
-            p_user_id: user.id,
-            p_reference: reference,
-            p_provider: 'paystack',
-            p_tier: tier,
-            p_count: isFirstImpressions ? firstImpressionsCount : 1,
-            p_amount_minor: amount,
-            p_ppp_tier: serverPpp.tier,
-          })
-        : await admin.rpc('create_velo_payment_intent', {
-            p_user_id: user.id,
-            p_reference: reference,
-            p_tier: tier,
-            p_amount_minor: amount,
-            p_duration_days: durationDays,
-            p_ppp_tier: serverPpp.tier,
-            p_auto_renew: autoRenew,
-          });
+  let insertError: IntentRpcError | null = null;
+  let finalAmountMinor = amount;
+
+  if (isBoosts) {
+    const res = await createBoostIntentWithFallback(admin, {
+      userId: user.id,
+      reference,
+      provider: 'paystack',
+      boostCount,
+      amountMinor: amount,
+      pppTier: serverPpp.tier,
+    });
+    insertError = res.error;
+    finalAmountMinor = res.effectiveAmountMinor;
+  } else if (isSuperLikes) {
+    const res = await createSuperLikeIntentWithFallback(admin, {
+      userId: user.id,
+      reference,
+      provider: 'paystack',
+      superLikesCount,
+      amountMinor: amount,
+      pppTier: serverPpp.tier,
+    });
+    insertError = res.error;
+    finalAmountMinor = res.effectiveAmountMinor;
+  } else if (isFirstImpressions || isWeekendBundle) {
+    const res = await createAddonIntent(admin, {
+      userId: user.id,
+      reference,
+      provider: 'paystack',
+      tier: isFirstImpressions ? 'first_impressions' : 'weekend_bundle',
+      count: isFirstImpressions ? firstImpressionsCount : 1,
+      amountMinor: amount,
+      pppTier: serverPpp.tier,
+    });
+    insertError = res.error;
+  } else {
+    const res = await createMembershipIntentWithFallback(admin, {
+      userId: user.id,
+      reference,
+      provider: 'paystack',
+      tier: String(tier),
+      amountMinor: amount,
+      durationDays: Number(durationDays),
+      pppTier: serverPpp.tier,
+      autoRenew,
+    });
+    insertError = res.error;
+  }
+
   if (insertError) {
-    console.error('VELO payment intent creation failed', insertError.message);
-    return NextResponse.json({ error: 'Could not start checkout. Please try again.' }, { status: 500 });
+    console.error('VELO payment intent creation failed', {
+      code: insertError.code || null,
+      message: insertError.message,
+      tier,
+      durationDays: durationDays ?? null,
+    });
+    const mapped = formatIntentRpcError(insertError, {
+      provider: 'paystack',
+      tier: String(tier),
+      durationDays,
+    });
+    return NextResponse.json({ error: mapped.message }, { status: mapped.status });
   }
 
   const headers = {
@@ -206,7 +237,7 @@ export async function POST(request: NextRequest) {
       : undefined;
     paystackBody = {
       email: customerEmail,
-      amount,
+      amount: finalAmountMinor,
       currency: 'KES',
       reference,
       callback_url: callbackUrl,
@@ -219,7 +250,7 @@ export async function POST(request: NextRequest) {
     const airtelPhone = rawPhone.startsWith('0') ? `254${rawPhone.slice(1)}` : rawPhone;
     paystackBody = {
       email: customerEmail,
-      amount,
+      amount: finalAmountMinor,
       currency: 'KES',
       reference,
       mobile_money: { phone: airtelPhone, provider: 'atl' },
@@ -229,7 +260,7 @@ export async function POST(request: NextRequest) {
     const expiresAt = new Date(Date.now() + 25 * 60 * 1000).toISOString();
     paystackBody = {
       email: customerEmail,
-      amount,
+      amount: finalAmountMinor,
       currency: 'KES',
       reference,
       bank_transfer: { account_expires_at: expiresAt },
@@ -285,7 +316,7 @@ export async function POST(request: NextRequest) {
     accountExpiresAt: data.account_expires_at || null,
     instructions: data.display_text || null,
     reference,
-    amountMinor: amount,
+    amountMinor: finalAmountMinor,
     currency: 'KES',
     chargeCurrency: 'KES',
     pppTier: serverPpp.tier,

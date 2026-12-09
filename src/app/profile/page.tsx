@@ -22,6 +22,7 @@ import { VOICE_INTROS_BUCKET, formatVoiceDuration, isSafeAudioUrl } from '@/lib/
 import { applyAppearanceTheme } from '@/lib/theme';
 import { buildWhatsAppShareUrl } from '@/lib/social-helpers';
 import { computeBlobSha256 } from '@/lib/safety-filter';
+import { formatAudioCaptureError, requestMicrophoneStream } from '@/lib/audio-capture';
 import type { HighlightPickerKey, InterestTabKey } from '@/components/InterestTabsSheet';
 import {
   DEFAULT_PREFS,
@@ -1382,7 +1383,11 @@ export default function ProfilePage() {
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (voiceStreamRef.current) {
+        for (const track of voiceStreamRef.current.getTracks()) track.stop();
+        voiceStreamRef.current = null;
+      }
+      const stream = await requestMicrophoneStream({ video: false });
       voiceStreamRef.current = stream;
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
@@ -1433,9 +1438,15 @@ export default function ProfilePage() {
           voiceRecorderRef.current.stop();
         }
       }, 1000);
-    } catch {
+    } catch (err) {
+      if (voiceStreamRef.current) {
+        for (const track of voiceStreamRef.current.getTracks()) track.stop();
+        voiceStreamRef.current = null;
+      }
       setVoiceRecording(false);
-      setMessage('Microphone permission is needed to record your voice intro.');
+      setMessage(
+        formatAudioCaptureError(err, 'Microphone permission is needed to record your voice intro.')
+      );
     }
   }
 
