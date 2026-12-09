@@ -5,7 +5,7 @@ import { initPWAInstallListeners, useOnlineStatus } from '@/lib/pwa-install';
 import { persistPushSubscription } from '@/lib/push-client';
 
 const SW_RELOAD_KEY = 'velo_sw_last_reload_ts';
-const UPDATE_INTERVAL_MS = 5 * 60 * 1000;
+const UPDATE_INTERVAL_MS = 2 * 60 * 1000;
 const STARTUP_DEFER_MS = 1800;
 
 export default function PWABootstrap() {
@@ -53,6 +53,9 @@ export default function PWABootstrap() {
         .register('/sw.js', { scope: '/', updateViaCache: 'none' })
         .then(reg => {
           registration = reg;
+          // Immediately check for a newer worker so installed desktop PWAs don't
+          // remain stuck on an obsolete offline fallback after reconnecting.
+          void reg.update().catch(() => undefined);
           activateWaiting(reg);
 
           reg.addEventListener('updatefound', () => {
