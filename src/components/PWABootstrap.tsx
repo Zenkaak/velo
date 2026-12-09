@@ -99,7 +99,7 @@ export default function PWABootstrap() {
   return (
     <div className="pwa-offline-pill" role="status" aria-live="polite">
       <span className="pwa-offline-dot" aria-hidden="true" />
-      <span>Offline — reconnect for live updates</span>
+      <span>Connection issue — checking VELO server</span>
     </div>
   );
 }
