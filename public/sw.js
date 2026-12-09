@@ -1,4 +1,4 @@
-const CACHE_NAME = 'velo-pwa-runtime-v9';
+const CACHE_NAME = 'velo-pwa-runtime-v10';
 const PUSH_DIAG_CACHE = 'velo-push-diag-v1';
 const PUSH_DIAG_KEY = '/_velo_sw_last_push.json';
 const PRECACHE_ASSETS = [
