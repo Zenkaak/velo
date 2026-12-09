@@ -40,13 +40,21 @@ async function handleRequest(req:Request):Promise<Response>{
   const batch=Number(body.batch);
   if(!Number.isInteger(batch)||batch<0||batch>29) return Response.json({error:"batch must be 0-29"},{status:400});
   const slice=rows.slice(batch*100,(batch+1)*100); let created=0; const failed:any[]=[];
+  const {data:usersData,error:usersError}=await supabase.auth.admin.listUsers({page:1,perPage:1000});
+  if(usersError) return Response.json({error:"Could not check existing accounts: "+usersError.message},{status:500});
+  const existingByEmail=new Map((usersData.users??[]).map((u:any)=>[u.email,u]));
   for(const item of slice){
     const {profile,extras,...auth}=item;
-    const {data,error}=await supabase.auth.admin.createUser(auth);
-    if(error||!data.user){failed.push({email:auth.email,error:error?.message??"no user"});continue;}
-    const {error:profileError}=await supabase.from("profiles").update(profile).eq("id",data.user.id);
+    let account:any=existingByEmail.get(auth.email);
+    if(!account){
+      const {data,error}=await supabase.auth.admin.createUser(auth);
+      if(error||!data.user){failed.push({email:auth.email,error:error?.message??"no user"});continue;}
+      account=data.user;
+      existingByEmail.set(auth.email,account);
+    }
+    const {error:profileError}=await supabase.from("profiles").update(profile).eq("id",account.id);
     if(profileError){failed.push({email:auth.email,error:"profile: "+profileError.message});continue;}
-    const {error:settingsError}=await supabase.from("member_settings").upsert({user_id:data.user.id,preferences:{},settings:{pushAlerts:true,visibility:"standard",activeStatus:true,enableDiscovery:true,recentlyActiveStatus:true},profile_extras:extras},{onConflict:"user_id"});
+    const {error:settingsError}=await supabase.from("member_settings").upsert({user_id:account.id,preferences:{},settings:{pushAlerts:true,visibility:"standard",activeStatus:true,enableDiscovery:true,recentlyActiveStatus:true},profile_extras:extras},{onConflict:"user_id"});
     if(settingsError) failed.push({email:auth.email,error:"settings: "+settingsError.message}); else created++;
   }
   return Response.json({batch,requested:slice.length,created,failed_count:failed.length,failed:failed.slice(0,10),target_total:3000});
