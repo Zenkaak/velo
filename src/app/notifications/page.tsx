@@ -585,19 +585,6 @@ export default function NotificationsPage() {
     return base;
   }, [likesFilterActive, likesPrefs, myProfile, onlineUsers, pendingLikes, settings.distanceUnit, tab]);
 
-  const spotlightPerson = useMemo(() => {
-    if (!visibleLikes.length) return null;
-    if (!likesUnlocked) {
-      return visibleLikes.find(p => p.is_weekly_reveal) ?? null;
-    }
-    return visibleLikes.find(p => Boolean(p.first_impression)) ?? visibleLikes[0] ?? null;
-  }, [likesUnlocked, visibleLikes]);
-
-  const gridLikes = useMemo(() => {
-    if (!spotlightPerson) return visibleLikes;
-    return visibleLikes.filter(person => person.id !== spotlightPerson.id);
-  }, [spotlightPerson, visibleLikes]);
-
   const headerSubtitle = isAlertsMode
     ? unreadCount > 0
       ? `${unreadCount} unread ${unreadCount === 1 ? 'update' : 'updates'} from matches & likes`
@@ -901,138 +888,12 @@ export default function NotificationsPage() {
               </section>
             )}
 
-            {spotlightPerson && (
-              <section className="likes-v7-spotlight" aria-label="Featured admirer">
-                {(() => {
-                  const firstName = spotlightPerson.display_name?.split(' ')[0] || 'Member';
-                  const hasAvatar = Boolean(spotlightPerson.avatar_url && !brokenImages[spotlightPerson.id]);
-                  const canShowRealtime =
-                    Boolean(spotlightPerson.last_active_at) && onlineUsers.has(spotlightPerson.id);
-                  const presence = formatPresenceStatus(spotlightPerson.last_active_at, canShowRealtime);
-                  const distanceLabel = formatLikedDistance(
-                    spotlightPerson.distance_km,
-                    settings.distanceUnit
-                  );
-                  const likedAgo = formatRelativeLikeDate(spotlightPerson.liked_at);
-                  const metaParts = [
-                    spotlightPerson.city || null,
-                    distanceLabel,
-                    likedAgo ? `Liked ${likedAgo}` : null,
-                  ].filter(Boolean);
-
-                  return (
-                    <article className="likes-v7-spotlight-card">
-                      <div
-                        className="likes-v7-spotlight-media"
-                        onClick={() => setDetailMember(spotlightPerson)}
-                      >
-                        {hasAvatar && spotlightPerson.avatar_url ? (
-                          <Image
-                            unoptimized={!isOptimizableImageUrl(spotlightPerson.avatar_url)}
-                            width={900}
-                            height={1125}
-                            src={spotlightPerson.avatar_url}
-                            alt={`${firstName}${spotlightPerson.age ? `, ${spotlightPerson.age}` : ''}`}
-                            className="likes-v7-media-img"
-                            priority
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setBrokenImages(current => ({ ...current, [spotlightPerson.id]: true }))
-                            }
-                          />
-                        ) : (
-                          <div className="likes-v7-media-monogram" aria-hidden="true">
-                            <span>{firstName.slice(0, 1).toUpperCase()}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="likes-v7-spotlight-body">
-                        <div className="likes-v7-spotlight-kicker">
-                          <span>
-                            {spotlightPerson.is_weekly_reveal && !likesUnlocked
-                              ? 'Free Weekly Reveal'
-                              : spotlightPerson.first_impression
-                                ? 'Sent a First Impression'
-                                : 'Top Admirer'}
-                          </span>
-                          {presence.label && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className={presence.isOnline ? 'likes-v7-online-text' : undefined}>
-                                {presence.label}
-                              </span>
-                            </>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          className="likes-v7-spotlight-name"
-                          onClick={() => setDetailMember(spotlightPerson)}
-                        >
-                          <span className="tabular-nums">
-                            {firstName}
-                            {spotlightPerson.age ? `, ${spotlightPerson.age}` : ''}
-                          </span>
-                          {spotlightPerson.is_verified && <VerifiedBadgeIcon />}
-                        </button>
-
-                        {metaParts.length > 0 && (
-                          <p className="likes-v7-meta-line tabular-nums">{metaParts.join(' · ')}</p>
-                        )}
-
-                        {spotlightPerson.first_impression && (
-                          <blockquote className="likes-v7-quote">
-                            {spotlightPerson.first_impression_context && (
-                              <cite>{spotlightPerson.first_impression_context}</cite>
-                            )}
-                            <p>“{spotlightPerson.first_impression}”</p>
-                          </blockquote>
-                        )}
-
-                        {!spotlightPerson.first_impression && spotlightPerson.bio && (
-                          <p className="likes-v7-bio-snippet">{spotlightPerson.bio}</p>
-                        )}
-
-                        {spotlightPerson.profile_extras?.relationshipGoal && (
-                          <p className="likes-v7-intent-line">
-                            Looking for {spotlightPerson.profile_extras.relationshipGoal.toLowerCase()}
-                          </p>
-                        )}
-
-                        <div className="likes-v7-spotlight-actions">
-                          <button
-                            type="button"
-                            className="likes-v7-btn-pass"
-                            onClick={() => void passLike(spotlightPerson.id)}
-                          >
-                            <PassIcon />
-                            <span>Pass</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="likes-v7-btn-match"
-                            onClick={() => void matchBack(spotlightPerson)}
-                          >
-                            <HeartIcon size={16} />
-                            <span>Match back</span>
-                          </button>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })()}
-              </section>
-            )}
-
-            {gridLikes.length > 0 && (
+            {visibleLikes.length > 0 && (
               <section
-                className={`likes-v7-grid${gridLikes.length === 1 ? ' is-single' : ''}`}
+                className="likes-v7-grid"
                 aria-label="More people who liked you"
               >
-                {gridLikes.map(person => {
+                {visibleLikes.map(person => {
                   const cardUnlocked = likesUnlocked || Boolean(person.is_weekly_reveal);
                   const canShowRealtime =
                     Boolean(person.last_active_at) && onlineUsers.has(person.id);
@@ -1098,7 +959,7 @@ export default function NotificationsPage() {
                             <span className="likes-v7-lock-circle">
                               <LockIcon />
                             </span>
-                            <span className="likes-v7-lock-caption">Tap to unlock</span>
+                            <span className="likes-v7-lock-caption">Unlock</span>
                           </div>
                         )}
                       </div>
