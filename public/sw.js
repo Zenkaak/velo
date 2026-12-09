@@ -1,4 +1,4 @@
-const CACHE_NAME = 'velo-pwa-runtime-v8';
+const CACHE_NAME = 'velo-pwa-runtime-v9';
 const PUSH_DIAG_CACHE = 'velo-push-diag-v1';
 const PUSH_DIAG_KEY = '/_velo_sw_last_push.json';
 const PRECACHE_ASSETS = [
@@ -81,11 +81,8 @@ async function handleNavigateRequest(request, url) {
         method: 'GET',
         cache: 'no-store',
         credentials: 'same-origin',
-        redirect: 'follow',
+        redirect: 'manual',
       });
-      if (retryResponse.redirected && retryResponse.url) {
-        return Response.redirect(retryResponse.url, 302);
-      }
       cacheNavigationResponse(url, retryResponse);
       return retryResponse;
     } catch {
