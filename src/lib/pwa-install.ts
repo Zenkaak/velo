@@ -46,13 +46,121 @@ function getServerSnapshot(): PWAStoreState {
   return SERVER_SNAPSHOT;
 }
 
-function subscribeOnline(callback: () => void): () => void {
-  window.addEventListener('online', callback);
-  window.addEventListener('offline', callback);
-  return () => {
-    window.removeEventListener('online', callback);
-    window.removeEventListener('offline', callback);
+const onlineListeners = new Set<() => void>();
+let onlineInit = false;
+let effectiveOnline = true;
+let verifyInFlight = false;
+let offlineRetryTimer: number | null = null;
+
+function notifyOnlineListeners() {
+  for (const listener of onlineListeners) {
+    listener();
+  }
+}
+
+function setEffectiveOnline(next: boolean) {
+  if (effectiveOnline === next) return;
+  effectiveOnline = next;
+  notifyOnlineListeners();
+}
+
+async function verifyRealConnectivity() {
+  if (typeof window === 'undefined' || verifyInFlight) return;
+  if (window.navigator.onLine !== false) {
+    if (offlineRetryTimer !== null) {
+      window.clearTimeout(offlineRetryTimer);
+      offlineRetryTimer = null;
+    }
+    setEffectiveOnline(true);
+    return;
+  }
+
+  verifyInFlight = true;
+  const controller = new AbortController();
+  const abortTimer = window.setTimeout(() => controller.abort(), 3000);
+  try {
+    let res = await fetch(`/manifest.json?ping=${Date.now()}`, {
+      method: 'HEAD',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (res.status === 405) {
+      res = await fetch(`/manifest.json?ping=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+    }
+    if (res.status < 500) {
+      if (offlineRetryTimer !== null) {
+        window.clearTimeout(offlineRetryTimer);
+        offlineRetryTimer = null;
+      }
+      setEffectiveOnline(true);
+      return;
+    }
+  } catch {
+    // Still unreachable
+  } finally {
+    window.clearTimeout(abortTimer);
+    verifyInFlight = false;
+  }
+
+  const stillOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  setEffectiveOnline(!stillOffline);
+  if (stillOffline && offlineRetryTimer === null) {
+    offlineRetryTimer = window.setTimeout(() => {
+      offlineRetryTimer = null;
+      void verifyRealConnectivity();
+    }, 10000);
+  }
+}
+
+function initOnlineMonitor() {
+  if (typeof window === 'undefined' || onlineInit) return;
+  onlineInit = true;
+  effectiveOnline = window.navigator.onLine !== false;
+
+  const onOnline = () => {
+    if (offlineRetryTimer !== null) {
+      window.clearTimeout(offlineRetryTimer);
+      offlineRetryTimer = null;
+    }
+    setEffectiveOnline(true);
   };
+  const onOffline = () => {
+    void verifyRealConnectivity();
+  };
+  const onResume = () => {
+    if (!effectiveOnline || window.navigator.onLine === false) {
+      void verifyRealConnectivity();
+    }
+  };
+
+  window.addEventListener('online', onOnline);
+  window.addEventListener('offline', onOffline);
+  window.addEventListener('focus', onResume);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') onResume();
+  });
+
+  if (window.navigator.onLine === false) {
+    void verifyRealConnectivity();
+  }
+}
+
+function subscribeOnline(callback: () => void): () => void {
+  initOnlineMonitor();
+  onlineListeners.add(callback);
+  return () => {
+    onlineListeners.delete(callback);
+  };
+}
+
+export function isDeviceOffline(): boolean {
+  if (typeof window === 'undefined') return false;
+  initOnlineMonitor();
+  return !effectiveOnline && window.navigator.onLine === false;
 }
 
 function notify() {
@@ -211,7 +319,7 @@ export function useIsStandalonePWA(): { isStandalone: boolean; checked: boolean 
 export function useOnlineStatus(): boolean {
   return useSyncExternalStore(
     subscribeOnline,
-    () => window.navigator.onLine,
+    () => effectiveOnline,
     () => true
   );
 }

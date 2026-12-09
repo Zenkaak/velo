@@ -2,6 +2,7 @@ const CACHE_NAME = 'velo-pwa-runtime-v8';
 const PUSH_DIAG_CACHE = 'velo-push-diag-v1';
 const PUSH_DIAG_KEY = '/_velo_sw_last_push.json';
 const PRECACHE_ASSETS = [
+  '/',
   '/auth?source=pwa',
   '/manifest.json',
   '/icon.svg',
@@ -10,6 +11,9 @@ const PRECACHE_ASSETS = [
   '/pwa-maskable-512x512.png',
   '/apple-touch-icon.png',
 ];
+
+const OFFLINE_FALLBACK_HTML =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VELO — Connection</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,-apple-system,sans-serif;background:#0b0b0e;color:#fff;padding:24px;text-align:center}.card{max-width:360px}h1{font-size:22px;margin:0 0 8px;letter-spacing:-0.02em}p{font-size:14px;color:#a1a1aa;margin:0 0 20px;line-height:1.5}button{background:#fff;color:#0b0b0e;border:0;border-radius:999px;padding:11px 22px;font-weight:700;font-size:14px;cursor:pointer}</style></head><body><div class="card"><h1 id="velo-offline-title">Connection interrupted</h1><p id="velo-offline-body">Checking your connection and reloading VELO…</p><button id="velo-offline-btn" type="button">Try again</button></div><script>(function(){var t=document.getElementById("velo-offline-title"),b=document.getElementById("velo-offline-body"),btn=document.getElementById("velo-offline-btn");function showOffline(){t.textContent="You are offline";b.textContent="Reconnect to the internet to continue using VELO. Your latest updates load automatically.";}function reloadNow(){window.location.replace(window.location.href);}function probe(){fetch("/manifest.json?ping="+Date.now(),{cache:"no-store"}).then(function(r){if(r&&r.ok){reloadNow();}else if(!navigator.onLine){showOffline();}else{b.textContent="VELO could not reach the server just now. Tap Try again to reload.";}}).catch(function(){if(!navigator.onLine){showOffline();}else{b.textContent="VELO could not reach the server just now. Tap Try again to reload.";}});}window.addEventListener("online",reloadNow);if(btn){btn.addEventListener("click",reloadNow);}if(!navigator.onLine){showOffline();}probe();})();</script></body></html>';
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -43,10 +47,71 @@ self.addEventListener('message', event => {
   }
 });
 
+function cacheNavigationResponse(url, response) {
+  if (
+    !response ||
+    !response.ok ||
+    response.type !== 'basic' ||
+    (url.pathname !== '/' && url.pathname !== '/auth')
+  ) {
+    return;
+  }
+  const copy = response.clone();
+  caches
+    .open(CACHE_NAME)
+    .then(cache => {
+      if (url.pathname === '/') {
+        cache.put('/', copy).catch(() => undefined);
+      } else {
+        cache.put('/auth?source=pwa', copy.clone()).catch(() => undefined);
+        cache.put('/auth', copy).catch(() => undefined);
+      }
+    })
+    .catch(() => undefined);
+}
+
+async function handleNavigateRequest(request, url) {
+  try {
+    const networkResponse = await fetch(request);
+    cacheNavigationResponse(url, networkResponse);
+    return networkResponse;
+  } catch {
+    try {
+      const retryResponse = await fetch(url.href, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        redirect: 'follow',
+      });
+      if (retryResponse.redirected && retryResponse.url) {
+        return Response.redirect(retryResponse.url, 302);
+      }
+      cacheNavigationResponse(url, retryResponse);
+      return retryResponse;
+    } catch {
+      const cached = await caches.match(request);
+      if (cached) return cached;
+      if (url.pathname === '/' || url.pathname === '') {
+        const rootFallback = await caches.match('/');
+        if (rootFallback) return rootFallback;
+      }
+      const pwaStartFallback = await caches.match('/auth?source=pwa');
+      if (pwaStartFallback) return pwaStartFallback;
+      const authFallback = await caches.match('/auth');
+      if (authFallback) return authFallback;
+      return new Response(OFFLINE_FALLBACK_HTML, {
+        status: 503,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+  }
+}
+
 // Network-first for HTML pages; fast cache strategies for static assets & hashed chunks
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
+  if (request.cache === 'only-if-cached' && request.mode !== 'same-origin') return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
@@ -83,33 +148,9 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // HTML page navigations: always load live server response so updates appear immediately
+  // HTML page navigations: always load live server response with retry before offline fallback
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then(response => {
-          if (response && response.ok && url.pathname === '/auth') {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then(cache => {
-              cache.put('/auth?source=pwa', copy.clone()).catch(() => undefined);
-              cache.put('/auth', copy).catch(() => undefined);
-            }).catch(() => undefined);
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cached = await caches.match(request);
-          if (cached) return cached;
-          const pwaStartFallback = await caches.match('/auth?source=pwa');
-          if (pwaStartFallback) return pwaStartFallback;
-          const authFallback = await caches.match('/auth');
-          if (authFallback) return authFallback;
-          return new Response(
-            '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VELO — Offline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,-apple-system,sans-serif;background:#0b0b0e;color:#fff;padding:24px;text-align:center}.card{max-width:340px}h1{font-size:22px;margin:0 0 8px;letter-spacing:-0.02em}p{font-size:14px;color:#a1a1aa;margin:0 0 20px;line-height:1.5}button{background:#fff;color:#0b0b0e;border:0;border-radius:999px;padding:11px 22px;font-weight:700;font-size:14px;cursor:pointer}</style></head><body><div class="card"><h1>You are offline</h1><p>Reconnect to the internet to continue using VELO. Your latest updates load automatically.</p><button onclick="location.reload()">Try again</button></div></body></html>',
-            { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-          );
-        })
-    );
+    event.respondWith(handleNavigateRequest(request, url));
     return;
   }
 

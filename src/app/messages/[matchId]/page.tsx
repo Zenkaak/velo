@@ -43,6 +43,7 @@ import {
   type MessageSafetyTip,
 } from '@/lib/safety-filter';
 import { formatPresenceStatus, useOnlineUsers } from '@/lib/presence';
+import { isDeviceOffline } from '@/lib/pwa-install';
 
 type QueuedChatMessage = {
   id: string;
@@ -51,7 +52,7 @@ type QueuedChatMessage = {
 };
 
 function isLikelyNetworkSendError(err: unknown): boolean {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (isDeviceOffline()) return true;
   if (!err || typeof err !== 'object') return false;
   const maybeCode = (err as { code?: unknown }).code;
   if (typeof maybeCode === 'string' && /^(42|22|23|PGRST)/i.test(maybeCode)) return false;
@@ -1515,7 +1516,7 @@ export default function ConversationPage() {
     const safeReplyToId = replyTarget && !replyTarget.id.startsWith('temp-') ? replyTarget.id : null;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (isDeviceOffline()) {
       setError('');
       if (clearComposer) {
         setDraft('');
@@ -1592,7 +1593,7 @@ export default function ConversationPage() {
     if (!userId || !matchId || flushingQueue) return;
     const pending = queuedMessagesRef.current;
     if (pending.length === 0) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (isDeviceOffline()) return;
 
     setFlushingQueue(true);
     setError('');
