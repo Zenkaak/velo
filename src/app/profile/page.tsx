@@ -172,6 +172,13 @@ export default function ProfilePage() {
   const [prefs, setPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
+  const [membershipStatus, setMembershipStatus] = useState<{
+    tier: 'free' | 'plus' | 'gold' | 'platinum';
+    hours_remaining?: number | null;
+    is_expiring_soon?: boolean;
+    recently_expired?: boolean;
+    last_tier?: 'plus' | 'gold' | 'platinum' | null;
+  } | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsSaveError, setSettingsSaveError] = useState('');
 
@@ -575,8 +582,9 @@ export default function ProfilePage() {
           Promise.resolve(supabase.rpc('get_velo_super_like_wallet')).catch(() => ({ data: 0, error: true })),
           Promise.resolve(supabase.rpc('get_my_vouches')).catch(() => ({ data: null, error: true })),
           Promise.resolve(supabase.rpc('get_my_reward_status')).catch(() => ({ data: null, error: true })),
+          Promise.resolve(supabase.rpc('get_my_membership_status')).catch(() => ({ data: null, error: true })),
         ]);
-        void auxPromise.then(([tierRes, boostRes, superRes, vouchRes, rewardRes]) => {
+        void auxPromise.then(([tierRes, boostRes, superRes, vouchRes, rewardRes, statusRes]) => {
           if (!active) return;
           if (!tierRes.error) {
             tierHydratedRef.current = true;
@@ -601,6 +609,15 @@ export default function ProfilePage() {
             if (typeof parsed.super_likes_balance === 'number') {
               setSuperLikesCount(Math.max(0, Number(parsed.super_likes_balance)));
             }
+          }
+          if (!statusRes?.error && statusRes?.data && typeof statusRes.data === 'object') {
+            setMembershipStatus(statusRes.data as {
+              tier: 'free' | 'plus' | 'gold' | 'platinum';
+              hours_remaining?: number | null;
+              is_expiring_soon?: boolean;
+              recently_expired?: boolean;
+              last_tier?: 'plus' | 'gold' | 'platinum' | null;
+            });
           }
         });
 
@@ -1664,6 +1681,38 @@ export default function ProfilePage() {
                 aria-label="Dismiss payment status"
               >
                 Dismiss
+              </button>
+            </div>
+          )}
+          {!loading && (membershipStatus?.is_expiring_soon || membershipStatus?.recently_expired) && (
+            <div className="velo-winback-strip" role="region" aria-label="Membership status">
+              <span>
+                {membershipStatus.is_expiring_soon
+                  ? `VELO ${membershipStatus.tier === 'platinum' ? 'Platinum' : membershipStatus.tier === 'plus' ? 'Plus' : 'Gold'} expires in ${Math.max(1, membershipStatus.hours_remaining ?? 1)}h — renew early to keep uninterrupted benefits.`
+                  : `Welcome back — reactivate VELO ${membershipStatus.last_tier === 'platinum' ? 'Platinum' : membershipStatus.last_tier === 'plus' ? 'Plus' : 'Gold'} in 1 tap.`}
+              </span>
+              <button
+                type="button"
+                className="velo-winback-cta"
+                onClick={() => {
+                  const nextTier =
+                    membershipStatus.is_expiring_soon
+                      ? (membershipStatus.tier === 'free' ? 'gold' : membershipStatus.tier)
+                      : (membershipStatus.last_tier ?? 'gold');
+                  setTierSheetInitial(nextTier);
+                  setTierSheetOpen(true);
+                  void Promise.resolve(
+                    createClient().rpc('log_funnel_event', {
+                      p_event_type: 'expiry_winback_clicked',
+                      p_meta: {
+                        source: 'profile',
+                        mode: membershipStatus.is_expiring_soon ? 'expiring' : 'winback',
+                      },
+                    })
+                  ).catch(() => undefined);
+                }}
+              >
+                Renew now →
               </button>
             </div>
           )}

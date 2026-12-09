@@ -34,6 +34,7 @@ const GroupHangoutsSheet = dynamic(() => import('@/components/SwipeExtrasModals'
 const PhotoPromptSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.PhotoPromptSheet), { ssr: false });
 const SuperLikesSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.SuperLikesSheet), { ssr: false });
 const TierPerksSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.TierPerksSheet), { ssr: false });
+const FirstImpressionPackSheet = dynamic(() => import('@/components/SwipeExtrasModals').then(m => m.FirstImpressionPackSheet), { ssr: false });
 import { SwipeDeckSkeleton, VeloInlineSpinner, VeloSyncPill } from '@/components/VeloLoader';
 import {
   EXPLORE_CATEGORIES_LIST,
@@ -372,6 +373,15 @@ function DiscoverContent() {
   const [tierPrompt, setTierPrompt] = useState<string | undefined>(undefined);
   const [tierDuration, setTierDuration] = useState<1 | 3 | 7 | 30 | 180>(7);
   const [impressionsLeft, setImpressionsLeft] = useState(5);
+  const [impressionPackOpen, setImpressionPackOpen] = useState(false);
+  const [impressionQuotaHit, setImpressionQuotaHit] = useState(false);
+  const [membershipStatus, setMembershipStatus] = useState<{
+    tier: 'free' | 'plus' | 'gold' | 'platinum';
+    hours_remaining?: number | null;
+    is_expiring_soon?: boolean;
+    recently_expired?: boolean;
+    last_tier?: 'plus' | 'gold' | 'platinum' | null;
+  } | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailMember, setDetailMember] = useState<Member | null>(null);
   const [cardSlide, setCardSlide] = useState(0);
@@ -547,6 +557,7 @@ function DiscoverContent() {
               Promise.resolve(supabase.rpc('get_first_impressions_remaining')).catch(() => ({ data: 5, error: null })),
               Promise.resolve(supabase.rpc('get_my_membership_tier')).catch(() => ({ data: 'free', error: true })),
               Promise.resolve(supabase.rpc('get_my_double_date_crew')).catch(() => ({ data: null, error: true })),
+              Promise.resolve(supabase.rpc('get_my_membership_status')).catch(() => ({ data: null, error: true })),
             ])
           : null;
 
@@ -591,6 +602,7 @@ function DiscoverContent() {
             impressionsResult,
             tierResult,
             crewResult,
+            membershipStatusResult,
           ] = hydrationBundle;
 
           if (!crewResult.error) {
@@ -612,6 +624,15 @@ function DiscoverContent() {
           setPassportUnlocked(hasGold || resolvedTier === 'plus');
           if (!impressionsResult?.error) {
             setImpressionsLeft(Number(impressionsResult?.data ?? 5));
+          }
+          if (!membershipStatusResult?.error && membershipStatusResult?.data && typeof membershipStatusResult.data === 'object') {
+            setMembershipStatus(membershipStatusResult.data as {
+              tier: 'free' | 'plus' | 'gold' | 'platinum';
+              hours_remaining?: number | null;
+              is_expiring_soon?: boolean;
+              recently_expired?: boolean;
+              last_tier?: 'plus' | 'gold' | 'platinum' | null;
+            });
           }
 
           const rawProfileInterestedIn =
@@ -2474,7 +2495,7 @@ function DiscoverContent() {
                         type="button"
                         className={`ft-bar-btn v5-compact-action v6-speed-btn${isSpeedDatePeakHour().active ? ' is-peak' : ''}`}
                         aria-label="Peak-hour 3-minute audio speed date"
-                        title="3-Min Audio Speed Date"
+                        title={isSpeedDatePeakHour().label}
                         onClick={() => setSpeedDateOpen(true)}
                       >
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -2482,7 +2503,9 @@ function DiscoverContent() {
                           <path d="M5 10a7 7 0 0 0 14 0" />
                           <line x1="12" y1="17" x2="12" y2="22" />
                         </svg>
-                        <span className="v5-action-label-desktop">Speed Date</span>
+                        <span className="v5-action-label-desktop">
+                          {isSpeedDatePeakHour().active ? 'Evening Drop · Live' : 'Speed Date'}
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -2912,6 +2935,49 @@ function DiscoverContent() {
               onClick={() => setOnboardingDismissed(false)}
             >
               Finish setup
+            </button>
+          </div>
+        )}
+
+        {!loading && myProfile?.is_complete && myProfile.is_verified === false && viewMode !== 'explore' && (
+          <div className="discover-verify-strip" role="region" aria-label="Profile verification">
+            <span>Verify free in 10s for the blue tick and stronger match priority</span>
+            <Link href="/profile?verify=1" className="discover-verify-cta">
+              Verify →
+            </Link>
+          </div>
+        )}
+
+        {!loading && viewMode !== 'explore' && (membershipStatus?.is_expiring_soon || membershipStatus?.recently_expired) && (
+          <div className="velo-winback-strip" role="region" aria-label="Membership renewal status">
+            <span>
+              {membershipStatus.is_expiring_soon
+                ? `VELO ${membershipStatus.tier === 'platinum' ? 'Platinum' : membershipStatus.tier === 'plus' ? 'Plus' : 'Gold'} expires in ${Math.max(1, membershipStatus.hours_remaining ?? 1)}h — keep uninterrupted likes & reveals.`
+                : `Welcome back — reactivate VELO ${membershipStatus.last_tier === 'platinum' ? 'Platinum' : membershipStatus.last_tier === 'plus' ? 'Plus' : 'Gold'} in 1 tap.`}
+            </span>
+            <button
+              type="button"
+              className="velo-winback-cta"
+              onClick={() => {
+                setTierDuration(membershipStatus.is_expiring_soon ? 30 : 3);
+                setTierPrompt(
+                  membershipStatus.is_expiring_soon
+                    ? 'Renew before expiry so your Likes You access stays open.'
+                    : 'Restart your VELO perks with a Weekend Pass or 1 Month.'
+                );
+                setTierOpen(true);
+                void Promise.resolve(
+                  createClient().rpc('log_funnel_event', {
+                    p_event_type: 'expiry_winback_clicked',
+                    p_meta: {
+                      source: 'discover',
+                      mode: membershipStatus.is_expiring_soon ? 'expiring' : 'winback',
+                    },
+                  })
+                ).catch(() => undefined);
+              }}
+            >
+              Renew now →
             </button>
           </div>
         )}
@@ -3932,12 +3998,29 @@ function DiscoverContent() {
                   onClick={() => {
                     setImpressionPerson(null);
                     setImpressionContext('');
+                    setImpressionQuotaHit(false);
                   }}
                   aria-label="Close First Impressions"
                 >
                   ×
                 </button>
               </div>
+
+              {(impressionsLeft <= 0 || impressionQuotaHit) && (
+                <div className="impression-unlock-banner" role="region" aria-label="Unlock First Impressions">
+                  <div>
+                    <strong>Out of free openers</strong>
+                    <span>Unlock 1 Priority First Impression · KES 49 (or 5 for KES 199)</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="impression-unlock-btn"
+                    onClick={() => setImpressionPackOpen(true)}
+                  >
+                    Unlock KES 49
+                  </button>
+                </div>
+              )}
 
               <div className="impression-photo">
                 {impressionPerson.avatar_url && !brokenImages[impressionPerson.id] ? (
@@ -3982,6 +4065,11 @@ function DiscoverContent() {
                     setError('Write a short message before sending a First Impression.');
                     return;
                   }
+                  if (impressionsLeft <= 0) {
+                    setImpressionQuotaHit(true);
+                    setImpressionPackOpen(true);
+                    return;
+                  }
                   const ctx = impressionContext.trim();
                   void (async () => {
                     try {
@@ -4001,6 +4089,7 @@ function DiscoverContent() {
                         ).catch(() => undefined);
                       }
                       setImpressionsLeft(Number((data as { remaining?: number } | null)?.remaining ?? 0));
+                      setImpressionQuotaHit(false);
                       setImpressionPerson(null);
                       setImpressionDraft('');
                       setImpressionContext('');
@@ -4012,7 +4101,13 @@ function DiscoverContent() {
                           : error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
                             ? String((error as { message: string }).message)
                             : 'Could not send your First Impression.';
-                      setError(msg || 'Could not send your First Impression.');
+                      if (/free first impressions|limit|out of|used all|unlock|credit/i.test(msg)) {
+                        setImpressionQuotaHit(true);
+                        setImpressionsLeft(0);
+                        setImpressionPackOpen(true);
+                      } else {
+                        setError(msg || 'Could not send your First Impression.');
+                      }
                     }
                   })();
                 }}
@@ -4219,6 +4314,25 @@ function DiscoverContent() {
               setTierOpen(false);
               setTierPrompt(undefined);
             }}
+          />
+        )}
+
+        {impressionPackOpen && (
+          <FirstImpressionPackSheet
+            recipientName={impressionPerson?.display_name}
+            onPurchased={newRemaining => {
+              setImpressionsLeft(Math.max(1, newRemaining));
+              setImpressionQuotaHit(false);
+              setError('');
+              setImpressionPackOpen(false);
+            }}
+            onOpenPlatinum={() => {
+              setImpressionPackOpen(false);
+              setTierDuration(7);
+              setTierPrompt('VELO Platinum unlocks priority First Impressions & unlimited Likes.');
+              setTierOpen(true);
+            }}
+            onClose={() => setImpressionPackOpen(false)}
           />
         )}
 

@@ -1028,6 +1028,15 @@ export function MyBoostsSheet({
   );
 }
 
+function trackCheckoutEvent(eventType: string, meta: Record<string, unknown> = {}) {
+  void Promise.resolve(
+    createClient().rpc('log_funnel_event', {
+      p_event_type: eventType,
+      p_meta: meta,
+    })
+  ).catch(() => undefined);
+}
+
 export function BoostSheet({
   boostActive,
   boostCredits = 0,
@@ -1053,6 +1062,7 @@ export function BoostSheet({
 }) {
   const [mode, setMode] = useState<BoostKind>('boost');
   const [boostPack, setBoostPack] = useState<10 | 5 | 1>(5);
+  const [purchaseSku, setPurchaseSku] = useState<'boosts' | 'weekend_bundle'>('boosts');
   const [primePack, setPrimePack] = useState<5 | 3 | 1>(3);
   const [superPack, setSuperPack] = useState<12 | 6 | 3>(6);
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -1080,6 +1090,7 @@ export function BoostSheet({
   const [localizedBoostPacks, setLocalizedBoostPacks] = useState<
     Array<{ count: number; formatted: string; unitFormatted: string }>
   >([]);
+  const [localizedWeekendPrice, setLocalizedWeekendPrice] = useState<string>('KES129.00');
 
   const boostMinutesLeft =
     boostActive && boostExpiresAt
@@ -1088,9 +1099,9 @@ export function BoostSheet({
   const canSpendBoostCredit = mode === 'boost' && !boostActive && boostCredits > 0 && Boolean(onActivateBoost);
 
   const defaultBoostPacks = [
-    { count: 10 as const, tag: 'Best Value', save: 'Save 13%', title: '10 Boosts', unit: 'KES520.00/ea', total: 'KES5,200.00' },
-    { count: 5 as const, tag: 'Popular', save: 'Save 13%', title: '5 Boosts', unit: 'KES520.00/ea', total: 'KES2,600.00' },
-    { count: 1 as const, tag: '', save: '', title: '1 Boost', unit: 'KES600.00', total: 'KES600.00' },
+    { count: 10 as const, tag: 'Best Value', save: 'Save 33%', title: '10 Boosts', unit: 'KES59.90/ea', total: 'KES599.00' },
+    { count: 5 as const, tag: 'Popular', save: 'Save 22%', title: '5 Boosts', unit: 'KES69.80/ea', total: 'KES349.00' },
+    { count: 1 as const, tag: 'Impulse', save: '', title: '1 Boost', unit: 'KES89.00', total: 'KES89.00' },
   ];
 
   const boostPacks = defaultBoostPacks.map(item => {
@@ -1101,20 +1112,24 @@ export function BoostSheet({
   });
 
   const primePacks = [
-    { count: 5 as const, tag: '', save: 'Save 24%', title: '5 Primetime Boosts', unit: 'KES1,680.00/ea', total: 'KES8,400.00' },
-    { count: 3 as const, tag: '', save: 'Save 11%', title: '3 Primetime Boosts', unit: 'KES1,966.60/ea', total: 'KES5,900.00' },
-    { count: 1 as const, tag: '', save: '', title: '1 Primetime Boost', unit: 'KES2,200.00', total: 'KES2,200.00' },
+    { count: 5 as const, tag: '', save: 'Save 24%', title: '5 Primetime Boosts', unit: 'KES149.00/ea', total: 'KES745.00' },
+    { count: 3 as const, tag: '', save: 'Save 12%', title: '3 Primetime Boosts', unit: 'KES165.00/ea', total: 'KES495.00' },
+    { count: 1 as const, tag: '', save: '', title: '1 Primetime Boost', unit: 'KES189.00', total: 'KES189.00' },
   ];
 
   const superPacks = [
-    { hours: 12 as const, tag: 'Best Value', save: 'Save 33%', title: '12 hours', price: 'KES14,000.00' },
-    { hours: 6 as const, tag: 'Popular', save: 'Save 30%', title: '6 hours', price: 'KES7,300.00' },
-    { hours: 3 as const, tag: '', save: '', title: '3 hours', price: 'KES5,200.00' },
+    { hours: 12 as const, tag: 'Best Value', save: 'Save 33%', title: '12 hours', price: 'KES990.00' },
+    { hours: 6 as const, tag: 'Popular', save: 'Save 30%', title: '6 hours', price: 'KES590.00' },
+    { hours: 3 as const, tag: '', save: '', title: '3 hours', price: 'KES349.00' },
   ];
 
   const activeBoostPack = boostPacks.find(p => p.count === boostPack) ?? boostPacks[1];
   const activePrimePack = primePacks.find(p => p.count === primePack) ?? primePacks[1];
   const activeSuperPack = superPacks.find(p => p.hours === superPack) ?? superPacks[1];
+  const checkoutItemTitle =
+    purchaseSku === 'weekend_bundle' ? 'Weekend Date Bundle' : activeBoostPack.title;
+  const checkoutItemTotal =
+    purchaseSku === 'weekend_bundle' ? localizedWeekendPrice : activeBoostPack.total;
 
   useEffect(() => {
     let active = true;
@@ -1137,6 +1152,9 @@ export function BoostSheet({
         }
         if (Array.isArray(data.boostPacks)) {
           setLocalizedBoostPacks(data.boostPacks);
+        }
+        if (typeof data.weekendBundle?.formatted === 'string' && data.weekendBundle.formatted) {
+          setLocalizedWeekendPrice(data.weekendBundle.formatted);
         }
         const prefill = data.prefill as { email?: string; phone?: string; fullName?: string } | undefined;
         if (prefill) {
@@ -1179,12 +1197,20 @@ export function BoostSheet({
           Authorization: 'Bearer ' + token,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          tier: 'boosts',
-          durationDays: 30,
-          boostCount: boostPack,
-          phoneNumber: phoneNumber.trim(),
-        }),
+        body: JSON.stringify(
+          purchaseSku === 'weekend_bundle'
+            ? {
+                tier: 'weekend_bundle',
+                durationDays: 3,
+                phoneNumber: phoneNumber.trim(),
+              }
+            : {
+                tier: 'boosts',
+                durationDays: 30,
+                boostCount: boostPack,
+                phoneNumber: phoneNumber.trim(),
+              }
+        ),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not start M-Pesa checkout.');
@@ -1221,7 +1247,7 @@ export function BoostSheet({
         if (stopped) return;
         if (data.status === 'succeeded') {
           const { data: balance } = await supabase.rpc('get_velo_boost_wallet');
-          const resolvedBalance = Number(balance ?? boostPack);
+          const resolvedBalance = Number(balance ?? (purchaseSku === 'weekend_bundle' ? 1 : boostPack));
           setWalletBalance(resolvedBalance);
           onBoostCreditsChange?.(resolvedBalance);
           setMpesaStatus('succeeded');
@@ -1253,7 +1279,7 @@ export function BoostSheet({
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [mpesaCheckoutRequestId, mpesaStatus, boostPack, onBoostCreditsChange, onPurchaseSuccess, onClose]);
+  }, [mpesaCheckoutRequestId, mpesaStatus, boostPack, purchaseSku, onBoostCreditsChange, onPurchaseSuccess, onClose]);
 
   async function startPaystackCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1271,8 +1297,8 @@ export function BoostSheet({
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          tier: 'boosts',
-          durationDays: 30,
+          tier: purchaseSku === 'weekend_bundle' ? 'weekend_bundle' : 'boosts',
+          durationDays: purchaseSku === 'weekend_bundle' ? 3 : 30,
           boostCount: boostPack,
           email: customerEmail,
           fullName: fullName.trim(),
@@ -1318,11 +1344,15 @@ export function BoostSheet({
         const data = await response.json().catch(() => ({}));
         if (!stopped && response.ok && data.status === 'succeeded') {
           const { data: balance } = await supabase.rpc('get_velo_boost_wallet');
-          const resolvedBalance = Number(balance ?? boostPack);
+          const resolvedBalance = Number(balance ?? (purchaseSku === 'weekend_bundle' ? 1 : boostPack));
           setWalletBalance(resolvedBalance);
           onBoostCreditsChange?.(resolvedBalance);
           setPaystackStatus('succeeded');
-          setPaystackMessage(`Payment confirmed. ${boostPack} Boost${boostPack === 1 ? '' : 's'} added.`);
+          setPaystackMessage(
+            purchaseSku === 'weekend_bundle'
+              ? 'Weekend Date Bundle activated. 1 Boost, 3 Super Likes, and Free Tonight Spotlight added.'
+              : `Payment confirmed. ${boostPack} Boost${boostPack === 1 ? '' : 's'} added.`
+          );
           setShowPaymentBurst(true);
           window.setTimeout(() => {
             if (onPurchaseSuccess) {
@@ -1336,7 +1366,7 @@ export function BoostSheet({
         }
         if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
           setPaystackStatus('failed');
-          setPaystackMessage('The payment was not completed. You can try again or choose another method.');
+          setPaystackMessage('The payment was not completed. You can retry or switch payment method.');
           return;
         }
       } catch {
@@ -1350,10 +1380,11 @@ export function BoostSheet({
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [paystackReference, paystackStatus, boostPack, onBoostCreditsChange, onPurchaseSuccess, onClose]);
+  }, [paystackReference, paystackStatus, boostPack, purchaseSku, onBoostCreditsChange, onPurchaseSuccess, onClose]);
 
-  const openBoostCheckout = () => {
+  const openBoostCheckout = (targetSku: 'boosts' | 'weekend_bundle' = 'boosts') => {
     setMode('boost');
+    setPurchaseSku(targetSku);
     setCheckoutNotice('');
     setCheckoutError('');
     setCheckoutMessage('');
@@ -1402,7 +1433,9 @@ export function BoostSheet({
             </div>
             <h2>Payment successful!</h2>
             <p>
-              {boostPack} Boost{boostPack === 1 ? '' : 's'} added to your account
+              {purchaseSku === 'weekend_bundle'
+                ? '1 Boost, 3 Super Likes, and 24h Free Tonight Spotlight unlocked.'
+                : `${boostPack} Boost${boostPack === 1 ? '' : 's'} added to your account`}
               {walletBalance !== null ? ` · Available Boosts: ${walletBalance}` : '.'}
             </p>
           </div>
@@ -1627,12 +1660,35 @@ export function BoostSheet({
               })}
           </div>
 
+          {mode === 'boost' && (
+            <div className="velo-weekend-bundle-card">
+              <div className="velo-weekend-bundle-copy">
+                <div className="velo-weekend-bundle-head">
+                  <strong>Weekend Date Bundle</strong>
+                  <span className="upsell-save-pill">Save 55%</span>
+                </div>
+                <p>1 Profile Boost + 3 Super Likes + 24h Free Tonight Spotlight</p>
+              </div>
+              <button
+                type="button"
+                className="upsell-select-pill tabular-nums"
+                disabled={checkoutBusy}
+                onClick={() => {
+                  trackCheckoutEvent('weekend_bundle_selected', { source: 'boost_sheet' });
+                  openBoostCheckout('weekend_bundle');
+                }}
+              >
+                {localizedWeekendPrice}
+              </button>
+            </div>
+          )}
+
           {mode === 'boost' && canSpendBoostCredit && (
             <div style={{ marginTop: 12, display: 'grid' }}>
               <button
                 type="button"
                 className="btn-secondary tabular-nums"
-                onClick={openBoostCheckout}
+                onClick={() => openBoostCheckout('boosts')}
                 disabled={checkoutBusy}
               >
                 Buy {activeBoostPack.title} ({activeBoostPack.total})
@@ -1688,7 +1744,7 @@ export function BoostSheet({
                 <button
                   type="button"
                   className="upsell-inline-notice-btn"
-                  onClick={openBoostCheckout}
+                  onClick={() => openBoostCheckout('boosts')}
                 >
                   Buy {activeBoostPack.title} ({activeBoostPack.total}) →
                 </button>
@@ -1726,7 +1782,7 @@ export function BoostSheet({
                 return;
               }
               if (mode === 'boost') {
-                openBoostCheckout();
+                openBoostCheckout('boosts');
                 return;
               }
               setCheckoutNotice(
@@ -1770,7 +1826,7 @@ export function BoostSheet({
                 <span className="eyebrow-line">VELO SECURE CHECKOUT</span>
                 <h2>Choose how to pay</h2>
                 <p className="tier-checkout-summary">
-                  {activeBoostPack.title} · <strong className="tabular-nums">{activeBoostPack.total}</strong>
+                  {checkoutItemTitle} · <strong className="tabular-nums">{checkoutItemTotal}</strong>
                 </p>
 
                 <div className="tier-payment-methods">
@@ -1844,19 +1900,48 @@ export function BoostSheet({
 
                 {method === 'mpesa' && mpesaStatus === 'failed' && (
                   <div className="mpesa-failed-panel" role="alert">
-                    <strong>Transaction failed</strong>
+                    <strong>Transaction not completed</strong>
                     <p>{mpesaResultMessage}</p>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setMpesaStatus('idle');
-                        setMpesaCheckoutRequestId('');
-                        setMpesaResultMessage('');
-                      }}
-                    >
-                      Try again
-                    </button>
+                    <div className="checkout-recovery-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_retry_clicked', { sku: purchaseSku, method: 'mpesa' });
+                          setMpesaStatus('idle');
+                          setMpesaCheckoutRequestId('');
+                          setMpesaResultMessage('');
+                        }}
+                      >
+                        Retry M-Pesa
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dark-pill"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'mpesa', to: 'card', sku: purchaseSku });
+                          setMpesaStatus('idle');
+                          setMpesaCheckoutRequestId('');
+                          setMpesaResultMessage('');
+                          setMethod('card');
+                        }}
+                      >
+                        Switch to Card
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'mpesa', to: 'airtel', sku: purchaseSku });
+                          setMpesaStatus('idle');
+                          setMpesaCheckoutRequestId('');
+                          setMpesaResultMessage('');
+                          setMethod('airtel');
+                        }}
+                      >
+                        Airtel Money
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -1875,7 +1960,7 @@ export function BoostSheet({
                       disabled={checkoutBusy}
                     />
                     <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
-                      {checkoutBusy ? 'Sending payment request…' : `Pay ${activeBoostPack.total} with M-Pesa`}
+                      {checkoutBusy ? 'Sending payment request…' : `Pay ${checkoutItemTotal} with M-Pesa`}
                     </button>
                   </form>
                 )}
@@ -1893,16 +1978,43 @@ export function BoostSheet({
                   <div className="mpesa-failed-panel" role="alert">
                     <strong>Payment not completed</strong>
                     <p>{paystackMessage}</p>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setPaystackStatus('idle');
-                        setPaystackReference('');
-                      }}
-                    >
-                      Try again
-                    </button>
+                    <div className="checkout-recovery-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_retry_clicked', { sku: purchaseSku, method: 'airtel' });
+                          setPaystackStatus('idle');
+                          setPaystackReference('');
+                        }}
+                      >
+                        Retry Airtel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dark-pill"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'airtel', to: 'card', sku: purchaseSku });
+                          setPaystackStatus('idle');
+                          setPaystackReference('');
+                          setMethod('card');
+                        }}
+                      >
+                        Switch to Card
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'airtel', to: 'mpesa', sku: purchaseSku });
+                          setPaystackStatus('idle');
+                          setPaystackReference('');
+                          setMethod('mpesa');
+                        }}
+                      >
+                        M-Pesa
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -1933,7 +2045,7 @@ export function BoostSheet({
                       disabled={checkoutBusy}
                     />
                     <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
-                      {checkoutBusy ? 'Sending Airtel prompt…' : `Pay ${activeBoostPack.total} with Airtel Money`}
+                      {checkoutBusy ? 'Sending Airtel prompt…' : `Pay ${checkoutItemTotal} with Airtel Money`}
                     </button>
                   </form>
                 )}
@@ -2016,7 +2128,7 @@ export function SuperLikesSheet({
   onPurchaseSuccess?: () => void;
   onClose: () => void;
 }) {
-  const [pack, setPack] = useState<3 | 15 | 30>(3);
+  const [pack, setPack] = useState<1 | 3 | 15 | 30>(3);
   const [step, setStep] = useState<'plan' | 'checkout'>('plan');
   const [method, setMethod] = useState<CheckoutMethod | null>(null);
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -2041,9 +2153,10 @@ export function SuperLikesSheet({
   >([]);
 
   const defaultPacks = [
-    { count: 3 as const, tag: '', save: '', unit: 'KES433.30/ea', total: 'KES1,300.00' },
-    { count: 15 as const, tag: 'Popular', save: 'Save 22%', unit: 'KES340.00/ea', total: 'KES5,100.00' },
-    { count: 30 as const, tag: 'Best Value', save: 'Save 40%', unit: 'KES260.00/ea', total: 'KES7,800.00' },
+    { count: 1 as const, tag: 'Quick Try', save: '', unit: 'KES69.00', total: 'KES69.00' },
+    { count: 3 as const, tag: 'Popular', save: 'Save 28%', unit: 'KES49.67/ea', total: 'KES149.00' },
+    { count: 15 as const, tag: '', save: 'Save 43%', unit: 'KES39.33/ea', total: 'KES590.00' },
+    { count: 30 as const, tag: 'Best Value', save: 'Save 52%', unit: 'KES33.00/ea', total: 'KES990.00' },
   ];
   const packs = defaultPacks.map(item => {
     const localized = localizedSuperPacks.find(entry => entry.count === item.count);
@@ -2051,7 +2164,7 @@ export function SuperLikesSheet({
       ? { ...item, unit: localized.unitFormatted, total: localized.formatted }
       : item;
   });
-  const activePack = packs.find(item => item.count === pack) ?? packs[0];
+  const activePack = packs.find(item => item.count === pack) ?? packs[1];
   const openGoldHandler = onOpenGold ?? onOpenPlatinum;
 
   useEffect(() => {
@@ -2528,19 +2641,48 @@ export function SuperLikesSheet({
 
                 {method === 'mpesa' && mpesaStatus === 'failed' && (
                   <div className="mpesa-failed-panel" role="alert">
-                    <strong>Transaction failed</strong>
+                    <strong>Transaction not completed</strong>
                     <p>{mpesaResultMessage}</p>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setMpesaStatus('idle');
-                        setMpesaCheckoutRequestId('');
-                        setMpesaResultMessage('');
-                      }}
-                    >
-                      Try again
-                    </button>
+                    <div className="checkout-recovery-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_retry_clicked', { sku: 'super_likes', method: 'mpesa' });
+                          setMpesaStatus('idle');
+                          setMpesaCheckoutRequestId('');
+                          setMpesaResultMessage('');
+                        }}
+                      >
+                        Retry M-Pesa
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dark-pill"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'mpesa', to: 'card', sku: 'super_likes' });
+                          setMpesaStatus('idle');
+                          setMpesaCheckoutRequestId('');
+                          setMpesaResultMessage('');
+                          setMethod('card');
+                        }}
+                      >
+                        Switch to Card
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'mpesa', to: 'airtel', sku: 'super_likes' });
+                          setMpesaStatus('idle');
+                          setMpesaCheckoutRequestId('');
+                          setMpesaResultMessage('');
+                          setMethod('airtel');
+                        }}
+                      >
+                        Airtel Money
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -2577,16 +2719,43 @@ export function SuperLikesSheet({
                   <div className="mpesa-failed-panel" role="alert">
                     <strong>Payment not completed</strong>
                     <p>{paystackMessage}</p>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setPaystackStatus('idle');
-                        setPaystackReference('');
-                      }}
-                    >
-                      Try again
-                    </button>
+                    <div className="checkout-recovery-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_retry_clicked', { sku: 'super_likes', method: 'airtel' });
+                          setPaystackStatus('idle');
+                          setPaystackReference('');
+                        }}
+                      >
+                        Retry Airtel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dark-pill"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'airtel', to: 'card', sku: 'super_likes' });
+                          setPaystackStatus('idle');
+                          setPaystackReference('');
+                          setMethod('card');
+                        }}
+                      >
+                        Switch to Card
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'airtel', to: 'mpesa', sku: 'super_likes' });
+                          setPaystackStatus('idle');
+                          setPaystackReference('');
+                          setMethod('mpesa');
+                        }}
+                      >
+                        M-Pesa
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -2680,6 +2849,482 @@ export function SuperLikesSheet({
                   Payments are encrypted and Super Likes are added after provider confirmation.
                   {displayCurrency !== 'KES' ? ` Displayed in ${displayCurrency}; processed securely in KES.` : ''}
                 </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export function FirstImpressionPackSheet({
+  recipientName,
+  onPurchased,
+  onOpenPlatinum,
+  onClose,
+}: {
+  recipientName?: string;
+  onPurchased?: (newRemaining: number) => void;
+  onOpenPlatinum?: () => void;
+  onClose: () => void;
+}) {
+  const [pack, setPack] = useState<1 | 5>(1);
+  const [step, setStep] = useState<'plan' | 'checkout'>('plan');
+  const [method, setMethod] = useState<CheckoutMethod | null>(null);
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [billingPhone, setBillingPhone] = useState('');
+  const [airtelPhone, setAirtelPhone] = useState('');
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutMessage, setCheckoutMessage] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
+  const [mpesaCheckoutRequestId, setMpesaCheckoutRequestId] = useState('');
+  const [mpesaStatus, setMpesaStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [mpesaResultMessage, setMpesaResultMessage] = useState('');
+  const [paystackReference, setPaystackReference] = useState('');
+  const [paystackStatus, setPaystackStatus] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [paystackMessage, setPaystackMessage] = useState('');
+  const [showPaymentBurst, setShowPaymentBurst] = useState(false);
+  const [displayCurrency, setDisplayCurrency] = useState<string>('KES');
+  const [localizedPacks, setLocalizedPacks] = useState<
+    Array<{ count: number; formatted: string; unitFormatted: string }>
+  >([]);
+
+  const defaultPacks = [
+    { count: 1 as const, tag: 'Instant Unlock', save: '', unit: 'KES49.00', total: 'KES49.00' },
+    { count: 5 as const, tag: 'Save 19%', save: 'Best Value', unit: 'KES39.80/ea', total: 'KES199.00' },
+  ];
+  const packs = defaultPacks.map(item => {
+    const localized = localizedPacks.find(entry => entry.count === item.count);
+    return localized ? { ...item, unit: localized.unitFormatted, total: localized.formatted } : item;
+  });
+  const activePack = packs.find(item => item.count === pack) ?? packs[0];
+
+  useEffect(() => {
+    let active = true;
+    async function loadPrefill() {
+      try {
+        const supabase = createClient();
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return;
+        if (active && session.user.email) {
+          setEmail(curr => curr || session.user.email || '');
+        }
+        const response = await fetch('/api/membership/pricing', {
+          headers: { Authorization: 'Bearer ' + session.access_token },
+          cache: 'no-store',
+        });
+        const data = await response.json().catch(() => null);
+        if (!active || !response.ok || !data) return;
+        if (typeof data.currency === 'string' && data.currency) {
+          setDisplayCurrency(data.currency);
+        }
+        if (Array.isArray(data.firstImpressionPacks)) {
+          setLocalizedPacks(data.firstImpressionPacks);
+        }
+        const prefill = data.prefill as { email?: string; phone?: string; fullName?: string } | undefined;
+        if (prefill) {
+          if (prefill.email) setEmail(curr => curr || prefill.email || '');
+          if (prefill.fullName) setFullName(curr => curr || prefill.fullName || '');
+          if (prefill.phone) {
+            setPhoneNumber(curr => curr || prefill.phone || '');
+            setAirtelPhone(curr => curr || prefill.phone || '');
+            setBillingPhone(curr => curr || prefill.phone || '');
+          }
+        }
+      } catch {
+        // Keep KES fallbacks
+      }
+    }
+    void loadPrefill();
+    return () => { active = false; };
+  }, []);
+
+  async function getSessionInfo() {
+    const supabase = createClient();
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('Please sign in again before purchasing First Impressions.');
+    return { supabase, token: session.access_token, userEmail: session.user.email || '' };
+  }
+
+  async function startMpesaCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (checkoutBusy) return;
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setCheckoutBusy(true);
+    try {
+      const { token } = await getSessionInfo();
+      const response = await fetch('/api/payments/daraja/initialize', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tier: 'first_impressions',
+          firstImpressionsCount: pack,
+          phoneNumber: phoneNumber.trim(),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not start M-Pesa checkout.');
+      if (!data.checkoutRequestId) throw new Error('Safaricom did not return a transaction tracking ID.');
+      setMpesaCheckoutRequestId(String(data.checkoutRequestId));
+      setMpesaStatus('pending');
+      setMpesaResultMessage(data.message || 'Enter your M-Pesa PIN on your phone to unlock immediately.');
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start M-Pesa checkout.');
+    } finally {
+      setCheckoutBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!mpesaCheckoutRequestId || mpesaStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const { supabase, token } = await getSessionInfo();
+        const response = await fetch(
+          '/api/payments/daraja/status?checkoutRequestId=' + encodeURIComponent(mpesaCheckoutRequestId),
+          { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Could not check payment status.');
+        if (stopped) return;
+        if (data.status === 'succeeded') {
+          const { data: rem } = await supabase.rpc('get_first_impressions_remaining');
+          const nextRemaining = Math.max(pack, Number(rem ?? pack));
+          setMpesaStatus('succeeded');
+          setMpesaResultMessage('Priority First Impressions unlocked.');
+          setShowPaymentBurst(true);
+          window.setTimeout(() => {
+            onPurchased?.(nextRemaining);
+            onClose();
+          }, 1800);
+          return;
+        }
+        if (data.status === 'failed' || data.status === 'cancelled') {
+          setMpesaStatus('failed');
+          setMpesaResultMessage(data.providerResultDescription || 'M-Pesa payment was not completed.');
+          return;
+        }
+      } catch {
+        // Keep polling
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [mpesaCheckoutRequestId, mpesaStatus, pack, onPurchased, onClose]);
+
+  async function startPaystackCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (checkoutBusy) return;
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setCheckoutBusy(true);
+    try {
+      const { token, userEmail } = await getSessionInfo();
+      const response = await fetch('/api/payments/paystack/initialize', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tier: 'first_impressions',
+          firstImpressionsCount: pack,
+          email: (email.trim() || userEmail).trim(),
+          fullName: fullName.trim(),
+          phoneNumber: method === 'airtel' ? airtelPhone.trim() : billingPhone.trim(),
+          paymentMethod: method,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not start Paystack checkout.');
+      if (method === 'card') {
+        if (!data.authorizationUrl) throw new Error('Paystack did not return a card checkout link.');
+        window.location.assign(data.authorizationUrl);
+        return;
+      }
+      if (!data.reference) throw new Error('Paystack did not return a payment reference.');
+      setPaystackReference(String(data.reference));
+      setPaystackStatus('pending');
+      setPaystackMessage(data.displayText || 'Approve the prompt on your Airtel Money phone.');
+      setCheckoutBusy(false);
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start Paystack checkout.');
+      setCheckoutBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!paystackReference || paystackStatus !== 'pending') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const { supabase, token } = await getSessionInfo();
+        const response = await fetch(
+          '/api/payments/paystack/status?reference=' + encodeURIComponent(paystackReference),
+          { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!stopped && response.ok && data.status === 'succeeded') {
+          const { data: rem } = await supabase.rpc('get_first_impressions_remaining');
+          const nextRemaining = Math.max(pack, Number(rem ?? pack));
+          setPaystackStatus('succeeded');
+          setPaystackMessage('Priority First Impressions unlocked.');
+          setShowPaymentBurst(true);
+          window.setTimeout(() => {
+            onPurchased?.(nextRemaining);
+            onClose();
+          }, 1800);
+          return;
+        }
+        if (!stopped && response.ok && (data.status === 'failed' || data.status === 'cancelled')) {
+          setPaystackStatus('failed');
+          setPaystackMessage('Payment was not completed. Retry or switch method.');
+          return;
+        }
+      } catch {
+        // Keep polling
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [paystackReference, paystackStatus, pack, onPurchased, onClose]);
+
+  return (
+    <div
+      className="upsell-fs-backdrop"
+      role="presentation"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget && !checkoutBusy) onClose();
+      }}
+    >
+      <section className="upsell-fs-sheet is-theme-super" role="dialog" aria-modal="true" aria-label="Priority First Impressions">
+        {showPaymentBurst && (
+          <div className="mpesa-success-overlay" role="status" aria-live="assertive">
+            <div className="mpesa-success-burst" aria-hidden="true"><span>✓</span></div>
+            <h2>Unlocked!</h2>
+            <p>{pack} Priority First Impression{pack === 1 ? '' : 's'} ready to send.</p>
+          </div>
+        )}
+
+        <header className="upsell-fs-topbar">
+          <button type="button" className="upsell-fs-close" onClick={onClose} aria-label="Close" disabled={checkoutBusy}>×</button>
+        </header>
+
+        <div className="upsell-fs-body">
+          <div className="upsell-fs-hero">
+            <BlueStar3DIcon />
+            <h2 className="upsell-fs-title">
+              Send a <em className="upsell-serif-em">Priority Opener</em>
+            </h2>
+            <p className="upsell-fs-subtitle">
+              {recipientName
+                ? `Message ${recipientName} directly before matching and pin your note at the top.`
+                : 'Message someone special before matching and land straight at the top of their Likes.'}
+            </p>
+          </div>
+
+          <div className="upsell-pack-stack" role="radiogroup" aria-label="Priority First Impression pack">
+            {packs.map(item => {
+              const selected = pack === item.count;
+              return (
+                <button
+                  key={item.count}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`upsell-pack-card is-blue${selected ? ' active' : ''}`}
+                  onClick={() => {
+                    setPack(item.count);
+                    setCheckoutError('');
+                    trackCheckoutEvent('first_impression_pack_selected', { count: item.count });
+                  }}
+                  disabled={checkoutBusy}
+                >
+                  <div className="upsell-pack-left">
+                    <div className="upsell-pack-meta">
+                      {item.tag && <span className="upsell-pack-kicker is-blue">{item.tag}</span>}
+                      {item.save && <span className="upsell-save-pill">{item.save}</span>}
+                    </div>
+                    <strong className="upsell-pack-name">
+                      {item.count} Priority First Impression{item.count === 1 ? '' : 's'}
+                    </strong>
+                  </div>
+                  <strong className="upsell-pack-price tabular-nums">{item.total}</strong>
+                </button>
+              );
+            })}
+          </div>
+
+          {onOpenPlatinum && (
+            <>
+              <div className="upsell-or-divider" aria-hidden="true"><span>or</span></div>
+              <div className="upsell-alt-tier-card">
+                <div className="upsell-alt-tier-left">
+                  <span className="upsell-alt-tier-badge">
+                    <VeloMark size={17} variant="mono" boxed={false} />
+                    <strong>Get VELO Platinum</strong>
+                  </span>
+                  <span>Includes 3 Free Priority First Impressions Every Week</span>
+                </div>
+                <button
+                  type="button"
+                  className="upsell-select-pill"
+                  onClick={() => {
+                    onClose();
+                    onOpenPlatinum();
+                  }}
+                >
+                  Select
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <footer className="upsell-fs-footer">
+          <button
+            type="button"
+            className="upsell-cta-dark tabular-nums"
+            disabled={checkoutBusy}
+            onClick={() => {
+              setStep('checkout');
+              setMethod(null);
+              setCheckoutError('');
+              setCheckoutMessage('');
+            }}
+          >
+            Continue for {activePack.total}
+          </button>
+        </footer>
+
+        {step === 'checkout' && (
+          <div className="plan-checkout-overlay" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget && !checkoutBusy) setStep('plan'); }}>
+            <div className="plan-checkout-drawer" role="dialog" aria-modal="true" aria-label="Secure checkout">
+              <span className="my-boosts-handle" aria-hidden="true" />
+              <div className="tier-checkout-content">
+                <button type="button" className="tier-back-link" onClick={() => { setStep('plan'); setMethod(null); setCheckoutError(''); }} disabled={checkoutBusy}>
+                  ← Back to packs
+                </button>
+                <span className="eyebrow-line">VELO SECURE CHECKOUT</span>
+                <h2>Choose how to pay</h2>
+                <p className="tier-checkout-summary">
+                  {pack} Priority First Impression{pack === 1 ? '' : 's'} · <strong className="tabular-nums">{activePack.total}</strong>
+                </p>
+
+                <div className="tier-payment-methods">
+                  <button type="button" className={'tier-payment-method' + (method === 'mpesa' ? ' selected' : '')} onClick={() => { setMethod('mpesa'); setCheckoutError(''); setPaystackStatus('idle'); }}>
+                    <span className="tier-method-icon">M</span>
+                    <span><strong>M-Pesa</strong><small>Pay on your phone</small></span>
+                    <span className="tier-method-radio">{method === 'mpesa' ? '●' : '○'}</span>
+                  </button>
+                  <button type="button" className={'tier-payment-method' + (method === 'card' ? ' selected' : '')} onClick={() => { setMethod('card'); setCheckoutError(''); setPaystackStatus('idle'); }}>
+                    <span className="tier-method-icon card">▰</span>
+                    <span><strong>Debit or credit card</strong><small>Paystack secure checkout</small></span>
+                    <span className="tier-method-radio">{method === 'card' ? '●' : '○'}</span>
+                  </button>
+                  <button type="button" className={'tier-payment-method' + (method === 'airtel' ? ' selected' : '')} onClick={() => { setMethod('airtel'); setCheckoutError(''); setPaystackStatus('idle'); }}>
+                    <span className="tier-method-icon">A</span>
+                    <span><strong>Airtel Money</strong><small>Pay on your Airtel line</small></span>
+                    <span className="tier-method-radio">{method === 'airtel' ? '●' : '○'}</span>
+                  </button>
+                </div>
+
+                {method === 'mpesa' && mpesaStatus === 'pending' && (
+                  <div className="mpesa-waiting-panel" role="status" aria-live="polite">
+                    <span className="mpesa-waiting-spinner" aria-hidden="true" />
+                    <strong>Check your phone</strong>
+                    <p>{mpesaResultMessage}</p>
+                    <small>Waiting for Safaricom to confirm…</small>
+                  </div>
+                )}
+
+                {method === 'mpesa' && mpesaStatus === 'failed' && (
+                  <div className="mpesa-failed-panel" role="alert">
+                    <strong>Transaction not completed</strong>
+                    <p>{mpesaResultMessage}</p>
+                    <div className="checkout-recovery-actions">
+                      <button type="button" className="btn-secondary" onClick={() => { setMpesaStatus('idle'); setMpesaCheckoutRequestId(''); }}>Retry M-Pesa</button>
+                      <button type="button" className="btn-dark-pill" onClick={() => { setMpesaStatus('idle'); setMpesaCheckoutRequestId(''); setMethod('card'); }}>Switch to Card</button>
+                    </div>
+                  </div>
+                )}
+
+                {method === 'mpesa' && mpesaStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startMpesaCheckout}>
+                    <label htmlFor="fi-mpesa-phone">M-Pesa phone number</label>
+                    <input id="fi-mpesa-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="07XX XXX XXX" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} required disabled={checkoutBusy} />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Sending payment request…' : `Pay ${activePack.total} with M-Pesa`}
+                    </button>
+                  </form>
+                )}
+
+                {method === 'airtel' && paystackStatus === 'pending' && (
+                  <div className="mpesa-waiting-panel" role="status" aria-live="polite">
+                    <span className="mpesa-waiting-spinner" aria-hidden="true" />
+                    <strong>Approve Airtel Money</strong>
+                    <p>{paystackMessage}</p>
+                  </div>
+                )}
+
+                {method === 'airtel' && paystackStatus === 'failed' && (
+                  <div className="mpesa-failed-panel" role="alert">
+                    <strong>Payment not completed</strong>
+                    <p>{paystackMessage}</p>
+                    <div className="checkout-recovery-actions">
+                      <button type="button" className="btn-secondary" onClick={() => { setPaystackStatus('idle'); setPaystackReference(''); }}>Retry Airtel</button>
+                      <button type="button" className="btn-dark-pill" onClick={() => { setPaystackStatus('idle'); setPaystackReference(''); setMethod('card'); }}>Switch to Card</button>
+                    </div>
+                  </div>
+                )}
+
+                {method === 'airtel' && paystackStatus === 'idle' && (
+                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
+                    <label htmlFor="fi-airtel-email">Email address</label>
+                    <input id="fi-airtel-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} required disabled={checkoutBusy} />
+                    <label htmlFor="fi-airtel-phone">Airtel Money phone number</label>
+                    <input id="fi-airtel-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="07XX XXX XXX" value={airtelPhone} onChange={e => setAirtelPhone(e.target.value)} required disabled={checkoutBusy} />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Sending prompt…' : `Pay ${activePack.total} with Airtel Money`}
+                    </button>
+                  </form>
+                )}
+
+                {method === 'card' && (
+                  <form className="tier-checkout-form" onSubmit={startPaystackCheckout}>
+                    <label htmlFor="fi-card-name">Full name</label>
+                    <input id="fi-card-name" autoComplete="name" placeholder="Name on your account" value={fullName} onChange={e => setFullName(e.target.value)} required disabled={checkoutBusy} />
+                    <label htmlFor="fi-card-email">Email address</label>
+                    <input id="fi-card-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} required disabled={checkoutBusy} />
+                    <label htmlFor="fi-card-phone">Phone number</label>
+                    <input id="fi-card-phone" type="tel" autoComplete="tel" placeholder="Phone number" value={billingPhone} onChange={e => setBillingPhone(e.target.value)} required disabled={checkoutBusy} />
+                    <button type="submit" className="btn-dark-pill" disabled={checkoutBusy}>
+                      {checkoutBusy ? 'Opening secure checkout…' : 'Continue to secure card payment'}
+                    </button>
+                  </form>
+                )}
+
+                {checkoutError && <p className="banner-error" role="alert">{checkoutError}</p>}
+                {checkoutMessage && <p className="banner-notice" role="status">{checkoutMessage}</p>}
+                {displayCurrency !== 'KES' && (
+                  <p className="tier-secure-note">Displayed in {displayCurrency}; processed securely in KES.</p>
+                )}
               </div>
             </div>
           </div>
@@ -2787,6 +3432,7 @@ export function TierPerksSheet({
   const [paystackMessage, setPaystackMessage] = useState('');
   const [showPaymentBurst, setShowPaymentBurst] = useState(false);
   const [displayCurrency, setDisplayCurrency] = useState<string>('KES');
+  const [autoRenew, setAutoRenew] = useState(true);
 
   const carouselRef = useRef<HTMLDivElement>(null);
   const isProgrammaticScrollRef = useRef(false);
@@ -3082,6 +3728,7 @@ export function TierPerksSheet({
           fullName: fullName.trim(),
           phoneNumber: method === 'airtel' ? airtelPhone.trim() : billingPhone.trim(),
           paymentMethod: method,
+          autoRenew: method === 'card' ? autoRenew : false,
         }),
       });
       const data = await response.json();
@@ -3403,19 +4050,48 @@ export function TierPerksSheet({
 
                 {method === 'mpesa' && mpesaStatus === 'failed' && (
                   <div className="mpesa-failed-panel" role="alert">
-                    <strong>Transaction failed</strong>
+                    <strong>Transaction not completed</strong>
                     <p>{mpesaResultMessage}</p>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setMpesaStatus('idle');
-                        setMpesaCheckoutRequestId('');
-                        setMpesaResultMessage('');
-                      }}
-                    >
-                      Try again
-                    </button>
+                    <div className="checkout-recovery-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_retry_clicked', { sku: tier, days: duration, method: 'mpesa' });
+                          setMpesaStatus('idle');
+                          setMpesaCheckoutRequestId('');
+                          setMpesaResultMessage('');
+                        }}
+                      >
+                        Retry M-Pesa
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dark-pill"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'mpesa', to: 'card', sku: tier, days: duration });
+                          setMpesaStatus('idle');
+                          setMpesaCheckoutRequestId('');
+                          setMpesaResultMessage('');
+                          setMethod('card');
+                        }}
+                      >
+                        Switch to Card
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'mpesa', to: 'airtel', sku: tier, days: duration });
+                          setMpesaStatus('idle');
+                          setMpesaCheckoutRequestId('');
+                          setMpesaResultMessage('');
+                          setMethod('airtel');
+                        }}
+                      >
+                        Airtel Money
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -3451,8 +4127,45 @@ export function TierPerksSheet({
                 )}
                 {method === 'airtel' && paystackStatus === 'failed' && (
                   <div className="mpesa-failed-panel" role="alert">
-                    <strong>Payment not completed</strong><p>{paystackMessage}</p>
-                    <button type="button" className="btn-secondary" onClick={() => { setPaystackStatus('idle'); setPaystackReference(''); }}>Try again</button>
+                    <strong>Payment not completed</strong>
+                    <p>{paystackMessage}</p>
+                    <div className="checkout-recovery-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_retry_clicked', { sku: tier, days: duration, method: 'airtel' });
+                          setPaystackStatus('idle');
+                          setPaystackReference('');
+                        }}
+                      >
+                        Retry Airtel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dark-pill"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'airtel', to: 'card', sku: tier, days: duration });
+                          setPaystackStatus('idle');
+                          setPaystackReference('');
+                          setMethod('card');
+                        }}
+                      >
+                        Switch to Card
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          trackCheckoutEvent('checkout_method_switched', { from: 'airtel', to: 'mpesa', sku: tier, days: duration });
+                          setPaystackStatus('idle');
+                          setPaystackReference('');
+                          setMethod('mpesa');
+                        }}
+                      >
+                        M-Pesa
+                      </button>
+                    </div>
                   </div>
                 )}
                 {method === 'airtel' && paystackStatus === 'idle' && (
@@ -3498,6 +4211,16 @@ export function TierPerksSheet({
                       required
                       disabled={checkoutBusy}
                     />
+                    <label className="tier-autorenew-row" htmlFor="velo-card-autorenew">
+                      <input
+                        id="velo-card-autorenew"
+                        type="checkbox"
+                        checked={autoRenew}
+                        onChange={e => setAutoRenew(e.target.checked)}
+                        disabled={checkoutBusy}
+                      />
+                      <span>Auto-renew on expiry so you keep benefits uninterrupted (cancel anytime)</span>
+                    </label>
                     <button type="submit" className="btn-dark-pill" disabled={checkoutBusy || !selectedPrice}>
                       {checkoutBusy ? 'Opening secure checkout…' : 'Continue to secure card payment'}
                     </button>

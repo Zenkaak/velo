@@ -8,6 +8,7 @@ export type CuratedDateSpot = {
   vibe: string;
   priceTier: '$' | '$$' | '$$$';
   suggestedNote: string;
+  perk: string;
 };
 
 const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
@@ -20,6 +21,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Sunlit patio · easy conversation',
       priceTier: '$',
       suggestedNote: 'Low-key coffee on the courtyard terrace?',
+      perk: 'VELO Date Perk: Complimentary pastry when you show your accepted invite',
     },
     {
       id: 'nbo-botanica',
@@ -29,6 +31,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Lush garden · relaxed cocktails',
       priceTier: '$$',
       suggestedNote: 'Golden hour drinks under the trees?',
+      perk: 'VELO Date Perk: Priority garden corner table + welcome citrus spritz',
     },
     {
       id: 'nbo-circle-art',
@@ -38,6 +41,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Curated East African art · thoughtful pace',
       priceTier: '$',
       suggestedNote: 'Walk the exhibition and grab espresso nearby?',
+      perk: 'VELO Date Perk: Free exhibition catalog + curator walk-through notes',
     },
     {
       id: 'nbo-karura',
@@ -47,6 +51,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Forest trail walk · fresh-air meetup',
       priceTier: '$',
       suggestedNote: 'Morning forest loop followed by brunch?',
+      perk: 'VELO Date Perk: 10% off River Café brunch plates after your walk',
     },
     {
       id: 'nbo-hero',
@@ -56,6 +61,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Warm lighting · standout tasting plates',
       priceTier: '$$$',
       suggestedNote: 'Early dinner and vinyl music?',
+      perk: 'VELO Date Perk: Reserved two-top booth + complimentary starter bite',
     },
     {
       id: 'nbo-bazaar-vinyl',
@@ -65,6 +71,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Hi-fi listening · zero shouting',
       priceTier: '$$',
       suggestedNote: 'Listening session and drinks this week?',
+      perk: 'VELO Date Perk: Reserve front-row listening armchairs on entry',
     },
   ],
   mombasa: [
@@ -76,6 +83,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Creek breeze · sunset views',
       priceTier: '$$$',
       suggestedNote: 'Catch sunset over the creek?',
+      perk: 'VELO Date Perk: Sunset railing seating + welcome coastal mocktail',
     },
     {
       id: 'mba-jahazi',
@@ -85,6 +93,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Swahili courtyard · spiced coffee',
       priceTier: '$',
       suggestedNote: 'Afternoon espresso and Old Town stroll?',
+      perk: 'VELO Date Perk: Two complimentary spiced mahamri with coffee',
     },
     {
       id: 'mba-nyali-promenade',
@@ -94,6 +103,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Ocean air · unhurried golden-hour walk',
       priceTier: '$',
       suggestedNote: 'Sunset beach walk around 5:30 PM?',
+      perk: 'VELO Date Perk: Cold-pressed coconut water stop at half price',
     },
     {
       id: 'mba-forodhani',
@@ -103,6 +113,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Coastal plates · breezy sea view',
       priceTier: '$$',
       suggestedNote: 'Coastal dinner by the water?',
+      perk: 'VELO Date Perk: Waterfront two-top hold until 7:30 PM',
     },
   ],
   kisumu: [
@@ -114,6 +125,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Lakeside sunset · live acoustic energy',
       priceTier: '$$',
       suggestedNote: 'Lakefront sunset and acoustic set?',
+      perk: 'VELO Date Perk: Priority lakeside deck seating for golden hour',
     },
     {
       id: 'ksm-java-milimani',
@@ -123,6 +135,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Quiet garden · easy first-date vibe',
       priceTier: '$',
       suggestedNote: 'Morning coffee on the patio?',
+      perk: 'VELO Date Perk: Free size upgrade on artisan pour-overs',
     },
     {
       id: 'ksm-impala-walk',
@@ -132,6 +145,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Shaded trails · lake breeze',
       priceTier: '$',
       suggestedNote: 'Late afternoon lakeside walk?',
+      perk: 'VELO Date Perk: Fast-track trail pass + picnic terrace access',
     },
   ],
   'cape town': [
@@ -143,6 +157,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Steampunk interior · unmistakable character',
       priceTier: '$',
       suggestedNote: 'Flat whites and easy banter?',
+      perk: 'VELO Date Perk: Complimentary sourdough croissant with two coffees',
     },
     {
       id: 'cpt-tjing',
@@ -152,6 +167,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Intimate attic bar · indie soundtrack',
       priceTier: '$$',
       suggestedNote: 'Rooftop cocktail before dinner?',
+      perk: 'VELO Date Perk: Priority courtyard table before 7 PM',
     },
     {
       id: 'cpt-zeitz',
@@ -161,6 +177,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Architectural wonder · contemporary art',
       priceTier: '$$',
       suggestedNote: 'Explore two floors of art and grab coffee?',
+      perk: 'VELO Date Perk: Express gallery entry + terrace espresso duo',
     },
     {
       id: 'cpt-sea-point',
@@ -170,6 +187,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Ocean walk · gelato stop',
       priceTier: '$',
       suggestedNote: 'Golden hour walk along the promenade?',
+      perk: 'VELO Date Perk: Free waffle cone upgrade on coastal gelato',
     },
   ],
   london: [
@@ -181,6 +199,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Classic neighborhood roaster · lively',
       priceTier: '$',
       suggestedNote: 'Quick espresso and wander nearby?',
+      perk: 'VELO Date Perk: Skip-the-line filter pour tasting at the counter',
     },
     {
       id: 'ldn-bar-termini',
@@ -190,6 +209,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Tiny candlelit room · negronis',
       priceTier: '$$',
       suggestedNote: 'One round of aperitivo drinks?',
+      perk: 'VELO Date Perk: Complimentary olives & taralli with first round',
     },
     {
       id: 'ldn-tate',
@@ -199,6 +219,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Free art + riverside stroll',
       priceTier: '$',
       suggestedNote: 'See one exhibition and walk by the Thames?',
+      perk: 'VELO Date Perk: Members viewing lounge coffee discount',
     },
     {
       id: 'ldn-dishoom',
@@ -208,6 +229,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Warm veranda · small plates built for sharing',
       priceTier: '$$',
       suggestedNote: 'Black daal and chai this week?',
+      perk: 'VELO Date Perk: Complimentary warm house chai on arrival',
     },
   ],
   lagos: [
@@ -219,6 +241,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Breezy terrace · skyline music',
       priceTier: '$$',
       suggestedNote: 'After-work sunset drinks in VI?',
+      perk: 'VELO Date Perk: Priority terrace two-top + hibiscus welcome pour',
     },
     {
       id: 'los-nike-art',
@@ -228,6 +251,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Color-filled gallery · instant icebreakers',
       priceTier: '$',
       suggestedNote: 'Walk the gallery floors and grab coffee nearby?',
+      perk: 'VELO Date Perk: Guided 15-min highlight walk + courtyard coffee',
     },
     {
       id: 'los-cactus',
@@ -237,6 +261,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Waterfront pastries · bright daytime energy',
       priceTier: '$',
       suggestedNote: 'Late morning coffee by the lagoon?',
+      perk: 'VELO Date Perk: Shared pastry flight on the house',
     },
   ],
   'new york': [
@@ -248,6 +273,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Cardamom buns · warm Nordic minimalism',
       priceTier: '$',
       suggestedNote: 'Coffee and cardamom bun + Tompkins walk?',
+      perk: 'VELO Date Perk: Complimentary cardamom bun with two drinks',
     },
     {
       id: 'nyc-dante',
@@ -257,6 +283,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Corner sidewalk tables · aperitivo hour',
       priceTier: '$$',
       suggestedNote: 'Golden hour spritz on MacDougal?',
+      perk: 'VELO Date Perk: Aperitivo olive bowl + priority corner table',
     },
     {
       id: 'nyc-high-line',
@@ -266,6 +293,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Sculpture walk · easy pacing',
       priceTier: '$',
       suggestedNote: 'Gallery-hop for an hour and grab tea?',
+      perk: 'VELO Date Perk: Curated 3-gallery walking route included',
     },
   ],
   tokyo: [
@@ -277,6 +305,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Precision pour-over · calm cedar courtyard',
       priceTier: '$',
       suggestedNote: 'Single-origin pour-over and stroll through Aoyama?',
+      perk: 'VELO Date Perk: Guided bean tasting card for two',
     },
     {
       id: 'tyo-bar-trench',
@@ -286,6 +315,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Intimate craft cocktail bar · unhurried acoustics',
       priceTier: '$$',
       suggestedNote: 'One cocktail in Ebisu after work this week?',
+      perk: 'VELO Date Perk: Reserved counter pair when arriving together',
     },
     {
       id: 'tyo-mori-art',
@@ -295,6 +325,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Contemporary exhibitions · twilight city skyline',
       priceTier: '$$',
       suggestedNote: 'Catch the evening exhibition and skyline view?',
+      perk: 'VELO Date Perk: Twilight Sky Deck pass upgrade at box office',
     },
   ],
   'são paulo': [
@@ -306,6 +337,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Tree-lined patio · Brazilian micro-lots',
       priceTier: '$',
       suggestedNote: 'Afternoon coffee tasting in Vila Madalena?',
+      perk: 'VELO Date Perk: Free mini brigadeiro pairing with your order',
     },
     {
       id: 'gru-bar-cofre',
@@ -315,6 +347,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Historic bank vault · warm velvet lighting',
       priceTier: '$$',
       suggestedNote: 'Drinks inside the old vault this Friday?',
+      perk: 'VELO Date Perk: Priority vault entrance for matched pairs',
     },
     {
       id: 'gru-masp-trianon',
@@ -324,6 +357,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Iconic architecture · shaded park stroll',
       priceTier: '$',
       suggestedNote: 'Museum hour and walk across Paulista?',
+      perk: 'VELO Date Perk: Free audio tour companion pass for two',
     },
   ],
   paris: [
@@ -335,6 +369,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Canal-side espresso · pastry counter',
       priceTier: '$',
       suggestedNote: 'Coffee by the canal around 4 PM?',
+      perk: 'VELO Date Perk: Warm financier pastry when dining together',
     },
     {
       id: 'par-candelaria',
@@ -344,6 +379,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Candlelit backroom · lively low-lit bar',
       priceTier: '$$',
       suggestedNote: 'Tacos and a mezcal cocktail in Le Marais?',
+      perk: 'VELO Date Perk: Complimentary chips & salsa with first round',
     },
     {
       id: 'par-palais-tokyo',
@@ -353,6 +389,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Late-night modern art · river views',
       priceTier: '$',
       suggestedNote: 'Evening gallery wander and walk by the river?',
+      perk: 'VELO Date Perk: Late-night terrace seating hold for two',
     },
   ],
   default: [
@@ -364,6 +401,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: '45-min first coffee · zero pressure',
       priceTier: '$',
       suggestedNote: 'Easy 45-minute coffee so we can meet in person?',
+      perk: 'VELO Date Perk: Quick-service counter pairing for first meetups',
     },
     {
       id: 'gen-golden-drinks',
@@ -373,6 +411,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Warm ambient lighting · good playlist',
       priceTier: '$$',
       suggestedNote: 'One drink around 6:30 PM this week?',
+      perk: 'VELO Date Perk: Priority corner table when confirmed in VELO',
     },
     {
       id: 'gen-art-walk',
@@ -382,6 +421,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Built-in conversation starters',
       priceTier: '$',
       suggestedNote: 'Stroll a local exhibition and talk over espresso?',
+      perk: 'VELO Date Perk: Built-in gallery icebreaker prompts',
     },
     {
       id: 'gen-park-walk',
@@ -391,6 +431,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Daytime stroll · fresh air',
       priceTier: '$',
       suggestedNote: 'Saturday morning walk and smoothies?',
+      perk: 'VELO Date Perk: Scenic 30-min trail loop + café stop',
     },
     {
       id: 'gen-bistro-dinner',
@@ -400,6 +441,7 @@ const SPOTS_BY_CITY: Record<string, CuratedDateSpot[]> = {
       vibe: 'Shared plates · cozy booth',
       priceTier: '$$$',
       suggestedNote: 'Small plates and live vinyl this Friday?',
+      perk: 'VELO Date Perk: Cozy booth priority for confirmed VELO dates',
     },
   ],
 };

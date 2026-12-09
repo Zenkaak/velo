@@ -3,8 +3,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { COUNTRY_CURRENCY } from '@/lib/country-currency';
 import {
   BOOST_AMOUNTS_MINOR,
+  FIRST_IMPRESSION_AMOUNTS_MINOR,
   MEMBERSHIP_PLANS,
   SUPER_LIKE_AMOUNTS_MINOR,
+  WEEKEND_BUNDLE_AMOUNT_MINOR,
+  applyServerPppMinor,
+  resolveServerPppTier,
 } from '@/lib/pricing';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
@@ -38,13 +42,20 @@ export async function GET(request: NextRequest) {
   }
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: profile } = await admin
-    .from('profiles')
-    .select('country_code, display_name, phone')
-    .eq('id', user.id)
-    .maybeSingle();
+  const [profileRes, statusRes, impressionsRes] = await Promise.all([
+    admin
+      .from('profiles')
+      .select('country_code, display_name, phone')
+      .eq('id', user.id)
+      .maybeSingle(),
+    authClient.rpc('get_my_membership_status').then((res) => (res.error ? null : res.data), () => null),
+    authClient.rpc('get_first_impressions_remaining').then((res) => (res.error ? null : Number(res.data)), () => null),
+  ]);
+
+  const profile = profileRes.data;
   const countryCode = String(profile?.country_code || user.user_metadata?.country_code || 'KE').toUpperCase();
   const currency = COUNTRY_CURRENCY[countryCode] || 'USD';
+  const ppp = resolveServerPppTier(countryCode);
 
   let rate = 1;
   let rateAvailable = currency === 'KES';
@@ -73,9 +84,11 @@ export async function GET(request: NextRequest) {
   const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
   const factor = 10 ** fractionDigits;
 
-  const formatLocal = (amountMinor: number) => {
-    const localAmount = Math.round((amountMinor / 100) * rate * factor) / factor;
+  const formatLocal = (baseAmountMinor: number) => {
+    const scaledMinor = applyServerPppMinor(baseAmountMinor, ppp.multiplier);
+    const localAmount = Math.round((scaledMinor / 100) * rate * factor) / factor;
     return {
+      scaledMinor,
       localAmount,
       formatted: new Intl.NumberFormat('en', {
         style: 'currency',
@@ -85,8 +98,9 @@ export async function GET(request: NextRequest) {
     };
   };
 
-  const formatUnitLocal = (amountMinor: number, units: number) => {
-    const perUnit = Math.round(((amountMinor / 100) * rate / Math.max(1, units)) * factor) / factor;
+  const formatUnitLocal = (baseAmountMinor: number, units: number) => {
+    const scaledMinor = applyServerPppMinor(baseAmountMinor, ppp.multiplier);
+    const perUnit = Math.round(((scaledMinor / 100) * rate / Math.max(1, units)) * factor) / factor;
     return `${new Intl.NumberFormat('en', {
       style: 'currency',
       currency: displayCurrency,
@@ -96,11 +110,12 @@ export async function GET(request: NextRequest) {
 
   const plans = Object.entries(MEMBERSHIP_PLANS).map(([tier, durations]) => ({
     tier,
-    durations: Object.entries(durations).map(([durationDays, amountMinor]) => {
-      const { localAmount, formatted } = formatLocal(amountMinor);
+    durations: Object.entries(durations).map(([durationDays, baseMinor]) => {
+      const { scaledMinor, localAmount, formatted } = formatLocal(baseMinor);
       return {
         durationDays: Number(durationDays),
-        amountMinor,
+        amountMinor: scaledMinor,
+        baseAmountMinor: baseMinor,
         baseCurrency: 'KES',
         displayAmount: localAmount,
         displayCurrency,
@@ -110,36 +125,57 @@ export async function GET(request: NextRequest) {
   }));
 
   const boostPacks = Object.entries(BOOST_AMOUNTS_MINOR)
-    .map(([countKey, amountMinor]) => {
+    .map(([countKey, baseMinor]) => {
       const count = Number(countKey);
-      const { localAmount, formatted } = formatLocal(amountMinor);
+      const { scaledMinor, localAmount, formatted } = formatLocal(baseMinor);
       return {
         count,
-        amountMinor,
+        amountMinor: scaledMinor,
+        baseAmountMinor: baseMinor,
         baseCurrency: 'KES',
         displayAmount: localAmount,
         displayCurrency,
         formatted,
-        unitFormatted: count === 1 ? formatted : formatUnitLocal(amountMinor, count),
+        unitFormatted: count === 1 ? formatted : formatUnitLocal(baseMinor, count),
       };
     })
     .sort((a, b) => b.count - a.count);
 
   const superLikePacks = Object.entries(SUPER_LIKE_AMOUNTS_MINOR)
-    .map(([countKey, amountMinor]) => {
+    .map(([countKey, baseMinor]) => {
       const count = Number(countKey);
-      const { localAmount, formatted } = formatLocal(amountMinor);
+      const { scaledMinor, localAmount, formatted } = formatLocal(baseMinor);
       return {
         count,
-        amountMinor,
+        amountMinor: scaledMinor,
+        baseAmountMinor: baseMinor,
         baseCurrency: 'KES',
         displayAmount: localAmount,
         displayCurrency,
         formatted,
-        unitFormatted: formatUnitLocal(amountMinor, count),
+        unitFormatted: count === 1 ? formatted : formatUnitLocal(baseMinor, count),
       };
     })
     .sort((a, b) => a.count - b.count);
+
+  const firstImpressionPacks = Object.entries(FIRST_IMPRESSION_AMOUNTS_MINOR)
+    .map(([countKey, baseMinor]) => {
+      const count = Number(countKey);
+      const { scaledMinor, localAmount, formatted } = formatLocal(baseMinor);
+      return {
+        count,
+        amountMinor: scaledMinor,
+        baseAmountMinor: baseMinor,
+        baseCurrency: 'KES',
+        displayAmount: localAmount,
+        displayCurrency,
+        formatted,
+        unitFormatted: count === 1 ? formatted : formatUnitLocal(baseMinor, count),
+      };
+    })
+    .sort((a, b) => a.count - b.count);
+
+  const weekendLocal = formatLocal(WEEKEND_BUNDLE_AMOUNT_MINOR);
 
   return NextResponse.json({
     countryCode,
@@ -148,6 +184,8 @@ export async function GET(request: NextRequest) {
     rateDate,
     rateAvailable,
     chargeCurrency: 'KES',
+    pppTier: ppp.tier,
+    pppMultiplier: ppp.multiplier,
     prefill: {
       email: user.email || '',
       phone: String(profile?.phone || user.phone || '').trim(),
@@ -158,5 +196,17 @@ export async function GET(request: NextRequest) {
     plans,
     boostPacks,
     superLikePacks,
+    firstImpressionPacks,
+    weekendBundle: {
+      amountMinor: weekendLocal.scaledMinor,
+      baseAmountMinor: WEEKEND_BUNDLE_AMOUNT_MINOR,
+      baseCurrency: 'KES',
+      displayAmount: weekendLocal.localAmount,
+      displayCurrency,
+      formatted: weekendLocal.formatted,
+      includes: ['1 Profile Boost', '3 Super Likes', '24h Free Tonight Spotlight'],
+    },
+    membershipStatus: statusRes ?? null,
+    firstImpressionsRemaining: impressionsRes,
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

@@ -101,6 +101,7 @@ type DateInvite = {
   place: string;
   proposed_at: string;
   note?: string | null;
+  venue_perk?: string | null;
   status: DateInviteStatus;
   responder_id?: string | null;
   created_at: string;
@@ -185,6 +186,29 @@ const ZODIAC_GLYPHS: Record<string, string> = {
 function defaultDateTimeValue(): string {
   const target = new Date(Date.now() + 24 * 60 * 60 * 1000);
   target.setHours(19, 0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
+}
+
+type QuickDatePreset = 'tonight' | 'tomorrow' | 'saturday';
+
+function resolveQuickDateValue(preset: QuickDatePreset): string {
+  const now = new Date();
+  const target = new Date(now.getTime());
+  if (preset === 'tonight') {
+    if (now.getHours() >= 19) {
+      target.setDate(target.getDate() + 1);
+    }
+    target.setHours(19, 0, 0, 0);
+  } else if (preset === 'tomorrow') {
+    target.setDate(target.getDate() + 1);
+    target.setHours(18, 0, 0, 0);
+  } else {
+    const day = target.getDay();
+    const diff = (6 - day + 7) % 7 || 7;
+    target.setDate(target.getDate() + diff);
+    target.setHours(15, 0, 0, 0);
+  }
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
 }
@@ -364,6 +388,8 @@ export default function ConversationPage() {
   const [datePlace, setDatePlace] = useState('');
   const [dateWhen, setDateWhen] = useState(defaultDateTimeValue);
   const [dateNote, setDateNote] = useState('');
+  const [dateVenuePerk, setDateVenuePerk] = useState('');
+  const [quickDatePreset, setQuickDatePreset] = useState<QuickDatePreset>('tonight');
   const [busyDate, setBusyDate] = useState(false);
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
   const [dateCheckinsByInvite, setDateCheckinsByInvite] = useState<Record<string, DateSafetyCheckinItem>>({});
@@ -1682,6 +1708,7 @@ export default function ConversationPage() {
           place: cleanPlace,
           proposed_at: parsedWhen.toISOString(),
           note: dateNote.trim().slice(0, 240) || null,
+          venue_perk: dateVenuePerk.trim().slice(0, 120) || null,
         })
         .select('*')
         .single();
@@ -1690,9 +1717,17 @@ export default function ConversationPage() {
       setDateInvites(curr => (curr.some(i => i.id === created.id) ? curr : [...curr, created]));
       setDatePlace('');
       setDateNote('');
+      setDateVenuePerk('');
       setDateWhen(defaultDateTimeValue());
       setDateSheetOpen(false);
       setNotice('Date invite sent!');
+      void Promise.resolve(
+        createClient().rpc('log_funnel_event', {
+          p_event_type: 'chat_quick_date_sent',
+          p_target_id: created.id,
+          p_meta: { place: created.place, has_perk: Boolean(created.venue_perk) },
+        })
+      ).catch(() => undefined);
       void triggerPushNotification(
         {
           type: 'date_invite',
@@ -1728,6 +1763,7 @@ export default function ConversationPage() {
           place: placeLabel,
           proposed_at: whenIso,
           note: dateNote.trim().slice(0, 240) || spot.suggestedNote,
+          venue_perk: spot.perk.slice(0, 120),
         })
         .select('*')
         .single();
@@ -1736,9 +1772,17 @@ export default function ConversationPage() {
       setDateInvites(curr => (curr.some(i => i.id === created.id) ? curr : [...curr, created]));
       setDatePlace('');
       setDateNote('');
+      setDateVenuePerk('');
       setDateWhen(defaultDateTimeValue());
       setDateSheetOpen(false);
       setNotice(`Date invite sent for ${spot.name}!`);
+      void Promise.resolve(
+        createClient().rpc('log_funnel_event', {
+          p_event_type: 'chat_quick_date_sent',
+          p_target_id: created.id,
+          p_meta: { spot_id: spot.id, place: created.place, has_perk: true },
+        })
+      ).catch(() => undefined);
       void triggerPushNotification(
         {
           type: 'date_invite',
@@ -1776,6 +1820,7 @@ export default function ConversationPage() {
           place: rawPayload.place,
           proposed_at: rawPayload.proposed_at,
           note: rawPayload.note ?? null,
+          venue_perk: rawPayload.venue_perk ?? null,
           status: rawPayload.status,
           responder_id: rawPayload.responder_id ?? null,
           created_at: rawPayload.created_at,
@@ -2638,6 +2683,7 @@ export default function ConversationPage() {
                             <p className="dm-date-place">{invite.place}</p>
                             <p className="dm-date-when tabular-nums">{compactTime}</p>
                             {invite.note && <p className="dm-date-note">{invite.note}</p>}
+                            {invite.venue_perk && <p className="date-perk-note">{invite.venue_perk}</p>}
 
                         {(canRespond || canCancel) && (
                           <div className="dm-date-actions">
@@ -3474,6 +3520,27 @@ export default function ConversationPage() {
                     <strong>1-Tap Curated Spots · {curatedCitySpots.cityLabel}</strong>
                     <span>{curatedCitySpots.spots.length > 1 ? 'Swipe spots →' : 'Vetted spot'}</span>
                   </div>
+                  <div className="quick-date-time-row" role="group" aria-label="1-tap date time presets">
+                    {(
+                      [
+                        { id: 'tonight', label: 'Tonight 7 PM' },
+                        { id: 'tomorrow', label: 'Tomorrow 6 PM' },
+                        { id: 'saturday', label: 'Sat 3 PM' },
+                      ] as const
+                    ).map(item => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`quick-date-time-btn${quickDatePreset === item.id ? ' active' : ''}`}
+                        onClick={() => {
+                          setQuickDatePreset(item.id);
+                          setDateWhen(resolveQuickDateValue(item.id));
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
                   <div className="v4-spots-grid" aria-label="Curated first-date spots">
                     {curatedCitySpots.spots.map(spot => (
                       <div key={spot.id} className="v4-spot-card">
@@ -3485,6 +3552,7 @@ export default function ConversationPage() {
                           <span className="v4-spot-price">{spot.priceTier}</span>
                         </div>
                         <p className="v4-spot-vibe">{spot.vibe}</p>
+                        {spot.perk && <p className="date-perk-note">{spot.perk}</p>}
                         <div className="v4-spot-actions">
                           <button
                             type="button"
@@ -3501,6 +3569,7 @@ export default function ConversationPage() {
                               setDateActivity(mapSpotActivityToForm(spot.activity));
                               setDatePlace(`${spot.name}, ${spot.neighborhood}`);
                               setDateNote(spot.suggestedNote);
+                              setDateVenuePerk(spot.perk);
                             }}
                           >
                             Edit

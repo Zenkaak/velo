@@ -252,6 +252,13 @@ export default function NotificationsPage() {
   const [discoveryPrefs, setDiscoveryPrefs] = useState<VeloPrefsState>(DEFAULT_PREFS);
   const [settings, setSettings] = useState<VeloSettingsState>(DEFAULT_SETTINGS);
   const [verifiedTier, setVerifiedTier] = useState<'free' | 'plus' | 'gold' | 'platinum'>('free');
+  const [membershipStatus, setMembershipStatus] = useState<{
+    tier: 'free' | 'plus' | 'gold' | 'platinum';
+    hours_remaining?: number | null;
+    is_expiring_soon?: boolean;
+    recently_expired?: boolean;
+    last_tier?: 'plus' | 'gold' | 'platinum' | null;
+  } | null>(null);
 
   const [pricingPlans, setPricingPlans] = useState<PricingPlanOption[]>([]);
   const [selectedPassTier, setSelectedPassTier] = useState<'gold' | 'platinum'>('gold');
@@ -364,7 +371,7 @@ export default function NotificationsPage() {
           .catch(() => undefined);
       }
 
-      const [feedResult, memberSettings, tierResult, boostWalletResult, myExtraProfile] = await Promise.all([
+      const [feedResult, memberSettings, tierResult, boostWalletResult, myExtraProfile, membershipStatusResult] = await Promise.all([
         supabase.rpc('get_likes_alerts_feed'),
         loadMemberSettings(supabase, user.id).catch(() => null),
         supabase.rpc('get_my_membership_tier'),
@@ -372,6 +379,7 @@ export default function NotificationsPage() {
         Promise.resolve(
           supabase.from('profiles').select('avatar_url,boost_expires_at').eq('id', user.id).maybeSingle()
         ).catch(() => ({ data: null, error: true })),
+        Promise.resolve(supabase.rpc('get_my_membership_status')).catch(() => ({ data: null, error: true })),
       ]);
 
       if (feedResult.error) throw feedResult.error;
@@ -389,6 +397,15 @@ export default function NotificationsPage() {
             ? tierResult.data
             : 'free'
         );
+      }
+      if (!membershipStatusResult?.error && membershipStatusResult?.data && typeof membershipStatusResult.data === 'object') {
+        setMembershipStatus(membershipStatusResult.data as {
+          tier: 'free' | 'plus' | 'gold' | 'platinum';
+          hours_remaining?: number | null;
+          is_expiring_soon?: boolean;
+          recently_expired?: boolean;
+          last_tier?: 'plus' | 'gold' | 'platinum' | null;
+        });
       }
       if (!boostWalletResult.error) {
         setBoostCredits(Math.max(0, Number(boostWalletResult.data ?? 0)));
@@ -865,6 +882,44 @@ export default function NotificationsPage() {
             </div>
           </div>
         </header>
+
+        {!loading && (membershipStatus?.is_expiring_soon || membershipStatus?.recently_expired) && (
+          <div className="velo-winback-strip" role="region" aria-label="Membership status">
+            <span>
+              {membershipStatus.is_expiring_soon
+                ? `Your VELO ${membershipStatus.tier === 'platinum' ? 'Platinum' : membershipStatus.tier === 'plus' ? 'Plus' : 'Gold'} expires in ${Math.max(1, membershipStatus.hours_remaining ?? 1)}h — renew before you lose access.`
+                : `Welcome back — reactivate VELO ${membershipStatus.last_tier === 'platinum' ? 'Platinum' : membershipStatus.last_tier === 'plus' ? 'Plus' : 'Gold'} in 1 tap.`}
+            </span>
+            <button
+              type="button"
+              className="velo-winback-cta"
+              onClick={() => {
+                const targetTier =
+                  membershipStatus.is_expiring_soon
+                    ? (membershipStatus.tier === 'free' ? 'gold' : membershipStatus.tier)
+                    : (membershipStatus.last_tier ?? 'gold');
+                openUpgradeModal(
+                  targetTier,
+                  membershipStatus.is_expiring_soon ? 30 : 3,
+                  membershipStatus.is_expiring_soon
+                    ? 'Renew early so your full Likes You grid stays unlocked.'
+                    : 'Restart your VELO perks with a Weekend Pass or 1 Month.'
+                );
+                void Promise.resolve(
+                  createClient().rpc('log_funnel_event', {
+                    p_event_type: 'expiry_winback_clicked',
+                    p_meta: {
+                      source: 'likes_page',
+                      mode: membershipStatus.is_expiring_soon ? 'expiring' : 'winback',
+                    },
+                  })
+                ).catch(() => undefined);
+              }}
+            >
+              Renew now →
+            </button>
+          </div>
+        )}
 
         {!isAlertsMode ? (
           <div className="likes-v7-toolbar">

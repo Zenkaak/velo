@@ -3,8 +3,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import {
   BOOST_AMOUNTS_MINOR,
+  FIRST_IMPRESSION_AMOUNTS_MINOR,
   MEMBERSHIP_PLANS,
   SUPER_LIKE_AMOUNTS_MINOR,
+  WEEKEND_BUNDLE_AMOUNT_MINOR,
   isMembershipDuration,
   isMembershipTier,
 } from '@/lib/pricing';
@@ -80,19 +82,29 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { tier?: string; durationDays?: number; phoneNumber?: string; superLikesCount?: number; boostCount?: number };
+  let body: {
+    tier?: string;
+    durationDays?: number;
+    phoneNumber?: string;
+    superLikesCount?: number;
+    boostCount?: number;
+    firstImpressionsCount?: number;
+  };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid checkout request.' }, { status: 400 });
   }
 
   const tier = body.tier;
   const durationDays = body.durationDays;
-  const isSuperLikes = tier === 'super_likes' && durationDays === 7;
-  const isBoosts = tier === 'boosts' && (durationDays === 7 || durationDays === 30);
+  const isSuperLikes = tier === 'super_likes' && (durationDays === undefined || durationDays === 7);
+  const isBoosts = tier === 'boosts' && (durationDays === undefined || durationDays === 7 || durationDays === 30);
+  const isFirstImpressions = tier === 'first_impressions';
+  const isWeekendBundle = tier === 'weekend_bundle';
   const superLikesCount = body.superLikesCount ?? 3;
   const boostCount = body.boostCount ?? 1;
+  const firstImpressionsCount = body.firstImpressionsCount ?? 1;
   const isMembership = isMembershipTier(tier) && isMembershipDuration(durationDays);
-  if (!isSuperLikes && !isBoosts && !isMembership) {
+  if (!isSuperLikes && !isBoosts && !isFirstImpressions && !isWeekendBundle && !isMembership) {
     return NextResponse.json({ error: 'Choose a valid VELO purchase.' }, { status: 400 });
   }
   if (isSuperLikes && !SUPER_LIKE_AMOUNTS_MINOR[superLikesCount]) {
@@ -101,34 +113,76 @@ export async function POST(request: NextRequest) {
   if (isBoosts && !BOOST_AMOUNTS_MINOR[boostCount]) {
     return NextResponse.json({ error: 'Choose a valid Boost pack.' }, { status: 400 });
   }
+  if (isFirstImpressions && !FIRST_IMPRESSION_AMOUNTS_MINOR[firstImpressionsCount]) {
+    return NextResponse.json({ error: 'Choose a valid Priority First Impression pack.' }, { status: 400 });
+  }
   const phone = normalizeKenyanPhone(body.phoneNumber);
   if (!phone) return NextResponse.json({ error: 'Enter a valid Kenyan M-Pesa number.' }, { status: 400 });
 
+  // Daraja M-Pesa STK always charges local base KES pricing (1.0x).
   const amountMinor = isBoosts
     ? BOOST_AMOUNTS_MINOR[boostCount]
     : isSuperLikes
       ? SUPER_LIKE_AMOUNTS_MINOR[superLikesCount]
-      : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '1' | '3' | '7' | '30' | '180'];
+      : isFirstImpressions
+        ? FIRST_IMPRESSION_AMOUNTS_MINOR[firstImpressionsCount]
+        : isWeekendBundle
+          ? WEEKEND_BUNDLE_AMOUNT_MINOR
+          : MEMBERSHIP_PLANS[tier as keyof typeof MEMBERSHIP_PLANS][String(durationDays) as '1' | '3' | '7' | '30' | '180'];
   const amountKes = Math.round(amountMinor / 100);
-  const reference = `VELO_MPESA_${isBoosts ? 'BOOST_' : isSuperLikes ? 'SUPER_' : ''}${randomUUID().replace(/-/g, '')}`;
+  const refPrefix = isBoosts
+    ? 'BOOST_'
+    : isSuperLikes
+      ? 'SUPER_'
+      : isFirstImpressions
+        ? 'IMPRESSION_'
+        : isWeekendBundle
+          ? 'BUNDLE_'
+          : '';
+  const reference = `VELO_MPESA_${refPrefix}${randomUUID().replace(/-/g, '')}`;
   const admin = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
   const { error: intentError } = isBoosts
     ? await admin.rpc('create_velo_boost_payment_intent', {
-        p_user_id: user.id, p_reference: reference, p_provider: 'mpesa_daraja',
-        p_customer_phone: phone, p_boost_count: boostCount,
+        p_user_id: user.id,
+        p_reference: reference,
+        p_provider: 'mpesa_daraja',
+        p_customer_phone: phone,
+        p_boost_count: boostCount,
+        p_amount_minor: amountMinor,
+        p_ppp_tier: 'standard',
       })
     : isSuperLikes
       ? await admin.rpc('create_velo_super_like_payment_intent', {
-          p_user_id: user.id, p_reference: reference, p_provider: 'mpesa_daraja',
-          p_customer_phone: phone, p_super_likes_count: superLikesCount,
+          p_user_id: user.id,
+          p_reference: reference,
+          p_provider: 'mpesa_daraja',
+          p_customer_phone: phone,
+          p_super_likes_count: superLikesCount,
+          p_amount_minor: amountMinor,
+          p_ppp_tier: 'standard',
         })
-      : await admin.rpc('create_velo_daraja_payment_intent', {
-          p_user_id: user.id, p_reference: reference, p_tier: tier,
-          p_amount_minor: amountMinor, p_duration_days: durationDays, p_customer_phone: phone,
-        });
+      : isFirstImpressions || isWeekendBundle
+        ? await admin.rpc('create_velo_addon_payment_intent', {
+            p_user_id: user.id,
+            p_reference: reference,
+            p_provider: 'mpesa_daraja',
+            p_tier: tier,
+            p_count: isFirstImpressions ? firstImpressionsCount : 1,
+            p_customer_phone: phone,
+            p_amount_minor: amountMinor,
+            p_ppp_tier: 'standard',
+          })
+        : await admin.rpc('create_velo_daraja_payment_intent', {
+            p_user_id: user.id,
+            p_reference: reference,
+            p_tier: tier,
+            p_amount_minor: amountMinor,
+            p_duration_days: durationDays,
+            p_customer_phone: phone,
+          });
   if (intentError) {
     console.error('VELO Daraja intent creation failed', intentError.message);
     return NextResponse.json({ error: 'Could not start M-Pesa checkout.' }, { status: 500 });
@@ -163,7 +217,11 @@ export async function POST(request: NextRequest) {
           ? `VELO ${boostCount} Boosts`
           : isSuperLikes
             ? `VELO ${superLikesCount} Super Likes`
-            : 'VELO membership',
+            : isFirstImpressions
+              ? `VELO ${firstImpressionsCount} First Impressions`
+              : isWeekendBundle
+                ? 'VELO Weekend Date Bundle'
+                : 'VELO membership',
       }),
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
