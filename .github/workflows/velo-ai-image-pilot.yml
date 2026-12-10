@@ -2,6 +2,10 @@ name: VELO AI image pilot
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/velo-ai-image-pilot.yml
 
 permissions:
   contents: read
