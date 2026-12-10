@@ -19,25 +19,20 @@ jobs:
       - name: Install Wrangler
         run: npm install --global wrangler@latest
 
-      - name: Rotate generator token and configure Worker
+      - name: Rotate token and generate one fictional adult Kenyan portrait
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: c3516901d502713677777c726cd2c6e8
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
-          export GENERATOR_TOKEN="$(openssl rand -hex 32)"
+          GENERATOR_TOKEN="$(openssl rand -hex 32)"
           printf '%s' "$GENERATOR_TOKEN" | wrangler secret put GENERATOR_TOKEN --name velo-image-generator
-          echo "GENERATOR_TOKEN=$GENERATOR_TOKEN" >> "$GITHUB_ENV"
-
-      - name: Generate one fictional adult Kenyan profile portrait
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error \
-            -X POST "https://velo-image-generator.timothycheruiyot644.workers.dev" \
-            -H "Authorization: Bearer $GENERATOR_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary @- \
+          curl --fail --silent --show-error \\
+            -X POST "https://velo-image-generator.timothycheruiyot644.workers.dev" \\
+            -H "Authorization: Bearer $GENERATOR_TOKEN" \\
+            -H "Content-Type: application/json" \\
+            --data-binary @- \\
             --output pilot-image.bin <<'JSON'
           {
             "prompt": "Photorealistic natural-light dating profile portrait of a fictional 27-year-old adult Kenyan woman, warm confident friendly expression, authentic East African features, tasteful contemporary casual outfit, shoulders and head visible, softly blurred Mombasa coastal city background, professional 85mm portrait photography, realistic skin texture, natural proportions, candid and approachable, no text, no watermark, no logos, no other people.",
@@ -52,15 +47,15 @@ jobs:
           b = p.read_bytes()
           if not (50_000 <= len(b) <= 5_000_000):
               raise SystemExit(f"Unexpected image size: {len(b)} bytes")
-          if b.startswith(b"\x89PNG\r\n\x1a\n"):
+          if b.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
               ext, mime = "png", "image/png"
-          elif b.startswith(b"\xff\xd8\xff"):
+          elif b.startswith(b"\\xff\\xd8\\xff"):
               ext, mime = "jpg", "image/jpeg"
           else:
               raise SystemExit("Worker response is not a recognized PNG or JPEG image")
           os.rename(p, f"pilot-image.{ext}")
           with open(os.environ["GITHUB_ENV"], "a") as f:
-              f.write(f"IMAGE_EXT={ext}\nIMAGE_MIME={mime}\n")
+              f.write(f"IMAGE_EXT={ext}\\nIMAGE_MIME={mime}\\n")
           print(f"Generated valid {mime} image ({len(b)} bytes)")
           PY
 
@@ -72,12 +67,12 @@ jobs:
           set -euo pipefail
           test -n "$SUPABASE_SERVICE_ROLE_KEY"
           OBJECT_PATH="ai-pilot/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.${IMAGE_EXT}"
-          curl --fail --silent --show-error \
-            -X POST "$SUPABASE_URL/storage/v1/object/profile-photos/$OBJECT_PATH" \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Content-Type: $IMAGE_MIME" \
-            -H "x-upsert: false" \
+          curl --fail --silent --show-error \\
+            -X POST "$SUPABASE_URL/storage/v1/object/profile-photos/$OBJECT_PATH" \\
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \\
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \\
+            -H "Content-Type: $IMAGE_MIME" \\
+            -H "x-upsert: false" \\
             --data-binary "@pilot-image.$IMAGE_EXT"
           echo "PILOT_OBJECT_PATH=$OBJECT_PATH" >> "$GITHUB_ENV"
           echo "PILOT_PUBLIC_URL=$SUPABASE_URL/storage/v1/object/public/profile-photos/$OBJECT_PATH" >> "$GITHUB_ENV"
