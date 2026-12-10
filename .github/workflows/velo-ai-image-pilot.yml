@@ -28,7 +28,8 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           GENERATOR_TOKEN="$(openssl rand -hex 32)"
           printf '%s' "$GENERATOR_TOKEN" | wrangler secret put GENERATOR_TOKEN --name velo-image-generator
-          curl --fail --silent --show-error \
+          sleep 5
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 20 \
             -X POST "https://velo-image-generator.timothycheruiyot644.workers.dev" \
             -H "Authorization: Bearer $GENERATOR_TOKEN" \
             -H "Content-Type: application/json" \
