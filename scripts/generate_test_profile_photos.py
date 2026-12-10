@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Resumable two-batch VELO test-profile image generator.
 
+Database batch RPC provides corrected 18-45 test ages, with 22-35 as the majority.
+
 Generates two distinct, identity-consistent images per fictional adult test profile.
 The job is idempotent: stable Storage paths and DB attachment RPCs let later runs
 resume safely after the Workers AI daily free allowance is exhausted.
