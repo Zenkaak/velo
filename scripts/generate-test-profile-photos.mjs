@@ -113,6 +113,12 @@ async function uploadImage(userId, number, bytes) {
 }
 
 async function processProfile(profile, sequence) {
+  const existingExtras = profile.profile_extras && typeof profile.profile_extras === "object" ? profile.profile_extras : {};
+  const existingGallery = Array.isArray(existingExtras.extraPhotos) ? existingExtras.extraPhotos : [];
+  if ((profile.avatar_url || "").includes("/ai-generated-test/") &&
+      existingGallery.some((url) => typeof url === "string" && url.includes("/ai-generated-test/"))) {
+    return { sequence, email: profile.email, photos: 2, skipped: true };
+  }
   const identity = identityFor(profile, sequence);
   const [photo1, photo2] = await Promise.all([
     generateImage(promptFor(identity, 0)),
@@ -187,7 +193,8 @@ async function main() {
       try {
         const result = await processProfile(profile, user.sequence);
         completed++;
-        console.log(`SUCCESS ${completed}/${selected.length}: account ${result.sequence}, 2 photos, ${result.bytes.join("+")} bytes`);
+        if (result.skipped) console.log(`SKIPPED ${completed}/${selected.length}: account ${result.sequence} already has its two generated photos`);
+        else console.log(`SUCCESS ${completed}/${selected.length}: account ${result.sequence}, 2 photos, ${result.bytes.join("+")} bytes`);
       } catch (error) {
         failures.push({ sequence: user.sequence, email: user.email, error: String(error.message || error) });
         console.error(`FAILED account ${user.sequence}: ${String(error.message || error)}`);
