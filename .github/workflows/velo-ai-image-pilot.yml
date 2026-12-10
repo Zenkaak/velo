@@ -1,118 +1,70 @@
-name: VELO AI image pilot
+name: VELO test profile image batches
 
 on:
   workflow_dispatch:
+    inputs:
+      batch:
+        description: Which 850-profile batch to process
+        required: false
+        type: choice
+        options:
+          - auto
+          - "1"
+          - "2"
+        default: auto
+  schedule:
+    - cron: "20 0 * * *"
   push:
-    branches: [main]
+    branches:
+      - main
     paths:
       - .github/workflows/velo-ai-image-pilot.yml
+      - scripts/generate_test_profile_photos.py
 
 permissions:
   contents: read
 
+concurrency:
+  group: velo-test-profile-image-generation
+  cancel-in-progress: false
+
 jobs:
-  generate-and-upload-pilot:
+  generate-profile-images:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 360
     steps:
-      - name: Set up Node.js
+      - name: Check out VELO
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Set up Node.js and Wrangler
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "22"
 
-      - name: Install Wrangler and image validator
+      - name: Install pinned image tooling
         run: |
+          python -m pip install --disable-pip-version-check "Pillow==11.3.0"
           npm install --global wrangler@latest
-          python -m pip install --disable-pip-version-check pillow
 
-      - name: Rotate token and generate one fictional adult Kenyan portrait
+      - name: Rotate Worker token and process resumable 850-profile batches
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: c3516901d502713677777c726cd2c6e8
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_URL: https://gsjjxdcbjrkpsjjootte.supabase.co
+          IMAGE_WORKER_URL: https://velo-image-generator.timothycheruiyot644.workers.dev
+          IMAGE_BATCH: ${{ github.event.inputs.batch || 'auto' }}
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
-          GENERATOR_TOKEN="$(openssl rand -hex 32)"
-          printf '%s' "$GENERATOR_TOKEN" | wrangler secret put GENERATOR_TOKEN --name velo-image-generator
-          sleep 5
-          HTTP_STATUS="$(curl --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 30 \
-            -X POST "https://velo-image-generator.timothycheruiyot644.workers.dev" \
-            -H "Authorization: Bearer $GENERATOR_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary @- \
-            --output pilot-image.bin \
-            --write-out '%{http_code}' <<'JSON'
-          {
-            "prompt": "Photorealistic natural-light dating profile portrait of a fictional 27-year-old adult Kenyan woman, warm confident friendly expression, authentic East African features, tasteful contemporary casual outfit, shoulders and head visible, softly blurred Mombasa coastal city background, professional portrait photography, realistic skin texture, natural proportions, candid and approachable, no text, no watermark, no logos, no other people."
-          }
-          JSON
-          )"
-          if [ "$HTTP_STATUS" != "200" ]; then
-            echo "Image Worker returned HTTP $HTTP_STATUS"
-            python - <<'PY'
-          from pathlib import Path
-          print(Path("pilot-image.bin").read_bytes()[:5000].decode("utf-8", errors="replace"))
-          PY
-            exit 1
-          fi
-          python - <<'PY'
-          from pathlib import Path
-          from PIL import Image
-          import os
-          p = Path("pilot-image.bin")
-          b = p.read_bytes()
-          if len(b) < 10_000:
-              print("Worker response:", b[:5000].decode("utf-8", errors="replace"))
-              raise SystemExit(f"Image payload too small: {len(b)} bytes")
-          if len(b) > 5_000_000:
-              raise SystemExit(f"Image payload exceeds storage limit: {len(b)} bytes")
-          if b.startswith(b"\x89PNG\r\n\x1a\n"):
-              ext = "png"
-          elif b.startswith(b"\xff\xd8\xff"):
-              ext = "jpg"
-          else:
-              raise SystemExit(f"Unrecognized image signature: {b[:16]!r}")
-          with Image.open(p) as image:
-              image.verify()
-          with Image.open(p) as image:
-              image = image.convert("RGB")
-              image.thumbnail((1024, 1024))
-              image.save("pilot-image.jpg", "JPEG", quality=88, optimize=True, progressive=True)
-              width, height = image.size
-          p.unlink()
-          final = Path("pilot-image.jpg")
-          if final.stat().st_size > 4_500_000:
-              raise SystemExit(f"Optimized image exceeds bucket limit: {final.stat().st_size} bytes")
-          with open(os.environ["GITHUB_ENV"], "a") as f:
-              f.write("IMAGE_EXT=jpg\nIMAGE_MIME=image/jpeg\n")
-          print(f"Generated and validated image: {width}x{height}, {final.stat().st_size} bytes")
-          PY
-
-      - name: Upload pilot image to Supabase Storage and verify it
-        env:
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          SUPABASE_URL: https://gsjjxdcbjrkpsjjootte.supabase.co
-        run: |
-          set -euo pipefail
           test -n "$SUPABASE_SERVICE_ROLE_KEY"
-          OBJECT_PATH="ai-pilot/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.jpg"
-          curl --fail-with-body --silent --show-error \
-            -X POST "$SUPABASE_URL/storage/v1/object/profile-photos/$OBJECT_PATH" \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Content-Type: image/jpeg" \
-            -H "x-upsert: true" \
-            --data-binary "@pilot-image.jpg"
-          curl --fail --silent --show-error \
-            "$SUPABASE_URL/storage/v1/object/profile-photos/$OBJECT_PATH" \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            --output /dev/null
-          echo "PILOT_OBJECT_PATH=$OBJECT_PATH" >> "$GITHUB_ENV"
-          echo "PILOT_PUBLIC_URL=$SUPABASE_URL/storage/v1/object/public/profile-photos/$OBJECT_PATH" >> "$GITHUB_ENV"
-
-      - name: Report verified pilot result
-        run: |
-          echo "Image generated, validated, uploaded, and read back from Supabase Storage."
-          echo "Object path: $PILOT_OBJECT_PATH"
-          echo "Public URL (if the bucket is public): $PILOT_PUBLIC_URL"
+          TOKEN="$(openssl rand -hex 32)"
+          printf '%s' "$TOKEN" | wrangler secret put GENERATOR_TOKEN --name velo-image-generator
+          sleep 5
+          GENERATOR_TOKEN="$TOKEN" python scripts/generate_test_profile_photos.py
