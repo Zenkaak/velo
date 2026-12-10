@@ -11,6 +11,7 @@ import base64
 import io
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -110,13 +111,33 @@ def generate(prompt, reference, seed):
     payload = {"prompt": prompt, "seed": seed}
     if reference:
         payload["referenceImage"] = base64.b64encode(image_bytes_for_reference(reference)).decode("ascii")
-    status, body, headers = request(
-        WORKER_URL, "POST", json.dumps(payload).encode(),
-        {"Authorization":f"Bearer {GENERATOR_TOKEN}", "Content-Type":"application/json"},
-        timeout=180
-    )
+    # Use curl for the Cloudflare Worker endpoint. Python urllib's default
+    # Python-urllib User-Agent is rejected by Cloudflare Browser Integrity checks
+    # (403 / Ray 1010); curl is the same transport that passed the pilot.
+    command = [
+        "curl", "--silent", "--show-error", "--max-time", "180",
+        "--write-out", "\\n__VELO_HTTP_STATUS__%{http_code}",
+        "-X", "POST", WORKER_URL,
+        "-H", f"Authorization: Bearer {GENERATOR_TOKEN}",
+        "-H", "Content-Type: application/json",
+        "--data-binary", json.dumps(payload)
+    ]
+    result = subprocess.run(command, capture_output=True, check=False)
+    if result.returncode != 0:
+        detail = (result.stderr + result.stdout)[-1200:].decode("utf-8", errors="replace")
+        raise RuntimeError(f"image Worker curl failed ({result.returncode}): {detail}")
+    marker = b"\\n__VELO_HTTP_STATUS__"
+    if marker not in result.stdout:
+        raise RuntimeError("image Worker response did not include an HTTP status")
+    body, status_text = result.stdout.rsplit(marker, 1)
+    try:
+        status = int(status_text.decode("ascii").strip())
+    except ValueError:
+        raise RuntimeError("image Worker returned an invalid HTTP status marker")
+    if status == 429:
+        raise QuotaReached(body[:1000].decode("utf-8", errors="replace"))
     if status != 200:
-        raise RuntimeError(f"image Worker returned HTTP {status}: {body[:1000].decode(errors='replace')}")
+        raise RuntimeError(f"image Worker returned HTTP {status}: {body[:1000].decode('utf-8', errors='replace')}")
     return optimize_image(body)
 
 def age_label(age):
@@ -218,7 +239,7 @@ def main():
             except Exception as exc:
                 totals["errors"] += 1
                 print(f"PROFILE ERROR {profile.get('user_id')}: {str(exc)[:900]}", flush=True)
-                if "HTTP 401" in str(exc) or "Unauthorized" in str(exc):
+                if "HTTP 401" in str(exc) or "HTTP 403" in str(exc) or "Unauthorized" in str(exc):
                     raise
             if index % 25 == 0:
                 print(f"BATCH {batch} PROGRESS: {index}/{len(pending)} pending rows visited", flush=True)
