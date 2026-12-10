@@ -29,7 +29,7 @@ jobs:
           GENERATOR_TOKEN="$(openssl rand -hex 32)"
           printf '%s' "$GENERATOR_TOKEN" | wrangler secret put GENERATOR_TOKEN --name velo-image-generator
           sleep 5
-          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 20 \
+          curl --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 20 \
             -X POST "https://velo-image-generator.timothycheruiyot644.workers.dev" \
             -H "Authorization: Bearer $GENERATOR_TOKEN" \
             -H "Content-Type: application/json" \
@@ -53,7 +53,7 @@ jobs:
           elif b.startswith(b"\\xff\\xd8\\xff"):
               ext, mime = "jpg", "image/jpeg"
           else:
-              raise SystemExit("Worker response is not a recognized PNG or JPEG image")
+              raise SystemExit(f"Worker response is not a recognized PNG or JPEG image: {b[:1200]!r}")
           os.rename(p, f"pilot-image.{ext}")
           with open(os.environ["GITHUB_ENV"], "a") as f:
               f.write(f"IMAGE_EXT={ext}\\nIMAGE_MIME={mime}\\n")
