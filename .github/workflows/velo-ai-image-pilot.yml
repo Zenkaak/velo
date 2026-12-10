@@ -46,7 +46,10 @@ jobs:
           import os
           p = Path("pilot-image.bin")
           b = p.read_bytes()
-          if not (50_000 <= len(b) <= 5_000_000):
+          if len(b) < 50_000:
+              print("Worker response body:", b[:5000].decode("utf-8", errors="replace"))
+              raise SystemExit(f"Unexpected image size: {len(b)} bytes")
+          if len(b) > 5_000_000:
               raise SystemExit(f"Unexpected image size: {len(b)} bytes")
           if b.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
               ext, mime = "png", "image/png"
