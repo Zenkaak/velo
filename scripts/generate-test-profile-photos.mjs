@@ -160,8 +160,9 @@ async function main() {
   if (MODE === "sample") selected = users.slice(0, 1);
   else if (MODE === "1") selected = users.filter((u) => u.sequence >= 1 && u.sequence <= 850);
   else if (MODE === "2") selected = users.filter((u) => u.sequence >= 851 && u.sequence <= 1700);
+  else if (MODE === "auto") selected = users;
   else throw new Error(`Invalid PHOTO_BATCH_MODE: ${MODE}`);
-  if (selected.length !== (MODE === "sample" ? 1 : 850)) throw new Error(`Expected correct batch size; selected ${selected.length}`);
+  if (MODE !== "auto" && selected.length !== (MODE === "sample" ? 1 : 850)) throw new Error(`Expected correct batch size; selected ${selected.length}`);
 
   const ids = selected.map((u) => u.id);
   const profileMap = new Map();
@@ -181,11 +182,32 @@ async function main() {
   }
   if (profileMap.size !== selected.length) throw new Error(`Expected ${selected.length} profiles; found ${profileMap.size}`);
 
+  const isAlreadyComplete = (profile) => {
+    if (!profile) return false;
+    const gallery = Array.isArray(profile.profile_extras?.extraPhotos) ? profile.profile_extras.extraPhotos : [];
+    return (profile.avatar_url || "").includes("/ai-generated-test/") &&
+      gallery.some((url) => typeof url === "string" && url.includes("/ai-generated-test/"));
+  };
+  if (MODE === "auto") {
+    const firstBatch = users.filter((u) => u.sequence >= 1 && u.sequence <= 850);
+    const pendingFirst = firstBatch.filter((u) => !isAlreadyComplete(profileMap.get(u.id)));
+    selected = pendingFirst.length
+      ? pendingFirst
+      : users.filter((u) => u.sequence >= 851 && u.sequence <= 1700 && !isAlreadyComplete(profileMap.get(u.id)));
+    if (!selected.length) {
+      console.log(JSON.stringify({ mode: MODE, complete: true, batch1: "complete", batch2: "complete" }));
+      return;
+    }
+    console.log(`AUTO resume: processing ${selected.length} pending profiles in batch ${selected[0].sequence <= 850 ? 1 : 2}`);
+  }
+
   let cursor = 0;
   let completed = 0;
+  let quotaReached = false;
   const failures = [];
   async function runner() {
     while (true) {
+      if (quotaReached) return;
       const index = cursor++;
       if (index >= selected.length) return;
       const user = selected[index];
@@ -196,14 +218,19 @@ async function main() {
         if (result.skipped) console.log(`SKIPPED ${completed}/${selected.length}: account ${result.sequence} already has its two generated photos`);
         else console.log(`SUCCESS ${completed}/${selected.length}: account ${result.sequence}, 2 photos, ${result.bytes.join("+")} bytes`);
       } catch (error) {
-        failures.push({ sequence: user.sequence, email: user.email, error: String(error.message || error) });
-        console.error(`FAILED account ${user.sequence}: ${String(error.message || error)}`);
+        const message = String(error.message || error);
+        failures.push({ sequence: user.sequence, email: user.email, error: message });
+        console.error(`FAILED account ${user.sequence}: ${message}`);
+        if (/HTTP 429|daily (usage|limit)|quota|neurons exhausted|usage limit/i.test(message)) {
+          quotaReached = true;
+          console.log("Cloudflare daily AI allowance reached; stopping cleanly so the next scheduled run can resume.");
+        }
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, selected.length) }, runner));
-  console.log(JSON.stringify({ mode: MODE, selected: selected.length, completed, failed: failures.length, failures }, null, 2));
-  if (failures.length) process.exitCode = 1;
+  console.log(JSON.stringify({ mode: MODE, selected: selected.length, completed, failed: failures.length, pausedForQuota: quotaReached, failures }, null, 2));
+  if (failures.length && !quotaReached) process.exitCode = 1;
 }
 
 main().catch((error) => {
