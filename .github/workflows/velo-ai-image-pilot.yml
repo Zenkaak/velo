@@ -28,10 +28,9 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           export GENERATOR_TOKEN="$(openssl rand -hex 32)"
           printf '%s' "$GENERATOR_TOKEN" | wrangler secret put GENERATOR_TOKEN --name velo-image-generator
+          echo "GENERATOR_TOKEN=$GENERATOR_TOKEN" >> "$GITHUB_ENV"
 
       - name: Generate one fictional adult Kenyan profile portrait
-        env:
-          GENERATOR_TOKEN: ${{ env.GENERATOR_TOKEN }}
         run: |
           set -euo pipefail
           curl --fail --silent --show-error \
