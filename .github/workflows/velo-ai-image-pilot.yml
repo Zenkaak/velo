@@ -28,11 +28,11 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           GENERATOR_TOKEN="$(openssl rand -hex 32)"
           printf '%s' "$GENERATOR_TOKEN" | wrangler secret put GENERATOR_TOKEN --name velo-image-generator
-          curl --fail --silent --show-error \\
-            -X POST "https://velo-image-generator.timothycheruiyot644.workers.dev" \\
-            -H "Authorization: Bearer $GENERATOR_TOKEN" \\
-            -H "Content-Type: application/json" \\
-            --data-binary @- \\
+          curl --fail --silent --show-error \
+            -X POST "https://velo-image-generator.timothycheruiyot644.workers.dev" \
+            -H "Authorization: Bearer $GENERATOR_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @- \
             --output pilot-image.bin <<'JSON'
           {
             "prompt": "Photorealistic natural-light dating profile portrait of a fictional 27-year-old adult Kenyan woman, warm confident friendly expression, authentic East African features, tasteful contemporary casual outfit, shoulders and head visible, softly blurred Mombasa coastal city background, professional 85mm portrait photography, realistic skin texture, natural proportions, candid and approachable, no text, no watermark, no logos, no other people.",
@@ -67,12 +67,12 @@ jobs:
           set -euo pipefail
           test -n "$SUPABASE_SERVICE_ROLE_KEY"
           OBJECT_PATH="ai-pilot/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.${IMAGE_EXT}"
-          curl --fail --silent --show-error \\
-            -X POST "$SUPABASE_URL/storage/v1/object/profile-photos/$OBJECT_PATH" \\
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \\
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \\
-            -H "Content-Type: $IMAGE_MIME" \\
-            -H "x-upsert: false" \\
+          curl --fail --silent --show-error \
+            -X POST "$SUPABASE_URL/storage/v1/object/profile-photos/$OBJECT_PATH" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: $IMAGE_MIME" \
+            -H "x-upsert: false" \
             --data-binary "@pilot-image.$IMAGE_EXT"
           echo "PILOT_OBJECT_PATH=$OBJECT_PATH" >> "$GITHUB_ENV"
           echo "PILOT_PUBLIC_URL=$SUPABASE_URL/storage/v1/object/public/profile-photos/$OBJECT_PATH" >> "$GITHUB_ENV"
