@@ -1,4 +1,4 @@
-name: VELO test profile image batches
+name: VELO resumable test profile image batches
 
 on:
   workflow_dispatch:
@@ -40,6 +40,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Validate image pipeline script
+        run: python -m py_compile scripts/generate_test_profile_photos.py
 
       - name: Set up Node.js and Wrangler
         uses: actions/setup-node@v4
