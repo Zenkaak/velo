@@ -134,10 +134,12 @@ def generate(prompt, reference, seed):
         status = int(status_text.decode("ascii").strip())
     except ValueError:
         raise RuntimeError("image Worker returned an invalid HTTP status marker")
-    if status == 429:
-        raise QuotaReached(body[:1000].decode("utf-8", errors="replace"))
+    body_text = body[:1200].decode("utf-8", errors="replace")
+    quota_markers = ("4006", "daily free allocation", "quota exceeded", "rate limit", "neurons")
+    if status == 429 or any(marker in body_text.lower() for marker in quota_markers):
+        raise QuotaReached(body_text)
     if status != 200:
-        raise RuntimeError(f"image Worker returned HTTP {status}: {body[:1000].decode('utf-8', errors='replace')}")
+        raise RuntimeError(f"image Worker returned HTTP {status}: {body_text}")
     return optimize_image(body)
 
 def age_label(age):
