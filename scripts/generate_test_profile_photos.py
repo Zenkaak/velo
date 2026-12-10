@@ -126,7 +126,7 @@ def generate(prompt, reference, seed):
     if result.returncode != 0:
         detail = (result.stderr + result.stdout)[-1200:].decode("utf-8", errors="replace")
         raise RuntimeError(f"image Worker curl failed ({result.returncode}): {detail}")
-    marker = b"\\n__VELO_HTTP_STATUS__"
+    marker = b"\n__VELO_HTTP_STATUS__"
     if marker not in result.stdout:
         raise RuntimeError("image Worker response did not include an HTTP status")
     body, status_text = result.stdout.rsplit(marker, 1)
