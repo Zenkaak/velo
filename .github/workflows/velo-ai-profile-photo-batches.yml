@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "sample = first account only; 1 = accounts 0001-0850; 2 = accounts 0851-1700"
+        description: "sample = first account only; 1 = accounts 0001-0850; 2 = accounts 0851-1700; auto = resume safely"
         required: true
         type: choice
         default: sample
@@ -12,6 +12,9 @@ on:
           - sample
           - "1"
           - "2"
+          - auto
+  schedule:
+    - cron: "15 0 * * *"
   push:
     branches: [main]
     paths:
@@ -44,7 +47,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_URL: https://gsjjxdcbjrkpsjjootte.supabase.co
-          PHOTO_BATCH_MODE: ${{ github.event.inputs.mode || 'sample' }}
+          PHOTO_BATCH_MODE: ${{ github.event_name == 'push' && 'auto' || github.event_name == 'schedule' && 'auto' || github.event.inputs.mode || 'sample' }}
           PHOTO_CONCURRENCY: "1"
         run: |
           set -euo pipefail
